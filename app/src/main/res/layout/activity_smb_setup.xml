@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/nex_bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="24dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/smb_title" android:textSize="24sp" android:textStyle="bold"
+            android:textColor="@color/nex_text"/>
+        <!-- Scan button + spinner (v7): the ~12 s scan used to give no
+             feedback at all. The spinner spins while scanning and the
+             button is disabled, so it is obvious the scan is running. -->
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:orientation="horizontal" android:gravity="center_vertical">
+            <Button android:id="@+id/btnScan"
+                android:layout_width="0dp" android:layout_height="52dp"
+                android:layout_weight="1"
+                android:background="@drawable/btn_primary"
+                android:text="@string/smb_scan"
+                android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold"/>
+            <ImageView android:id="@+id/scanSpinner"
+                android:layout_width="32dp" android:layout_height="32dp"
+                android:layout_marginStart="12dp"
+                android:src="@drawable/ic_refresh"
+                android:visibility="gone"
+                android:contentDescription="Scanning"/>
+        </LinearLayout>
+        <TextView android:id="@+id/scanStatus"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:textSize="13sp" android:textColor="@color/nex_text_secondary"/>
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/serverList"
+            android:layout_width="match_parent" android:layout_height="220dp"
+            android:layout_marginTop="12dp"/>
+        <!-- v11 fix 1: explicit "Sign in" action — shown after a failed
+             share listing that needs credentials, so the user can retry
+             even if the sign-in dialog was dismissed. -->
+        <Button android:id="@+id/btnSignIn"
+            android:layout_width="match_parent" android:layout_height="52dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/btn_primary"
+            android:text="Sign in"
+        android:drawableStart="@drawable/ic_key"
+        android:drawablePadding="8dp" android:textColor="#FFFFFF"
+            android:textSize="16sp" android:textStyle="bold"
+            android:visibility="gone"/>
+        <!-- v13: "Details" — full diagnostics in a dialog (with Copy)
+             instead of a wall of text in the status line. -->
+        <Button android:id="@+id/btnDetails"
+            android:layout_width="match_parent" android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/card_bg"
+            android:text="Details"
+            android:textColor="@color/nex_blue"
+            android:textSize="15sp" android:textStyle="bold"
+            android:visibility="gone"/>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/smb_manual" android:textSize="16sp" android:textStyle="bold"
+            android:textColor="@color/nex_text"/>
+        <EditText android:id="@+id/etHost"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:hint="@string/smb_host_hint"
+            android:inputType="textUri" android:text="192.168.10.1"/>
+        <EditText android:id="@+id/etShare"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:hint="@string/smb_share_hint"
+            android:inputType="text"/>
+        <EditText android:id="@+id/etUser"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:hint="@string/smb_user_hint"
+            android:inputType="text"/>
+        <EditText android:id="@+id/etPass"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:hint="@string/smb_pass_hint"
+            android:inputType="textPassword"/>
+        <Button android:id="@+id/btnConnect"
+            android:layout_width="match_parent" android:layout_height="52dp"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/btn_primary"
+            android:text="@string/smb_connect"
+            android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold"/>
+        <Button android:id="@+id/btnSkip"
+            android:layout_width="match_parent" android:layout_height="48dp"
+            android:layout_marginTop="12dp"
+            android:background="@android:color/transparent"
+            android:text="@string/continue_btn"
+            android:textColor="@color/nex_blue" android:textSize="15sp"/>
+    </LinearLayout>
+</ScrollView>

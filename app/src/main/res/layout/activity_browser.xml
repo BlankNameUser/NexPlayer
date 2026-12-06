@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@color/nex_bg">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical" android:padding="12dp">
+        <ImageButton android:id="@+id/btnBack" android:layout_width="44dp" android:layout_height="44dp"
+            android:background="@drawable/card_bg" android:src="@drawable/ic_back"
+            android:contentDescription="Back"/>
+        <TextView android:id="@+id/tvTitle" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="12dp"
+            android:textSize="18sp" android:textStyle="bold" android:maxLines="1"
+            android:ellipsize="end" android:textColor="@color/nex_text"/>
+        <ImageButton android:id="@+id/btnViewMode" android:layout_width="44dp" android:layout_height="44dp"
+            android:background="@drawable/card_bg" android:src="@drawable/ic_grid"
+            android:contentDescription="Toggle list or grid"/>
+        <ImageButton android:id="@+id/btnPin" android:layout_width="44dp" android:layout_height="44dp"
+            android:layout_marginStart="8dp" android:background="@drawable/card_bg"
+            android:src="@drawable/ic_star" android:contentDescription="Pin to home"/>
+    </LinearLayout>
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/mediaList"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:padding="12dp" android:clipToPadding="false"/>
+    <TextView android:id="@+id/emptyView"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="center" android:visibility="gone"
+        android:text="Nothing here yet" android:textSize="15sp"
+        android:textColor="@color/nex_text_secondary"/>
+    <!-- v11 fix 1: explicit "Sign in" action on the error screen, so
+         the user can retry with credentials even if the sign-in dialog
+         was dismissed. Hidden unless a listing failed needing creds. -->
+    <Button android:id="@+id/btnSignIn"
+        android:layout_width="wrap_content" android:layout_height="52dp"
+        android:layout_gravity="center" android:layout_marginTop="16dp"
+        android:background="@drawable/btn_primary"
+        android:text="Sign in"
+        android:drawableStart="@drawable/ic_key"
+        android:drawablePadding="8dp" android:textColor="#FFFFFF"
+        android:textSize="16sp" android:textStyle="bold"
+        android:visibility="gone"/>
+    <!-- v13: "Details" — shows the full diagnostics wall in a dialog
+         (with Copy) instead of dumping it on screen. Hidden unless a
+         listing failed with diagnostics to show. -->
+    <Button android:id="@+id/btnDetails"
+        android:layout_width="wrap_content" android:layout_height="48dp"
+        android:layout_gravity="center" android:layout_marginTop="12dp"
+        android:background="@drawable/card_bg"
+        android:text="Details"
+        android:textColor="@color/nex_blue"
+        android:textSize="15sp" android:textStyle="bold"
+        android:visibility="gone"/>
+</LinearLayout>

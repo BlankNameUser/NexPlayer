@@ -1,0 +1,388 @@
+package neel.nex.player;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.media.MediaMetadataRetriever;
+import android.util.LruCache;
+import android.widget.ImageView;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.security.MessageDigest;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import jcifs.smb.SmbFile;
+
+/**
+ * Local thumbnails, generated from the file itself — no online fetch.
+ * Lazy (only for visible rows), memory + disk cached, 2 background threads.
+ * For SMB files we download only a small head chunk (max 6 MB) and try the
+ * retriever on it; if the file's index is at the end, that fails and the
+ * generic video icon stays — documented v1 limitation.
+ *
+ * v16 — NO background playback, ever. The v15 libVLC thumbnailer
+ * (SmbThumbnailer: a muted headless MediaPlayer that PLAYED each SMB
+ * file to capture a frame) is DELETED — it leaked sound into the room
+ * and produced no thumbnails at all after 30+ s of waiting. Nothing
+ * in this class creates a MediaPlayer, attaches a video surface, or
+ * plays a file: thumbnails come only from the passive head-chunk
+ * retriever below (which never plays anything), and resolution comes
+ * from a VLC parse (VlcSmb.videoDimensions — parsed video-track
+ * metadata, VLC's own method, no playback, no sound). When no frame
+ * can be read, the generic video icon stays — silently.
+ */
+public class ThumbnailLoader {
+    private static final int MAX_HEAD_BYTES = 6 * 1024 * 1024;
+    private static final long DISK_CACHE_MAX_BYTES = 50L * 1024 * 1024;
+
+    private final LruCache<String, Bitmap> memCache;
+    private final ExecutorService pool = Executors.newFixedThreadPool(2);
+    private final File diskDir;
+    private final SmbClient smb = new SmbClient();
+    private final Context appCtx;
+    /** v12: video resolution label per URI ("4K"/"1080p"/"720p"/"SD"),
+     *  read from the same MediaMetadataRetriever that extracts the
+     *  frame — local files always, SMB head chunks when their header
+     *  is present. Persisted in a sidecar file next to the cached
+     *  frame so it survives restarts without re-opening the file. */
+    private final Map<String, String> resolutionCache =
+            Collections.synchronizedMap(new HashMap<String, String>());
+
+    /** Resolution label for a URI, or null when not known (yet). */
+    public String resolutionFor(String uri) { return resolutionCache.get(uri); }
+
+    /** "4K" / "1440p" / "1080p" / "720p" / "SD" from pixel dimensions.
+     *  v13 FIX: classified by the SHORTER side (the vertical
+     *  resolution for landscape, the width for portrait). v12 used
+     *  the LONG side, so a 1440x1080 video (4:3, height 1080 — a
+     *  1080p BluRay) was mislabelled "720p" (1440 < 1920). Proof:
+     *  Monster E48, Dimensions 1440 x 1080 in the file manager, must
+     *  read "1080p". A portrait 720x1280 video reads "720p" too. */
+    public static String resolutionLabel(int width, int height) {
+        if (width <= 0 || height <= 0) return null;
+        int shortSide = Math.min(width, height);
+        if (shortSide >= 2160) return "4K";
+        if (shortSide >= 1440) return "1440p";
+        if (shortSide >= 1080) return "1080p";
+        if (shortSide >= 720) return "720p";
+        return "SD";
+    }
+
+    /** Read the resolution from a retriever and persist it: memory
+     *  cache + a "<md5>.res" sidecar next to the cached frame file. */
+    private void cacheResolution(MediaMetadataRetriever r, String uri, File disk) {
+        try {
+            String ws = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
+            String hs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+            if (ws == null || hs == null) return;
+            cacheResolutionLabel(Integer.parseInt(ws), Integer.parseInt(hs), uri, disk);
+        } catch (Exception ignored) {}
+    }
+
+    /** Persist a resolution label from KNOWN dimensions (v16: from
+     *  the parsed video track — VlcSmb.videoDimensions): memory cache
+     *  + the "<md5>.res" sidecar next to the cached frame file. */
+    private void cacheResolutionLabel(int width, int height, String uri, File disk) {
+        String label = resolutionLabel(width, height);
+        if (label == null) return;
+        resolutionCache.put(uri, label);
+        try {
+            java.io.FileWriter w = new java.io.FileWriter(disk.getAbsolutePath() + ".res", false);
+            w.write(label);
+            w.close();
+        } catch (Exception ignored) {}
+    }
+
+    /** v16: the background-play thumbnailer is DELETED (it leaked
+     *  sound and produced nothing). There is nothing to stop any
+     *  more — this method stays as a no-op so callers need no change,
+     *  and so no future thumbnail path can silently re-add playback
+     *  without touching this file. */
+    public void stop() {
+    }
+
+    /** Background thumbnail work for one row. SMB files: resolution
+     *  FIRST, from a VLC parse of the video track (no playback, no
+     *  sound — see VlcSmb.videoDimensions), so the badge shows even
+     *  when no thumbnail frame can be produced; then the passive
+     *  head-chunk retriever (generate) for the frame itself. Local
+     *  files use generate() directly, as before. */
+    private Bitmap loadBackground(MediaItem item, String user, String pass) {
+        if (item.isSmb) {
+            try {
+                int[] dims = VlcSmb.videoDimensions(appCtx, item.uri, user, pass);
+                if (dims != null) {
+                    cacheResolutionLabel(dims[0], dims[1], item.uri, diskFile(item.uri));
+                }
+            } catch (Exception ignored) {}
+        }
+        return generate(item, user, pass);
+    }
+
+    /** Restore the resolution label from the sidecar of a disk-cached frame. */
+    private void readResolutionSidecar(File disk, String uri) {
+        try {
+            File sidecar = new File(disk.getAbsolutePath() + ".res");
+            if (!sidecar.exists()) return;
+            java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(sidecar));
+            String label = br.readLine();
+            br.close();
+            if (label != null && !label.trim().isEmpty()) resolutionCache.put(uri, label.trim());
+        } catch (Exception ignored) {}
+    }
+
+    public ThumbnailLoader(Context ctx) {
+        // v16: plain context — nothing in this class needs an Activity
+        // any more (the v15 thumbnailer's hidden TextureView is gone
+        // with it). This loader is owned by the activity and dies
+        // with it, so no leak.
+        appCtx = ctx;
+        int maxMem = (int) (Runtime.getRuntime().maxMemory() / 1024);
+        memCache = new LruCache<String, Bitmap>(Math.min(maxMem / 8, 8 * 1024)) {
+            @Override protected int sizeOf(String k, Bitmap v) { return v.getByteCount() / 1024; }
+        };
+        // v13: new dir — the v12 ".res" sidecars hold WRONG labels
+        // (long-side rule: 1440x1080 was stored as "720p"). Bumping
+        // the dir discards every stale label AND frame once; they are
+        // regenerated with the corrected short-side rule.
+        diskDir = new File(ctx.getCacheDir(), "thumbs_v10");
+        if (!diskDir.exists()) diskDir.mkdirs();
+        final File oldDir = new File(ctx.getCacheDir(), "thumbs_v9");
+        if (oldDir.exists()) {
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        File[] fs = oldDir.listFiles();
+                        if (fs != null) for (File f : fs) f.delete();
+                        oldDir.delete();
+                    } catch (Exception ignored) {}
+                }
+            }).start();
+        }
+    }
+
+    public void load(final MediaItem item, final ImageView view, final String user, final String pass) {
+        load(item, view, user, pass, null);
+    }
+
+    /**
+     * Load a video frame into a thumb view. v6: while loading (and if no
+     * frame can ever be extracted — e.g. an SMB file whose index sits at
+     * the end of the file, beyond the head chunk) the view shows a proper
+     * blue video icon on the light tile, NEVER the old dark navy
+     * thumb_placeholder (an empty black rectangle). On success the frame
+     * replaces the icon, full-bleed. onSuccess runs on the UI thread
+     * only when a real frame was loaded. v8: a frame is only ever a
+     * non-near-black sampled frame (see generate()) — a black/fade-in
+     * frame is never cached or shown.
+     */
+    public void load(final MediaItem item, final ImageView view, final String user, final String pass,
+                     final Runnable onSuccess) {
+        view.setTag(item.uri);
+        Bitmap cached = memCache.get(item.uri);
+        if (cached != null) {
+            if (item.uri.equals(view.getTag())) {
+                view.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                view.setPadding(0, 0, 0, 0);
+                view.setImageBitmap(cached);
+                if (onSuccess != null) onSuccess.run();
+            }
+            return;
+        }
+        int pad = (int) (12 * view.getResources().getDisplayMetrics().density + 0.5f);
+        view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        view.setPadding(pad, pad, pad, pad);
+        view.setImageResource(R.drawable.ic_video);
+        pool.execute(new Runnable() {
+            @Override public void run() {
+                final Bitmap bmp = loadBackground(item, user, pass);
+                if (bmp != null) memCache.put(item.uri, bmp);
+                view.post(new Runnable() {
+                    @Override public void run() {
+                        if (!item.uri.equals(view.getTag())) return;
+                        if (bmp != null) {
+                            view.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                            view.setPadding(0, 0, 0, 0);
+                            view.setImageBitmap(bmp);
+                            if (onSuccess != null) onSuccess.run();
+                        } else if (onSuccess != null
+                                && resolutionFor(item.uri) != null) {
+                            // v16: no frame, but the resolution IS now
+                            // known (parsed from the video track) — the
+                            // badge still shows. The adapter's callback
+                            // reads resolutionFor itself.
+                            onSuccess.run();
+                        }
+                        // bmp == null and no resolution: keep the video icon. Never show a black box.
+                    }
+                });
+            }
+        });
+    }
+
+    private Bitmap generate(MediaItem item, String user, String pass) {
+        try {
+            File disk = diskFile(item.uri);
+            if (disk.exists()) {
+                Bitmap b = BitmapFactory.decodeFile(disk.getAbsolutePath());
+                // v8/v9: a previously cached BLACK or UNIFORM-GREY frame
+                // (e.g. the 1 s fade-in frame v7 cached forever, or
+                // E48's uniform dark-grey frame) must not be reused —
+                // delete it and regenerate with the non-black sampler.
+                if (b != null && !isNearBlack(b)) {
+                    readResolutionSidecar(disk, item.uri);
+                    return b;
+                }
+                if (b != null) b.recycle();
+                disk.delete();
+            }
+            String localPath = null;
+            File tmp = null;
+            if (item.isSmb) {
+                tmp = File.createTempFile("smbhead", ".bin", diskDir);
+                try {
+                    SmbFile f = smb.openFile(item.uri, user, pass);
+                    InputStream in = f.getInputStream();
+                    OutputStream out = new FileOutputStream(tmp);
+                    byte[] buf = new byte[64 * 1024];
+                    int total = 0, n;
+                    while ((n = in.read(buf)) != -1 && total < MAX_HEAD_BYTES) {
+                        int w = Math.min(n, MAX_HEAD_BYTES - total);
+                        out.write(buf, 0, w);
+                        total += w;
+                    }
+                    out.close();
+                    in.close();
+                } catch (Exception e) {
+                    if (tmp != null) tmp.delete();
+                    return null;
+                }
+                localPath = tmp.getAbsolutePath();
+            } else {
+                localPath = item.uri.startsWith("file://") ? item.uri.substring(7) : item.uri;
+            }
+            MediaMetadataRetriever r = new MediaMetadataRetriever();
+            try {
+                r.setDataSource(localPath);
+                // v12: resolution badge — dimensions from this same
+                // retriever (even when every sampled frame is
+                // near-black and no thumbnail is produced, the
+                // resolution is still known and the badge still shows).
+                cacheResolution(r, item.uri, disk);
+                // v8: NEVER cache or display a near-black frame. 1 s
+                // into a Monster episode is a black/fade-in frame, and
+                // v7 cached exactly that frame to disk + memory forever
+                // — every row showed a black rectangle. Sample 1/5/10/
+                // 20/30 s and take the FIRST frame whose mean luminance
+                // clears the near-black threshold. Same sampling for SMB
+                // head-chunk frames (same code path). If every sample is
+                // near-black, return null and the blue video icon stays.
+                Bitmap frame = null;
+                long[] sampleUs = {1_000_000L, 5_000_000L, 10_000_000L, 20_000_000L, 30_000_000L};
+                for (long us : sampleUs) {
+                    Bitmap cand = null;
+                    try { cand = r.getFrameAtTime(us); } catch (Exception ignored) {}
+                    if (cand == null) continue;
+                    if (!isNearBlack(cand)) { frame = cand; break; }
+                    cand.recycle();
+                }
+                if (frame == null) return null;
+                Bitmap scaled = Bitmap.createScaledBitmap(frame, 320, (int) (320f * frame.getHeight() / frame.getWidth()), true);
+                if (scaled != frame) frame.recycle();
+                pruneDiskCache();
+                FileOutputStream fos = new FileOutputStream(disk);
+                scaled.compress(Bitmap.CompressFormat.JPEG, 70, fos);
+                fos.close();
+                return scaled;
+            } finally {
+                try { r.release(); } catch (Exception ignored) {}
+                if (tmp != null) tmp.delete();
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** Mean luminance below this (0–255) counts as near-black: a fade-in
+     *  / black frame, never a real scene. Threshold 12 keeps very dark
+     *  but real scenes (night shots) while rejecting pure black. */
+    private static final double NEAR_BLACK_LUMINANCE = 12.0;
+
+    /** Luminance standard deviation below this counts as near-uniform:
+     *  a flat grey box, never a real scene. v9: E48's stale v7-cached
+     *  frame is a UNIFORM dark-grey frame (luminance >= 12), so the v8
+     *  mean-only purge kept it forever. A real scene — even a dark one
+     *  — varies across the frame; a uniform box does not. */
+    private static final double NEAR_UNIFORM_STDDEV = 8.0;
+
+    /** True if the bitmap is unusable as a thumbnail: (near-)black OR
+     *  near-uniform (a flat grey box). Mean luminance AND standard
+     *  deviation are computed over a small downscaled sample of its
+     *  pixels. Such a frame is never cached or displayed — the blue
+     *  video icon stays instead. */
+    static boolean isNearBlack(Bitmap bmp) {
+        if (bmp == null) return true;
+        try {
+            int w = bmp.getWidth(), h = bmp.getHeight();
+            if (w <= 0 || h <= 0) return true;
+            Bitmap small = Bitmap.createScaledBitmap(bmp, 32, Math.max(1, 32 * h / w), true);
+            int sw = small.getWidth(), sh = small.getHeight();
+            int[] px = new int[sw * sh];
+            small.getPixels(px, 0, sw, 0, 0, sw, sh);
+            if (small != bmp) small.recycle();
+            double sum = 0;
+            for (int c : px) {
+                int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+                sum += (r * 299 + g * 587 + b * 114) / 1000.0;
+            }
+            double mean = sum / px.length;
+            double var = 0;
+            for (int c : px) {
+                int r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
+                double lum = (r * 299 + g * 587 + b * 114) / 1000.0;
+                var += (lum - mean) * (lum - mean);
+            }
+            double stddev = Math.sqrt(var / px.length);
+            return mean < NEAR_BLACK_LUMINANCE || stddev < NEAR_UNIFORM_STDDEV;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private File diskFile(String uri) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] d = md.digest(uri.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b));
+            return new File(diskDir, sb.toString() + ".jpg");
+        } catch (Exception e) {
+            return new File(diskDir, String.valueOf(uri.hashCode()) + ".jpg");
+        }
+    }
+
+    private void pruneDiskCache() {
+        try {
+            File[] files = diskDir.listFiles();
+            if (files == null) return;
+            long total = 0;
+            for (File f : files) total += f.length();
+            if (total <= DISK_CACHE_MAX_BYTES) return;
+            java.util.Arrays.sort(files, new java.util.Comparator<File>() {
+                @Override public int compare(File a, File b) { return Long.compare(a.lastModified(), b.lastModified()); }
+            });
+            for (File f : files) {
+                if (total <= DISK_CACHE_MAX_BYTES) break;
+                total -= f.length();
+                f.delete();
+            }
+        } catch (Exception ignored) {}
+    }
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v17: dark theme = dark bars (nex_bg #18191A), so the status/nav
+         icons must be light. -->
+    <bool name="light_system_bars">false</bool>
+</resources>

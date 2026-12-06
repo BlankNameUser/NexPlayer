@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Light blue rounded tile behind row icons on the home screen.
+     v16: night-aware — @color/nex_blue_light is #E7F3FF in light mode
+     and #1B2A3D in dark mode, so the tiles merge into the dark surface
+     instead of staying pale blue islands. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="12dp"/>
+    <solid android:color="@color/nex_blue_light"/>
+</shape>

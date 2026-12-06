@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Top scrim: dark at the TOP edge (behind the filename), fading to
+     transparent towards the middle. v8 fix: the old angle="90" put the
+     dark end at the BOTTOM of the bar (angle 90 runs bottom-to-top), so
+     the darkest band sat against the video instead of the screen edge.
+     Gradient only covers the top bar — the middle of the video is never dimmed. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="270"
+        android:startColor="#CC000000" android:endColor="#00000000"/>
+</shape>

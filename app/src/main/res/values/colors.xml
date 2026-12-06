@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- NexPlayer — Facebook/Messenger iOS-inspired, white theme default.
+         Beautiful blueish accent (#0084FF Messenger blue). -->
+    <color name="nex_blue">#0084FF</color>
+    <color name="nex_blue_dark">#006DD6</color>
+    <color name="nex_blue_light">#E7F3FF</color>
+    <color name="nex_bg">#F5F7FA</color>
+    <color name="nex_card">#FFFFFF</color>
+    <color name="nex_text">#050505</color>
+    <color name="nex_text_secondary">#65676B</color>
+    <color name="nex_divider">#E4E6EB</color>
+    <color name="nex_green">#31A24C</color>
+    <color name="nex_orange">#F5A623</color>
+    <color name="black">#000000</color>
+    <color name="white">#FFFFFF</color>
+</resources>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v17: system-bar icon colour follows the theme. Light theme =
+         light bars (nex_bg #F5F7FA), so the status/nav icons must be
+         dark; dark theme flips this in values-night/bools.xml. -->
+    <bool name="light_system_bars">true</bool>
+</resources>

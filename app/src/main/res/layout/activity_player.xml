@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NexPlayer video player — v7, copying the stock VLC reference
+     (vlc_85.jpg) faithfully, NexPlayer blue seek bar instead of VLC orange.
+     - The video NEVER moves: VLCVideoLayout is match_parent, edge to
+       edge, at all times. Controls OVERLAY it with gradient scrims.
+     - v7 SUBTITLE SURFACE FIX: v6 added its OWN full-screen translucent
+       subtitle SurfaceView on top of the video AND called
+       setSubtitlesView() on it — but VideoHelper (libVLC 3.6.5, verified
+       in the AAR) already creates its own video AND subtitle SurfaceViews
+       inside the VLCVideoLayout and calls setVideoView +
+       setSubtitlesView itself. Two full-screen translucent SurfaceViews
+       forced SurfaceFlinger into GPU composition instead of the hardware
+       overlay plane for the video -> dropped/stuck frames and a softer
+       picture. The standalone subtitleView is DELETED here; VideoHelper
+       owns both surfaces inside VLCVideoLayout, exactly like stock VLC.
+       No other surface or view sits over the video.
+     - Top bar: centred filename (2 lines, ellipsized).
+     - Bottom: times at the ends above a full-width blue seek bar, then
+       an icon row — subtitles CC + AUDIO (speaker) + aspect (frame icon
+       WITH a live "Fit"/"Fill"/"16:9" label under it) on the LEFT,
+       a SMALL play/pause circle at BOTTOM CENTRE (v7: back from the
+       centre of the screen, like vlc_85 — the centre placement was a
+       workaround for the subtitle overlap, which the VideoHelper
+       subtitle surface fixes), fullscreen-exit + "..." on the RIGHT.
+       All icons 48dp, same style/weight.
+     - A centre feedback chip (tvCenterChip) briefly shows "-10s (16:14)"
+       / "+10s (16:34)" on double-tap seek (target time included, like
+       VLC) and "Aspect: Fill" on aspect change.
+     - Lock icon (btnLock): shown only while the player is locked —
+       tapping it unlocks.
+     - Double-tap left/right of the video seeks -/+ 10 s (tapOverlay
+       uses a GestureDetector in PlayerActivity); single tap toggles the
+       controls; double-tap middle toggles play/pause; the "..." menu is
+       dark/translucent like VLC. -->
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/playerRoot"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#000000"
+    android:fitsSystemWindows="false">
+
+    <org.videolan.libvlc.util.VLCVideoLayout
+        android:id="@+id/videoLayout"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout_alignParentTop="true" android:layout_alignParentBottom="true"
+        android:layout_alignParentStart="true" android:layout_alignParentEnd="true"
+        android:background="#000000"/>
+
+    <!-- Tap anywhere on the video: single tap toggles controls,
+         double-tap left/right seeks -/+ 10 s. -->
+    <View android:id="@+id/tapOverlay"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout_alignParentTop="true" android:layout_alignParentBottom="true"
+        android:clickable="true" android:focusable="true"/>
+
+    <!-- Centre feedback chip: "-10s (16:14)" / "+10s (16:34)" / "Aspect: Fill". -->
+    <TextView android:id="@+id/tvCenterChip"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_centerInParent="true"
+        android:background="@drawable/chip_bg"
+        android:paddingStart="18dp" android:paddingEnd="18dp"
+        android:paddingTop="10dp" android:paddingBottom="10dp"
+        android:textSize="16sp" android:textStyle="bold" android:textColor="#FFFFFF"
+        android:visibility="gone"/>
+
+    <!-- Lock icon: shown only while the player is locked (from the
+         "..." menu). Tapping it unlocks the controls. -->
+    <ImageButton android:id="@+id/btnLock"
+        android:layout_width="72dp" android:layout_height="72dp"
+        android:layout_centerInParent="true"
+        android:background="@drawable/circle_outline"
+        android:src="@drawable/ic_lock" android:padding="18dp"
+        android:visibility="gone"
+        android:contentDescription="Unlock player"/>
+
+    <!-- Top bar: centred filename only (2 lines, ellipsized). No close
+         button here — exiting is the fullscreen icon / "..." menu /
+         system back, like stock VLC. -->
+    <RelativeLayout android:id="@+id/topBar"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_alignParentTop="true"
+        android:background="@drawable/player_scrim_top"
+        android:paddingStart="64dp" android:paddingEnd="64dp"
+        android:paddingTop="12dp" android:paddingBottom="20dp">
+        <TextView android:id="@+id/tvPlayerTitle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center"
+            android:textSize="16sp" android:textColor="#FFFFFF"
+            android:maxLines="2" android:ellipsize="end"/>
+    </RelativeLayout>
+
+    <!-- Bottom controls, overlaying the video at the screen bottom. -->
+    <LinearLayout android:id="@+id/controls"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:orientation="vertical"
+        android:background="@drawable/player_scrim_bottom"
+        android:paddingStart="20dp" android:paddingEnd="20dp"
+        android:paddingTop="20dp" android:paddingBottom="12dp">
+
+        <!-- Times: current left, total right. -->
+        <RelativeLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+            <TextView android:id="@+id/tvTimeCurrent"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_alignParentStart="true"
+                android:text="0:00" android:textSize="13sp" android:textColor="#FFFFFF"/>
+            <TextView android:id="@+id/tvTimeTotal"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_alignParentEnd="true"
+                android:text="0:00" android:textSize="13sp" android:textColor="#FFFFFF"/>
+        </RelativeLayout>
+
+        <!-- Full-width seek bar (NexPlayer blue, per the white/blue theme spec). -->
+        <SeekBar android:id="@+id/seekBar"
+            android:layout_width="match_parent" android:layout_height="32dp"
+            android:layout_marginTop="2dp"
+            android:minHeight="24dp" android:maxHeight="24dp"
+            android:thumb="@drawable/seek_thumb"
+            android:progressTint="@color/nex_blue"
+            android:thumbTint="@color/nex_blue"/>
+
+        <!-- Icon row, like vlc_85: subtitles + audio + aspect (with
+             label) left, SMALL play/pause circle at bottom centre,
+             fullscreen + "..." right. All icons 48dp. -->
+        <RelativeLayout android:layout_width="match_parent" android:layout_height="64dp"
+            android:layout_marginTop="4dp">
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="match_parent"
+                android:layout_alignParentStart="true"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageButton android:id="@+id/btnSubtitles"
+                    android:layout_width="48dp" android:layout_height="48dp"
+                    android:background="@android:color/transparent"
+                    android:src="@drawable/ic_subtitles" android:padding="10dp"
+                    android:contentDescription="Subtitles"/>
+                <ImageButton android:id="@+id/btnAudio"
+                    android:layout_width="48dp" android:layout_height="48dp"
+                    android:background="@android:color/transparent"
+                    android:src="@drawable/ic_audio" android:padding="10dp"
+                    android:contentDescription="Audio track"/>
+                <LinearLayout android:layout_width="wrap_content" android:layout_height="match_parent"
+                    android:orientation="vertical" android:gravity="center">
+                    <ImageButton android:id="@+id/btnAspect"
+                        android:layout_width="48dp" android:layout_height="40dp"
+                        android:background="@android:color/transparent"
+                        android:src="@drawable/ic_aspect" android:padding="10dp"
+                        android:contentDescription="Aspect ratio"/>
+                    <TextView android:id="@+id/tvAspectLabel"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:text="Fit" android:textSize="11sp" android:textColor="#FFFFFF"/>
+                </LinearLayout>
+            </LinearLayout>
+            <!-- Small play/pause circle at bottom centre, like stock VLC. -->
+            <ImageButton android:id="@+id/btnPlayPause"
+                android:layout_width="48dp" android:layout_height="48dp"
+                android:layout_centerInParent="true"
+                android:background="@drawable/circle_outline"
+                android:src="@drawable/ic_pause" android:padding="10dp"
+                android:contentDescription="Play or pause"/>
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="match_parent"
+                android:layout_alignParentEnd="true"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageButton android:id="@+id/btnFullscreen"
+                    android:layout_width="48dp" android:layout_height="48dp"
+                    android:background="@android:color/transparent"
+                    android:src="@drawable/ic_fullscreen_exit" android:padding="10dp"
+                    android:contentDescription="Exit fullscreen"/>
+                <ImageButton android:id="@+id/btnMore"
+                    android:layout_width="48dp" android:layout_height="48dp"
+                    android:background="@android:color/transparent"
+                    android:src="@drawable/ic_more" android:padding="10dp"
+                    android:contentDescription="More options"/>
+            </LinearLayout>
+        </RelativeLayout>
+    </LinearLayout>
+
+    <!-- v15: opaque black cover over the whole player, shown while the
+         window is still PORTRAIT at launch. setRequestedOrientation
+         is async — the activity is created and laid out in the
+         phone's current portrait orientation and the system rotation
+         lands ~1 s later — so the user used to see the landscape
+         layout squeezed into a portrait window (small centred video
+         box, vertical filename) for the first second. The cover hides
+         that entirely: the user sees black until the window is
+         actually landscape (or the in-app rotation fallback has been
+         applied), then the cover lifts and playback starts. -->
+    <View android:id="@+id/vPortraitCover"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout_alignParentTop="true" android:layout_alignParentBottom="true"
+        android:layout_alignParentStart="true" android:layout_alignParentEnd="true"
+        android:background="#000000" android:visibility="gone"/>
+</RelativeLayout>

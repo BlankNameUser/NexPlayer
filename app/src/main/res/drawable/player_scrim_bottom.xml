@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bottom scrim: dark at the BOTTOM edge (behind the seek bar and icon
+     row), fading to transparent towards the middle. v8 fix: the old
+     angle="270" put the dark end at the TOP of the bar (angle 270 runs
+     top-to-bottom), so the darkest band sat against the video instead of
+     the screen edge. Gradient only covers the bottom controls — the
+     middle of the video stays bright and clear, like stock VLC. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="90"
+        android:startColor="#CC000000" android:endColor="#00000000"/>
+</shape>
