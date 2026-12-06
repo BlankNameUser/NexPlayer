@@ -1,22 +1,27 @@
 # NexPlayer
 
-A customized VLC-based video player for Android — built to play movies and series
-stored on a home router's SMB share, on your phone first and on Google TV next.
+A personal VLC-based video player for Android, focused on playing movies and
+series from an SMB share. It does the SMB part well — auto-discovery on the
+LAN, browsing with real libVLC, saved logins — instead of the fancy extras
+other players pile on.
 
-The library lives on a Cudy router (TR3000) with an external USB SSD shared over
-SMB. NexPlayer auto-discovers the server on your Wi-Fi, signs in once, remembers
+This is a personal project, so it may not meet everyone's requirements.
+
+NexPlayer auto-discovers the server on your Wi-Fi, signs in once, remembers
 the login, and plays everything with real VLC codecs — 1080p series, 4K HDR
 movies — through a clean, Facebook/Messenger-inspired UI with white and dark
 themes.
 
 Package: `neel.nex.player` · Current version: **1.0** (final phone build, Dec 2026, versionCode 8)
 
+The Google TV version lives in the separate NexPlayerTV repo.
+
 ## Features
 
 - **SMB, the VLC way** — server discovery on the LAN, share/folder browsing with
   libVLC (`ParseNetwork | DoInteract`), the native VLC login dialog, credentials
-  stored in the libVLC keystore, and a *Prefer SMB 1* toggle (the router's Samba
-  negotiates SMB1). Saved logins are reused silently; a guest folder that comes
+  stored in the libVLC keystore, and a *Prefer SMB 1* toggle (for older Samba
+  servers that only negotiate SMB1). Saved logins are reused silently; a guest folder that comes
   back empty asks you to sign in by itself.
 - **Favorites** — star any folder to pin it on Home. The star pops with a toast
   (`Added to favorites` / `Removed from favorites`); Home shows two equal cards

@@ -1,7 +1,7 @@
 # NexPlayer v1.0 — FINAL phone release (2026-12-07)
 
 The final PHONE build, built from the **v17 phone version** — not from the
-v1.0 tree. Neel said the v1.0 phone release "isn't good for phone" and
+v1.0 tree. The author said the v1.0 phone release "isn't good for phone" and
 the v17 phone build is the good one, so this build takes v17 as its base
 and adds only the two things he asked for: Streams deleted, and VLC's
 decoding bits. Nothing else from the v1.0 tree was carried over (in
@@ -23,12 +23,12 @@ particular, NONE of the v1.0 TV-final optimizations were applied).
   as the base and was NOT modified.
 - **Baseline check:** the untouched v17 copy was built first
   (`assembleDebug`, BUILD SUCCESSFUL in 40 s) before any change.
-- Not tested on a real phone — no device on this VM. Neel tests on
+- Not tested on a real phone — no device on this VM. Testing is done on
   his phone.
 
 ## 1. Streams deleted (same as tv5 Follow-up 8 for TV)
 
-Neel, 7 Dec 2026: "delete that totally, it doesn't work, nor i need
+the author, 7 Dec 2026: "delete that totally, it doesn't work, nor i need
 either." Applied to the phone Home, mirroring exactly what v1.0 did
 for the shared Home:
 
@@ -202,7 +202,7 @@ freetype colour/outline/shadow set.
   versionCode still 1). The v1.0 tree (`nexplayer/`) was not modified.
 - Nothing pushed to GitHub.
 
-## Test checklist for Neel (phone)
+## Test checklist (phone)
 
 Install with `adb install -r nexplayer-1.0-phone-final-release.apk`
 (or sideload). NOTE: installs OVER the v1.0 phone release (same key,
