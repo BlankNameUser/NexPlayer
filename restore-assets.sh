@@ -4,7 +4,7 @@
 # Run once after cloning, before building.
 set -e
 cd "$(dirname "$0")"
-decode() { base64 -d "binary-assets/$1" > "$2"; }
+decode() { mkdir -p "$(dirname "$2")"; base64 -d "binary-assets/$1" > "$2"; }
 decode ic_launcher_foreground.png.b64 app/src/main/res/drawable/ic_launcher_foreground.png
 decode ic_launcher_background.png.b64 app/src/main/res/drawable/ic_launcher_background.png
 decode ic_launcher-mdpi.png.b64 app/src/main/res/mipmap-mdpi/ic_launcher.png

@@ -21,7 +21,7 @@ import java.util.Set;
 /**
  * Home — white/blue Messenger-style cards.
  * Pinned favourites, All videos, Browsing (Internal / Local Network /
- * Streams / Add server), Settings + About. In SMB mode the irrelevant
+ * Add server), Settings + About. In SMB mode the irrelevant
  * categories are hidden (spec point 4).
  */
 public class HomeActivity extends AppCompatActivity {
@@ -68,11 +68,11 @@ public class HomeActivity extends AppCompatActivity {
         findViewById(R.id.btnLocal).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openLocal(); }
         });
-        findViewById(R.id.btnStreams).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new Intent(HomeActivity.this, StreamsActivity.class));
-            }
-        });
+        // Phone-final: Streams is DELETED (Neel, 7 Dec 2026 — "delete that
+        // totally, it doesn't work, nor i need either"; same as tv5
+        // Follow-up 8 for TV). The Streams card, StreamsActivity, its
+        // layout, manifest entry, strings and icon are all gone, so
+        // there is no route to it from here.
         findViewById(R.id.btnAddServer).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 startActivity(new Intent(HomeActivity.this, SmbSetupActivity.class));

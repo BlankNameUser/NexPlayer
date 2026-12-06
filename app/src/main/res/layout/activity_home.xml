@@ -20,7 +20,7 @@
      merged look holds in dark mode (nex_card #242526 + divider
      #3A3B3C, icon tiles use nex_blue_light so they go dark too).
      Sections: Video (Favorite + All videos side by side, v15),
-     Browsing (Internal / Local Network / Streams / Add server),
+     Browsing (Internal / Local Network / Add server),
      Other (Settings / About). -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
@@ -165,30 +165,13 @@
                     android:textColor="@color/nex_text_secondary" android:gravity="center"/>
             </LinearLayout>
 
-            <LinearLayout android:id="@+id/btnStreams"
-                android:layout_width="0dp" android:layout_height="118dp"
-                android:layout_columnWeight="1" android:layout_rowWeight="1"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/card_bg"
-                android:orientation="vertical" android:gravity="center" android:padding="12dp">
-                <ImageView android:layout_width="40dp" android:layout_height="40dp"
-                    android:background="@drawable/icon_bg" android:padding="8dp"
-                    android:src="@drawable/ic_stream" android:contentDescription="Streams"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/browse_streams" android:textSize="15sp" android:textStyle="bold"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text" android:gravity="center"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="@string/browse_streams_sub" android:textSize="12sp"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text_secondary" android:gravity="center"/>
-            </LinearLayout>
-
+            <!-- Phone-final: Streams card DELETED (Neel, 7 Dec 2026).
+                 Add server now sits in its old slot (row 2, column 0),
+                 so it takes the column-0 margin (end 6dp, no start). -->
             <LinearLayout android:id="@+id/btnAddServer"
                 android:layout_width="0dp" android:layout_height="118dp"
                 android:layout_columnWeight="1" android:layout_rowWeight="1"
-                android:layout_marginStart="6dp"
+                android:layout_marginEnd="6dp"
                 android:background="@drawable/card_bg"
                 android:orientation="vertical" android:gravity="center" android:padding="12dp">
                 <ImageView android:layout_width="40dp" android:layout_height="40dp"

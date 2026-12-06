@@ -5,3 +5,6 @@ local.properties
 *.apk
 *.aab
 .DS_Store
+# Release signing secrets must never be committed.
+release.keystore
+release-signing.properties

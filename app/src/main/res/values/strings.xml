@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">NexPlayer</string>
     <string name="welcome_title">Welcome to NexPlayer</string>
-    <string name="welcome_sub">Your movies and shows, beautifully organised.\nPlays almost anything — from your phone, your network, or a stream.</string>
+    <string name="welcome_sub">Your movies and shows, beautifully organised.\nPlays almost anything — from your phone or your network.</string>
     <string name="continue_btn">Continue</string>
     <string name="perm_title">Permissions</string>
     <string name="perm_sub">Choose how NexPlayer finds your media. You can change this later in Settings.</string>
@@ -15,7 +15,7 @@
     <string name="perm_none">No file access</string>
     <string name="perm_none_sub">No auto-discovery and no external subtitles</string>
     <string name="all_set_title">NexPlayer is all set!</string>
-    <string name="all_set_sub">You can now auto-discover your media, use external subtitles, and play streams or network media.</string>
+    <string name="all_set_sub">You can now auto-discover your media, use external subtitles, and play network media.</string>
     <string name="start_btn">Start NexPlayer</string>
     <string name="home_title">NexPlayer</string>
     <string name="home_subtitle">Your movies &amp; shows</string>
@@ -28,8 +28,6 @@
     <string name="browse_internal_sub">Files on this phone</string>
     <string name="browse_local">Local Network</string>
     <string name="browse_local_sub">SMB servers on your Wi-Fi</string>
-    <string name="browse_streams">Streams</string>
-    <string name="browse_streams_sub">Play a stream URL</string>
     <string name="browse_add_server">Add server</string>
     <string name="browse_add_server_sub">Add SMB server</string>
     <string name="settings_sub">Theme, playback &amp; audio</string>
@@ -89,9 +87,6 @@
     <string name="smb_pass_hint">Password (optional)</string>
     <string name="smb_connect">Connect</string>
     <string name="smb_no_servers">No SMB servers found yet. Try scanning again, or add one manually.</string>
-    <string name="streams_title">Streams</string>
-    <string name="streams_hint">Paste a stream URL (http://, https://, rtsp:// …)</string>
-    <string name="streams_play">Play stream</string>
     <string name="pin_favorite">Pin to home</string>
     <string name="unpin_favorite">Remove from home</string>
     <string name="up_next">Up next</string>

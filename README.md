@@ -9,7 +9,7 @@ the login, and plays everything with real VLC codecs — 1080p series, 4K HDR
 movies — through a clean, Facebook/Messenger-inspired UI with white and dark
 themes.
 
-Package: `neel.nex.player` · Current version: **1.0-v17** (phone build, Dec 2026)
+Package: `neel.nex.player` · Current version: **1.0** (final phone build, Dec 2026, versionCode 8)
 
 ## Features
 
@@ -32,6 +32,11 @@ Package: `neel.nex.player` · Current version: **1.0-v17** (phone build, Dec 202
 - **VLC-faithful player** — landscape-first (no portrait flash), two-column
   Audio/Subtitles panel, aspect (Fit / Fill / 16:9), playback speed, jump to
   time, sleep timer, lock, repeat, video info, double-tap ±10s seek with a chip.
+- **VLC-faithful decoding** — per-file hardware decoding, VLC's deblocking
+  (`avcodec-skiploopfilter`), skip-frame/idct off, `audio-resampler soxr`,
+  network caching tuned for SMB (5000 ms).
+- **Streams deleted** — network streams are removed entirely, it doesn't
+  work and isn't needed.
 - **Full Settings** — hardware acceleration (Full by default), audio output,
   preferred audio/subtitle languages, network caching, subtitle size/bold,
   custom libVLC options, dark theme.
@@ -54,8 +59,8 @@ Gradle 8.14.1.
 
 ```bash
 ./restore-assets.sh   # decodes the binary assets (launcher icons, Gradle wrapper)
-./gradlew assembleDebug
-# APK: app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease
+# APK: app/build/outputs/apk/release/app-release.apk
 ```
 
 `local.properties` (with `sdk.dir`) is intentionally not in the repo — create it
@@ -67,27 +72,25 @@ or set `ANDROID_HOME`. The Gradle wrapper jar is restored by the script above.
 app/src/main/java/neel/nex/player/   # activities, SMB client, player, adapters
 app/src/main/res/                    # layouts, themes (light + night), drawables
 docs/NEXPLAYER_SPEC.md               # full spec + v1–v17 build/test history
-binary-assets/                       # launcher icons, wrapper jar, screenshot,
-                                     # app icon — base64-encoded (see below)
+docs/PHONE_FINAL_BUILD.md            # v1.0 final phone build notes
+binary-assets/                       # launcher icons, wrapper jar, app icon —
+                                     # base64-encoded (see below)
 ```
 
 ## Why the binary assets are base64
 
 This backup was pushed through the GitHub API, which only carries UTF-8 text,
-so the binary files (launcher PNGs, Gradle wrapper jar, screenshots) are stored
+so the binary files (launcher PNGs, Gradle wrapper jar) are stored
 base64-encoded under `binary-assets/` with `restore-assets.sh` to decode them
 back. Nothing else is encoded — all source is plain text.
 
-The screenshot in `binary-assets/` (`screenshot-home-v15.png.b64`) is the v15
-Home screen from a real test build and still carries the test markings drawn on
-it.
-
 ## Status & roadmap
 
-- **v17 (current):** phone build. SMB works end-to-end, badges work, UI is
-  seamless in light/dark, player opens straight into landscape.
-- **Next:** the same features for Google TV (Leanback UI), keeping the phone
-  build's behaviour. TV stays clean — no blur elements.
+- **v1.0 (current):** final phone build, release-signed. SMB works end-to-end,
+  badges work, UI is seamless in light/dark, player opens straight into
+  landscape. Streams deleted, VLC decoding bits added.
+- **TV:** the Google TV version lives in the separate NexPlayerTV repo
+  (v1.0 release there).
 - **Known limit:** SMB thumbnails are badges-only. VLC's proper thumbnail API
   is VLC 4-only and this engine is VLC 3.0.22; no background playback is used
   to fake them.

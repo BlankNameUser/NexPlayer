@@ -394,6 +394,70 @@ public class PlayerActivity extends AppCompatActivity {
 
     // ------------------------------------------------------------ v8 engine
 
+    /** Phone-final — VLC's device-aware deblocking default, copied from
+     *  VLCOptions.getDeblocking() in the cloned vlc-android source
+     *  (0–4, sanity-capped; the value is the --avcodec-skiploopfilter
+     *  argument: 4 = skip all deblocking, 1 = skip non-reference
+     *  frames, 3 = skip non-key frames). VLC reads its machine specs
+     *  (VLCUtil.getMachineSpecs: ARM version, MIPS, max frequency,
+     *  BogoMIPS, core count); this is the same decision tree over
+     *  /proc/cpuinfo + Runtime.availableProcessors():
+     *   - ARMv6 or MIPS -> 4
+     *   - >2 cores AND (max freq >= 1200 MHz OR BogoMIPS >= 1200) -> 1
+     *   - anything else, or unreadable specs -> 3 (VLC's else branch)
+     *  Never throws: any read failure falls through to 3. */
+    private static int deblockingValue() {
+        try {
+            String cpuinfo = "";
+            try {
+                java.io.BufferedReader br = new java.io.BufferedReader(
+                        new java.io.FileReader("/proc/cpuinfo"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line).append('\n');
+                br.close();
+                cpuinfo = sb.toString().toLowerCase(java.util.Locale.US);
+            } catch (Exception ignored) {}
+            if (cpuinfo.contains("armv6") || cpuinfo.contains("mips")) return 4;
+            int cores = Runtime.getRuntime().availableProcessors();
+            double maxMhz = 0;
+            try {
+                java.io.BufferedReader br = new java.io.BufferedReader(
+                        new java.io.FileReader(
+                        "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq"));
+                String v = br.readLine();
+                br.close();
+                if (v != null) maxMhz = Double.parseDouble(v.trim()) / 1000.0;
+            } catch (Exception ignored) {}
+            if (maxMhz <= 0) {
+                // Fall back to the largest "cpu MHz" line in /proc/cpuinfo.
+                for (String line : cpuinfo.split("\n")) {
+                    if (line.contains("cpu mhz")) {
+                        try {
+                            double mhz = Double.parseDouble(
+                                    line.substring(line.indexOf(':') + 1).trim());
+                            if (mhz > maxMhz) maxMhz = mhz;
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+            double bogo = 0;
+            for (String line : cpuinfo.split("\n")) {
+                if (line.contains("bogomips")) {
+                    try {
+                        double b = Double.parseDouble(
+                                line.substring(line.indexOf(':') + 1).trim());
+                        if (b > bogo) bogo = b;
+                    } catch (Exception ignored) {}
+                }
+            }
+            if (cores > 2 && (maxMhz >= 1200 || bogo >= 1200)) return 1;
+            return 3;
+        } catch (Exception ignored) {
+            return 3;
+        }
+    }
+
     /** Build the LibVLC options for one playback attempt. forceV1 picks
      *  the SMB engine: true = libdsm (SMB1, --smb-force-v1 — stock VLC's
      *  "Prefer SMB 1"), false = libsmb2 (SMB2/3). */
@@ -412,6 +476,25 @@ public class PlayerActivity extends AppCompatActivity {
         } else {
             options.add("--aout=audiotrack");
         }
+        // Phone-final — VLC's avcodec/audio options (VLCOptions.kt
+        // libOptions in the cloned vlc-android source). All verified
+        // REGISTERED in the libvlc 3.6.5 AAR before adding (v8 lesson):
+        // each name occurs in libvlc.so (arm64-v8a, from the built APK):
+        // avcodec-skiploopfilter x1, avcodec-skip-frame x1,
+        // avcodec-skip-idct x1, audio-time-stretch x1, audio-resampler
+        // x2, soxr present. VLC passes the skiploopfilter / skip-frame
+        // / skip-idct values as SEPARATE argv elements after the option
+        // name — same form here. Frame skip stays OFF (0/0, VLC's
+        // default when its frame-skip pref is off).
+        options.add("--avcodec-skiploopfilter");
+        options.add(String.valueOf(deblockingValue()));
+        options.add("--avcodec-skip-frame");
+        options.add("0");
+        options.add("--avcodec-skip-idct");
+        options.add("0");
+        options.add("--audio-time-stretch");
+        options.add("--audio-resampler");
+        options.add("soxr");
         // v8: playback caching is max(5000, pref) — the 5000 ms floor
         // from v7 stays (router USB-disk SMB reads are bursty), and a
         // larger Settings value is honoured.
@@ -475,6 +558,10 @@ public class PlayerActivity extends AppCompatActivity {
      *  instance (v8 regression: "can't create LibVLC instance" on
      *  every local file). NO smb-force-v1, NO freetype options, NO
      *  custom options, NO verbose/logfile. --smb-user/--smb-pwd only
+     *  when a username is set (v7 passed these and worked). Phone-final:
+     *  the new VLC avcodec/audio options are deliberately NOT in the
+     *  minimal set either — if the full set is ever rejected, the
+     *  retry is the proven v7 set, unchanged.
      *  when a username is set (v7 passed these and worked). */
     private ArrayList<String> buildMinimalOptions() {
         ArrayList<String> options = new ArrayList<>();
@@ -637,6 +724,29 @@ public class PlayerActivity extends AppCompatActivity {
         // userinfo here any more.
         Uri mediaUri = toUri(playUri);
         Media media = new Media(libVLC, mediaUri);
+        // Phone-final — per-media hardware decoding, exactly like VLC's
+        // VLCOptions.setMediaOptions(): Full/Decoding ->
+        // setHWDecoderEnabled(true, true); Disabled -> (false, false);
+        // "auto" -> NO call (VLC leaves the defaults). Decoding-only
+        // also adds VLC's exact media options :no-mediacodec-dr and
+        // :no-omxil-dr. Media.setHWDecoderEnabled exists in the
+        // libvlc 3.6.5 Java API (verified with javap on the AAR's
+        // classes.jar), and "mediacodec-dr"/"omxil-dr" both occur in
+        // libvlc.so, so these are registered in this engine. This is
+        // in ADDITION to the global --avcodec-hw option, not a
+        // replacement — same as VLC, which passes both.
+        try {
+            String hwMode = prefs.hwAccel();
+            if ("disabled".equals(hwMode)) {
+                media.setHWDecoderEnabled(false, false);
+            } else if ("full".equals(hwMode) || "decoding".equals(hwMode)) {
+                media.setHWDecoderEnabled(true, true);
+                if ("decoding".equals(hwMode)) {
+                    media.addOption(":no-mediacodec-dr");
+                    media.addOption(":no-omxil-dr");
+                }
+            }
+        } catch (Exception ignored) {}
         // v7: attach ONLY the subtitle URIs BrowserActivity passed in
         // (it already listed the folder). No extras -> no external
         // subtitles; embedded tracks still work. NEVER list a folder
