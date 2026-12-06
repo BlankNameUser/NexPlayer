@@ -95,4 +95,4 @@ it.
 ## Credits
 
 Built on [VideoLAN](https://www.videolan.org/)'s libVLC and the VLC for Android
-open-source project. VLC is free software under the GNU General Public License.
+open-source project. Licensed under the GNU General Public License v2 — see LICENSE.
