@@ -14,6 +14,11 @@ public class Prefs {
     public static final String KEY_HW = "hw";       // "full" (default), "decoding", "auto", "disabled"
     public static final String KEY_AUDIO = "audio"; // "audiotrack" (default, v7) or "opensles"
     public static final String KEY_HISTORY = "history_json";
+    // v1.3 (TV only): per-folder subtitle track preference, JSON object
+    // folder URI -> track name (or "__disabled__" = subtitles off).
+    // Same storage approach as history_json — no database. Keys are
+    // the folder's own URI at runtime, never a hardcoded folder name.
+    public static final String KEY_FOLDER_SUBS = "folder_subtitle_json";
     public static final String KEY_FAVORITES = "favorites"; // entries "label|uri"
     public static final String KEY_SERVERS = "servers";     // entries "host|share|user|pass"
     // v8 settings.
@@ -56,6 +61,11 @@ public class Prefs {
 
     public String historyJson() { return sp.getString(KEY_HISTORY, "{}"); }
     public void setHistoryJson(String json) { sp.edit().putString(KEY_HISTORY, json).apply(); }
+
+    /** v1.3 (TV only): per-folder subtitle preference JSON (see
+     *  KEY_FOLDER_SUBS). "{}" when nothing was ever picked. */
+    public String folderSubtitleJson() { return sp.getString(KEY_FOLDER_SUBS, "{}"); }
+    public void setFolderSubtitleJson(String json) { sp.edit().putString(KEY_FOLDER_SUBS, json).apply(); }
 
     public Set<String> favorites() { return new HashSet<>(sp.getStringSet(KEY_FAVORITES, new HashSet<>())); }
     public void setFavorites(Set<String> v) { sp.edit().putStringSet(KEY_FAVORITES, v).apply(); }
@@ -109,7 +119,7 @@ public class Prefs {
     // ---- v8 settings ----
 
     /** Prefer SMB1 (like stock VLC's "Prefer SMB 1", checked by default).
-     *  The Cudy router's Samba negotiates SMB1; libsmb2-only clients fail
+     *  The home router's Samba negotiates SMB1; libsmb2-only clients fail
      *  at negotiate while VLC works. Default true. */
     public boolean preferSmb1() { return sp.getBoolean(KEY_PREFER_SMB1, true); }
     public void setPreferSmb1(boolean v) { sp.edit().putBoolean(KEY_PREFER_SMB1, v).apply(); }

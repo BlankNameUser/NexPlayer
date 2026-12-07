@@ -10,6 +10,24 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- v1.2: install APKs found in an SMB folder. The actual install
+         is always done by Android's own installer; this only lets
+         NexPlayer ask for it. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- v1.4: writing the downloaded APK into the public Downloads
+         folder on Android 8 and below needs this (Android 10+ uses
+         MediaStore for its own files and needs no storage permission).
+         MANAGE_EXTERNAL_STORAGE above is NOT used for this — all-files
+         access is never requested for the APK download. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- v2.3: audio keeps playing with the screen off / app minimised
+         (VLC's PlaybackService pattern) — a foreground service of
+         type mediaPlayback, with a partial wake lock. FOREGROUND_SERVICE
+         is needed on Android 9+; the mediaPlayback type on Android 10+
+         (declared on the service below). POST_NOTIFICATIONS above is
+         already declared for the media notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <application
         android:name=".NexPlayerApp"
@@ -36,7 +54,38 @@
             android:theme="@style/Theme.NexPlayer.Player"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="landscape" />
+        <!-- v2.2-phone: dedicated audio player — portrait, locked.
+             No video surface, so audio can never show a black video
+             box or force a rotation. Same black player theme.
+             v2.3: singleTop — a second tap while the screen is open
+             forwards the new queue to the SAME service (onNewIntent),
+             never a stacked screen or a second player. -->
+        <activity android:name=".AudioPlayerActivity"
+            android:exported="false"
+            android:theme="@style/Theme.NexPlayer.Player"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait" />
+        <!-- v2.3-phone: the audio playback service (VLC's
+             PlaybackService pattern) — foreground, mediaPlayback
+             type, so audio keeps playing with the screen off and the
+             app minimised. Audio ONLY; video never goes through it. -->
+        <service android:name=".AudioPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".AboutActivity" android:exported="false" />
+        <activity android:name=".SetupWizardActivity" android:exported="false" />
+        <!-- v1.2: hand a downloaded APK to the system installer.
+             Only getCacheDir()/apk-install/ is exposed (see
+             res/xml/file_paths.xml) — nothing else. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="neel.nex.player.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 </manifest>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- NexPlayer home — v11: CARD/GRID style (was list rows in v6).
-     v16 SEAMLESS + SYMMETRY pass (Neel's marked screenshot + the VLC
+     v16 SEAMLESS + SYMMETRY pass (the author's marked screenshot + the VLC
      About screen as reference): the whole screen is ONE continuous
      merged surface — the page background IS the card surface
      (@color/nex_card), so nothing floats as a separate island on a
@@ -165,7 +165,7 @@
                     android:textColor="@color/nex_text_secondary" android:gravity="center"/>
             </LinearLayout>
 
-            <!-- Phone-final: Streams card DELETED (Neel, 7 Dec 2026).
+            <!-- Phone-final: Streams card DELETED (the author, 7 Dec 2026).
                  Add server now sits in its old slot (row 2, column 0),
                  so it takes the column-0 margin (end 6dp, no start). -->
             <LinearLayout android:id="@+id/btnAddServer"
@@ -184,6 +184,32 @@
                     android:textColor="@color/nex_blue" android:gravity="center"/>
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="@string/browse_add_server_sub" android:textSize="12sp"
+                    android:maxLines="1" android:ellipsize="end"
+                    android:textColor="@color/nex_text_secondary" android:gravity="center"/>
+            </LinearLayout>
+            <!-- v2.1-phone: USB storage card (OTG drive via adapter).
+                 Only shown while a USB volume is mounted (HomeActivity
+                 + UsbStorageMonitor); otherwise GONE, so Home looks
+                 exactly as before with no drive attached. Takes the
+                 empty slot in row 2, column 1. -->
+            <LinearLayout android:id="@+id/btnUsb"
+                android:layout_width="0dp" android:layout_height="118dp"
+                android:layout_columnWeight="1" android:layout_rowWeight="1"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/card_bg"
+                android:orientation="vertical" android:gravity="center" android:padding="12dp"
+                android:visibility="gone">
+                <ImageView android:layout_width="40dp" android:layout_height="40dp"
+                    android:background="@drawable/icon_bg" android:padding="8dp"
+                    android:src="@drawable/ic_usb" android:contentDescription="USB storage"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/browse_usb" android:textSize="15sp" android:textStyle="bold"
+                    android:maxLines="1" android:ellipsize="end"
+                    android:textColor="@color/nex_text" android:gravity="center"/>
+                <TextView android:id="@+id/usbCardSub"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/browse_usb_sub" android:textSize="12sp"
                     android:maxLines="1" android:ellipsize="end"
                     android:textColor="@color/nex_text_secondary" android:gravity="center"/>
             </LinearLayout>

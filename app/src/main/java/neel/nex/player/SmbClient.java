@@ -3,8 +3,10 @@ package neel.nex.player;
 import android.content.Context;
 import android.net.DhcpInfo;
 import android.net.wifi.WifiManager;
+import android.os.Looper;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
+import android.util.Log;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -26,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import jcifs.CIFSContext;
 import jcifs.config.PropertyConfiguration;
 import jcifs.context.BaseContext;
+import jcifs.context.SingletonContext;
 import jcifs.smb.NtlmPasswordAuthenticator;
 import jcifs.smb.SmbFile;
 
@@ -45,10 +48,10 @@ import jcifs.smb.SmbFile;
  * v1 root causes (diagnosed from the code, 2026-12-06):
  *  1. Scan used ONLY NetBIOS browsing (SmbFile("smb://").listFiles()).
  *     Modern routers / Android networks do not answer NetBIOS browse
- *     requests, so the scan always returned empty even though TR3000
- *     and LAPTOP are on the LAN. v2 scans the Wi-Fi subnet for port 445
+ *     requests, so the scan always returned empty even though the home router
+ *     and a Windows PC are on the LAN. v2 scans the Wi-Fi subnet for port 445
  *     instead, plus mDNS (_smb._tcp) and NetBIOS as supplements, and
- *     always probes the known router 192.168.10.1 first.
+ *     always probes the known router the router's address first.
  *  2. Opening a server (smb://host/ with no share) called listFiles()
  *     on the server root. Its entries are SHARES (type TYPE_SHARE):
  *     isDirectory() is false for a share and length() throws, so the
@@ -76,7 +79,108 @@ public class SmbClient {
         }
     }
 
-    private final CIFSContext baseCtx;
+    private static final String TAG = "SmbClient";
+
+    /** v1.7: the JCIFS context is built on a BACKGROUND thread (see
+     *  the constructor) — it must never be final-and-built-here,
+     *  because construction performs a network lookup
+     *  (InetAddress.getLocalHost()) that Android refuses on the UI
+     *  thread with NetworkOnMainThreadException. Volatile: the
+     *  builder thread publishes it, every other thread reads it. */
+    private volatile CIFSContext baseCtx;
+    /** v1.7: counted down when the background construction finished
+     *  (success or failure) — callers wait on this, bounded, and
+     *  never on the UI thread. */
+    private final CountDownLatch contextReady = new CountDownLatch(1);
+    /** v1.7: how long a background caller waits for the context to
+     *  finish starting (10 s). Construction itself is fast once it
+     *  is off the main thread — a local lookup, no server round
+     *  trip — so a caller that waited the full 10 s is looking at
+     *  a genuinely stuck start, not a slow network. */
+    private static final long CONTEXT_WAIT_MS = 10_000;
+
+    /** v1.6: the exact exception that stopped the JCIFS context from
+     *  starting, if it never started. The v1.5 diagnostics video
+     *  proved the root cause of the APK-install failure: EVERY JCIFS
+     *  call NPE'd on `CIFSContext.getUrlHandler()` because this
+     *  context was null — the old constructor swallowed the
+     *  construction exception with `catch (Exception e) { c = null; }`
+     *  and nothing ever said why. That swallow is gone: the failure
+     *  is stored here, Log.e'd at construction time, and shown in
+     *  the APK diagnostics as "JCIFS context failed to start: ...".
+     *  Empty when the context started fine. Never a password. */
+    private volatile String contextStartError = "";
+    /** v1.6: which construction attempt produced the live context:
+     *  "full properties", "minimal properties", or
+     *  "SingletonContext default". "none" when it never started. */
+    private volatile String contextStartSource = "none";
+    public String contextStartError() { return contextStartError; }
+    public String contextStartSource() { return contextStartSource; }
+    public boolean jcifsStarted() { return baseCtx != null; }
+    /** v1.7: one line per construction attempt ("full properties:
+     *  android.os.NetworkOnMainThreadException") — the SHORT form
+     *  for the on-screen diagnostics. The full exception text
+     *  (frames + cause) stays in contextStartError for the
+     *  Downloads diagnostics file. */
+    private volatile String contextStartSummary = "";
+    public String contextStartSummary() { return contextStartSummary; }
+    /** v1.7: is the background construction still running? */
+    public boolean contextStarting() { return contextReady.getCount() > 0; }
+    /** v1.7: the one JCIFS-context line for the diagnostics:
+     *  started (which attempt) / still starting / failed (short
+     *  per-attempt summaries). Short by design — the dialog must
+     *  fit a TV screen; the full text lives in the file. */
+    public String contextStateLine() {
+        if (baseCtx != null) return "JCIFS context: started (" + contextStartSource + ")";
+        if (contextStarting()) return "JCIFS context: still starting…";
+        return "JCIFS context failed to start: " + contextStartSummary;
+    }
+
+    /** v1.6: "Class: message" + first stack frames + cause, for an
+     *  exception that must be shown on the TV, not swallowed. */
+    private static String describeThrowable(Throwable t) {
+        String m = t.getMessage();
+        StringBuilder b = new StringBuilder();
+        b.append(t.getClass().getName()).append(m == null ? "" : ": " + m);
+        StackTraceElement[] st = t.getStackTrace();
+        if (st != null) {
+            int n = Math.min(st.length, 4);
+            for (int i = 0; i < n; i++) b.append("\n    at ").append(st[i].toString());
+        }
+        Throwable cause = t.getCause();
+        if (cause != null && cause != t) {
+            String cm = cause.getMessage();
+            b.append("\n  caused by: ").append(cause.getClass().getName())
+                    .append(cm == null ? "" : ": " + cm);
+        }
+        return b.toString();
+    }
+
+    /** v1.5: last .apk merge (JCIFS folder listing) outcome, for the
+     *  on-screen APK diagnostics. lastApkMergeError is "" when the
+     *  last merge worked; lastApkMergeInfo describes the success. */
+    public String lastApkMergeError = "";
+    public String lastApkMergeInfo = "";
+
+    /** v1.5: the JCIFS config in effect, for the on-screen APK
+     *  diagnostics — must match the properties set in the
+     *  constructor below. */
+    public static String jcifsConfigSummary() {
+        return "min SMB1, max SMB311, responseTimeout 3000ms, "
+                + "soTimeout 3000ms, signingPreferred true, "
+                + "ipcSigningEnforced false, useExtendedSecurity true, "
+                + "disablePlainTextPasswords false, laddr = device LAN IP, "
+                + "context built on a background thread";
+    }
+
+    /** v1.5: resolve a NetBIOS/DNS host name to an IP via the JCIFS
+     *  name service. Returns the host itself when it already is an
+     *  IP address, null when it cannot be resolved. */
+    public String resolveHostToIp(String host) {
+        if (host == null || host.isEmpty()) return null;
+        if (host.matches("\\d+\\.\\d+\\.\\d+\\.\\d+")) return host;
+        return resolveNameToIp(host);
+    }
     private volatile String lastError = "";
     /** Engine of the last successful listing: "smb1" (libdsm) or "smb2"
      *  (libsmb2), decided by the Prefer SMB 1 setting — v14 has only
@@ -155,7 +259,7 @@ public class SmbClient {
     private SmbClient(boolean preferSmb1) {
         this.preferSmb1 = preferSmb1;
         Properties p = new Properties();
-        // v15: minVersion SMB1 (was SMB202). The Cudy TR3000
+        // v15: minVersion SMB1 (was SMB202). The the home router
         // negotiates SMB1 — stock VLC needs --smb-force-v1 and shows
         // "SMBv1 authentication required" — so a JCIFS client that
         // refuses anything below SMB2.02 cannot even connect, and
@@ -177,13 +281,206 @@ public class SmbClient {
         // every JCIFS domain retry multiplies the wait.
         p.setProperty("jcifs.smb.client.responseTimeout", "3000");
         p.setProperty("jcifs.smb.client.soTimeout", "3000");
-        CIFSContext c;
+        // v2.5.3: the v2.5.1 "uncap" is REVERTED — it broke copying.
+        // v2.5.1 raised rcv/snd/transaction_buf_size to 262144 on
+        // the theory that jcifs' 64 KB defaults capped throughput.
+        // What actually happened, proven by Neel's screenshot
+        // ("Request size 261632 exceeds allowable size 65536",
+        // command=SMB2_WRITE): the negotiate step computes the
+        // per-request size as min(transactionBufferSize - overhead,
+        // min(sendBufferSize, serverMaxWriteSize)) — with the raised
+        // values that came out as 261632 — but the transport enforces
+        // a SEPARATE hard ceiling, maximumBufferSize = 0x10000
+        // (65536), hardcoded in jcifs-ng's BaseConfiguration with NO
+        // property to raise it (SmbTransportImpl.sendrecv throws
+        // when a single message exceeds it). The two caps disagreed,
+        // so EVERY SMB write failed. The defaults (65535) keep the
+        // negotiated per-request size under that ceiling, as in v2.5.
+        // Speed is recovered a different way: FileCopier now sends
+        // several requests in flight at once (parallel chunked
+        // transfer), which is how other SMB apps reach 40+ MB/s
+        // against a 64 KB per-request limit. Never raise these
+        // properties again without also checking maximumBufferSize.
+        p.setProperty("jcifs.smb.client.rcv_buf_size", "65535");
+        p.setProperty("jcifs.smb.client.snd_buf_size", "65535");
+        p.setProperty("jcifs.smb.client.transaction_buf_size", "65535");
+        // v1.7: construction runs on a BACKGROUND thread — this is
+        // the fix for the failure the v1.6 diagnostics video proved.
+        // The constructor itself must do NO network work and return
+        // immediately: BrowserActivity / SmbSetupActivity /
+        // ThumbnailLoader all build this client in a field
+        // initializer, i.e. on the UI thread during activity
+        // creation. JCIFS context construction performs a network
+        // lookup — `InetAddress.getLocalHost()`, called from
+        // NameServiceClientImpl.initCache() (invoked by
+        // `new BaseContext(...)` via `new NameServiceClientImpl(this)`)
+        // whenever `jcifs.netbios.laddr` is unset — and Android
+        // throws NetworkOnMainThreadException for ANY network
+        // operation on the main thread. That is why all three v1.6
+        // attempts failed identically on the TV while the same code
+        // constructs fine on a desktop JVM (no such rule there).
+        // Belt-and-braces for the same lookup: `jcifs.netbios.laddr`
+        // (and `jcifs.smb.client.laddr`, read by
+        // Config.getLocalHost) are set to this device's own LAN IPv4
+        // address, enumerated from NetworkInterface — a local call,
+        // no DNS, no network I/O — so the getLocalHost() call is
+        // never reached even if construction ever runs on another
+        // thread. No IP is ever hardcoded. Attempts, in order:
+        //   1. full property set (SMB1 min, timeouts, signing);
+        //   2. minimal/default properties;
+        //   3. jcifs-ng's standard default context.
+        // Throwable is caught deliberately: JCIFS is a best-effort
+        // subsystem (thumbnails + APK download) and a failed context
+        // must never crash the app — BrowserActivity builds this
+        // client at field init with no try/catch. Every failure is
+        // recorded (class + message + frames) and Log.e'd.
+        // v1.6's retry logic is unchanged, only MOVED: it used to
+        // run here, on the calling thread; now it runs in
+        // buildContextInBackground, on a daemon worker thread.
+        String lanIp = localLanIpv4();
+        if (lanIp != null) {
+            p.setProperty("jcifs.netbios.laddr", lanIp);
+            p.setProperty("jcifs.smb.client.laddr", lanIp);
+        }
+        final Properties props = p;
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    buildContextInBackground(props);
+                } finally {
+                    contextReady.countDown();
+                }
+            }
+        }, "jcifs-context");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** v1.7: the v1.6 three-attempt construction, now running on the
+     *  background worker thread started by the constructor. Never
+     *  call this on the UI thread — it performs a network lookup
+     *  (InetAddress.getLocalHost()) that Android refuses there. */
+    private void buildContextInBackground(Properties p) {
+        CIFSContext c = null;
+        StringBuilder startErr = new StringBuilder();
+        StringBuilder startSum = new StringBuilder();
         try {
             c = new BaseContext(new PropertyConfiguration(p));
-        } catch (Exception e) {
-            c = null;
+            contextStartSource = "full properties";
+        } catch (Throwable th) {
+            startErr.append("full properties: ").append(describeThrowable(th));
+            startSum.append("full properties: ").append(firstLine(describeThrowable(th)));
+            Log.e(TAG, "JCIFS context start failed (full properties): " + describeThrowable(th));
+        }
+        if (c == null) {
+            try {
+                Properties minimal = new Properties();
+                String lanIp = localLanIpv4();
+                if (lanIp != null) {
+                    minimal.setProperty("jcifs.netbios.laddr", lanIp);
+                    minimal.setProperty("jcifs.smb.client.laddr", lanIp);
+                }
+                c = new BaseContext(new PropertyConfiguration(minimal));
+                contextStartSource = "minimal properties";
+            } catch (Throwable th) {
+                if (startErr.length() > 0) startErr.append("\n");
+                startErr.append("minimal properties: ").append(describeThrowable(th));
+                if (startSum.length() > 0) startSum.append(" | ");
+                startSum.append("minimal properties: ").append(firstLine(describeThrowable(th)));
+                Log.e(TAG, "JCIFS context start failed (minimal properties): " + describeThrowable(th));
+            }
+        }
+        if (c == null) {
+            try {
+                c = SingletonContext.getInstance();
+                contextStartSource = "SingletonContext default";
+            } catch (Throwable th) {
+                if (startErr.length() > 0) startErr.append("\n");
+                startErr.append("SingletonContext: ").append(describeThrowable(th));
+                if (startSum.length() > 0) startSum.append(" | ");
+                startSum.append("SingletonContext: ").append(firstLine(describeThrowable(th)));
+                Log.e(TAG, "JCIFS context start failed (SingletonContext): " + describeThrowable(th));
+            }
+        }
+        contextStartSummary = startSum.toString();
+        if (c == null) {
+            contextStartSource = "none";
+            contextStartError = startErr.toString();
+            Log.e(TAG, "JCIFS context could not be started at all: " + contextStartError);
+        } else {
+            // The context must be able to hand out a URL handler —
+            // that is exactly what NPE'd on the TV when it was null.
+            try {
+                if (c.getUrlHandler() == null) {
+                    throw new IllegalStateException("CIFSContext.getUrlHandler() returned null");
+                }
+            } catch (Throwable th) {
+                contextStartError = "context started (" + contextStartSource
+                        + ") but unusable: " + describeThrowable(th);
+                contextStartSummary = "unusable (" + contextStartSource + "): "
+                        + firstLine(describeThrowable(th));
+                Log.e(TAG, "JCIFS context unusable: " + contextStartError);
+                c = null;
+                contextStartSource = "none";
+            }
         }
         baseCtx = c;
+    }
+
+    /** v1.7: first line of a multi-line error description — the
+     *  short form for the on-screen diagnostics. */
+    private static String firstLine(String s) {
+        if (s == null) return "";
+        int nl = s.indexOf('\n');
+        return nl < 0 ? s : s.substring(0, nl);
+    }
+
+    /** v1.7: this device's own LAN IPv4 address (e.g. 192.168.10.x),
+     *  or null when none can be found. Enumerates NetworkInterface
+     *  locally — no DNS lookup, no network I/O — so it is safe to
+     *  call anywhere, including the UI thread. Used only to pin
+     *  jcifs' local address (laddr) so its construction never needs
+     *  InetAddress.getLocalHost(). Never hardcoded, never logged. */
+    private static String localLanIpv4() {
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> ifs =
+                    java.net.NetworkInterface.getNetworkInterfaces();
+            if (ifs == null) return null;
+            while (ifs.hasMoreElements()) {
+                java.net.NetworkInterface ni = ifs.nextElement();
+                try {
+                    if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) continue;
+                } catch (Exception ignored) { continue; }
+                java.util.Enumeration<InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    InetAddress a = addrs.nextElement();
+                    if (a == null || a.isLoopbackAddress()) continue;
+                    byte[] b = a.getAddress();
+                    if (b != null && b.length == 4) return a.getHostAddress();
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    /** v1.7: the live JCIFS context, waiting for the background
+     *  construction to finish (bounded). Returns null when the
+     *  context never started. NEVER waits on the UI thread — a
+     *  main-thread caller gets whatever is ready right now (null
+     *  while it is still starting), so this can never ANR the app.
+     *  Every JCIFS use already runs on a background thread
+     *  (browse / stat / download / scan / thumbnails), so the wait
+     *  only ever happens there. */
+    private CIFSContext awaitContext() {
+        CIFSContext c = baseCtx;
+        if (c != null) return c;
+        if (Looper.myLooper() == Looper.getMainLooper()) return null;
+        try {
+            contextReady.await(CONTEXT_WAIT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return baseCtx;
     }
 
     private CIFSContext ctxFor(String user, String pass) {
@@ -191,11 +488,14 @@ public class SmbClient {
     }
 
     private CIFSContext ctxForDomain(String domain, String user, String pass) {
-        if (baseCtx == null) return null;
+        // v1.7: waits (bounded, off the UI thread) for the background
+        // construction — a caller must never get a half-started null.
+        CIFSContext base = awaitContext();
+        if (base == null) return null;
         if (user != null && !user.isEmpty()) {
-            return baseCtx.withCredentials(new NtlmPasswordAuthenticator(domain == null ? "" : domain, user, pass == null ? "" : pass));
+            return base.withCredentials(new NtlmPasswordAuthenticator(domain == null ? "" : domain, user, pass == null ? "" : pass));
         }
-        return baseCtx;
+        return base;
     }
 
     /** A host name the server itself emits, or null. Only printable ASCII
@@ -301,9 +601,12 @@ public class SmbClient {
     /** Discover SMB servers on the LAN (NetBIOS browse). May return empty on some networks. */
     public List<String> listServers() {
         List<String> out = new ArrayList<>();
-        if (baseCtx == null) return out;
+        // v1.7: waits (bounded, off the UI thread) for the background
+        // construction instead of returning empty while it starts.
+        CIFSContext ctx = awaitContext();
+        if (ctx == null) return out;
         try {
-            SmbFile root = new SmbFile("smb://", baseCtx);
+            SmbFile root = new SmbFile("smb://", ctx);
             SmbFile[] files = root.listFiles();
             if (files != null) {
                 for (SmbFile f : files) {
@@ -318,9 +621,9 @@ public class SmbClient {
     }
 
     /**
-     * Real server discovery, the way stock VLC finds TR3000/LAPTOP:
+     * Real server discovery, the way stock VLC finds the home router/a Windows PC:
      *  - scan the phone's Wi-Fi subnet for port 445 (SMB), 48 threads;
-     *  - always probe the known router 192.168.10.1 first;
+     *  - always probe the known router the router's address first;
      *  - mDNS _smb._tcp discovery as a supplement;
      *  - NetBIOS browse as a supplement (names only, resolved if possible).
      * Returns servers with a display name when one is known, else the IP.
@@ -329,7 +632,7 @@ public class SmbClient {
         final Map<String, SmbServer> found = Collections.synchronizedMap(new HashMap<String, SmbServer>());
         String subnetBase = wifiSubnetBase(ctx);
         final List<String> candidates = new ArrayList<>();
-        // Known router first — Neel's Cudy TR3000 at 192.168.10.1.
+        // Known router first — the home router.
         candidates.add("192.168.10.1");
         if (subnetBase != null) {
             for (int i = 1; i <= 254; i++) {
@@ -339,7 +642,14 @@ public class SmbClient {
         }
 
         // 1) Port-445 sweep.
-        ExecutorService pool = Executors.newFixedThreadPool(48);
+        // v1.0 FINAL: 16 probe threads, was 48. Each thread holds a
+        // socket + a full thread stack; 48 of them at once is pure
+        // overhead on a 2 GB TV for a 300 ms probe. Worst case is
+        // unchanged in practice: 254 hosts x 300 ms / 16 threads is
+        // ~4.8 s, inside the 12 s awaitTermination below (a host that
+        // refuses answers in milliseconds, not 300 ms). Same hosts
+        // probed, same timeout, same result — only the thread count.
+        ExecutorService pool = Executors.newFixedThreadPool(16);
         for (final String ip : candidates) {
             pool.execute(new Runnable() {
                 @Override public void run() {
@@ -392,7 +702,7 @@ public class SmbClient {
     // server announcements (mDNS/NetBIOS) and shows servers as they
     // arrive — known servers appear instantly. v10 copies that shape:
     //  (a) remembered servers are shown IMMEDIATELY (cached in Prefs);
-    //  (b) known hosts (the router 192.168.10.1 + cached IPs) are
+    //  (b) known hosts (the router the router's address + cached IPs) are
     //      fast-probed in parallel (<1 s);
     //  (c) the full sweep + mDNS run in the BACKGROUND and merge new
     //      servers in as they are found, instead of blocking the list.
@@ -430,7 +740,7 @@ public class SmbClient {
     }
 
     /** Phase 1 of discovery: cached servers + a fast parallel probe of
-     *  the known hosts only (the router 192.168.10.1 first, then every
+     *  the known hosts only (the router the router's address first, then every
      *  cached IP). Target: under 1 second to show known servers. The
      *  full sweep (scanServers) still runs afterwards in the background
      *  and merges anything new. */
@@ -482,7 +792,7 @@ public class SmbClient {
         }
     }
 
-    /** "192.168.10." for the current Wi-Fi network, or null if unknown. */
+    /** "the router's subnet " for the current Wi-Fi network, or null if unknown. */
     private static String wifiSubnetBase(Context ctx) {
         try {
             WifiManager wm = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
@@ -490,7 +800,7 @@ public class SmbClient {
             DhcpInfo d = wm.getDhcpInfo();
             if (d == null || d.ipAddress == 0) return null;
             int ip = d.ipAddress;
-            // Assume /24 (the Cudy default and almost every home router).
+            // Assume /24 (the home default and almost every home router).
             return (ip & 0xff) + "." + ((ip >> 8) & 0xff) + "." + ((ip >> 16) & 0xff) + ".";
         } catch (Exception ignored) {
             return null;
@@ -503,14 +813,14 @@ public class SmbClient {
     /**
      * Best-effort display name for an IP — the name the server itself
      * emits. Order: NBNS node-status query (what Windows/Samba answer
-     * with — this is how stock VLC shows LAPTOP / TR3000), then reverse
+     * with — this is how stock VLC shows a Windows PC / the home router), then reverse
      * DNS, then the known-router label. Never returns a bare IP when a
      * name is available.
      *
-     * v3: v2's resolveName() only labelled 192.168.10.1 as "Router" and
+     * v3: v2's resolveName() only labelled the router's address as "Router" and
      * relied on JCIFS getByName(ip), which does a plain DNS lookup and
-     * returns the IP itself on a home LAN — so 192.168.10.109 showed
-     * as a bare IP even though the LAPTOP emits its hostname.
+     * returns the IP itself on a home LAN — so the router's address09 showed
+     * as a bare IP even though the a Windows PC emits its hostname.
      */
     private String resolveName(String ip) {
         String cached = NAME_CACHE.get(ip);
@@ -552,7 +862,7 @@ public class SmbClient {
 
     /**
      * NetBIOS Node Status request (UDP 137) — asks the host itself for
-     * the names it owns. Windows (LAPTOP) and Samba (Cudy TR3000) both
+     * the names it owns. Windows (a Windows PC) and Samba (the home router) both
      * answer this, which is why stock VLC can show their hostnames.
      * Returns the workstation name (suffix 0x00, unique), or null.
      *
@@ -664,8 +974,12 @@ public class SmbClient {
 
     private String resolveNameToIp(String name) {
         try {
-            if (baseCtx != null) {
-                jcifs.Address a = baseCtx.getNameServiceClient().getByName(name);
+            // v1.7: waits (bounded, off the UI thread) for the
+            // background construction instead of giving up while it
+            // is still starting.
+            CIFSContext ctx = awaitContext();
+            if (ctx != null) {
+                jcifs.Address a = ctx.getNameServiceClient().getByName(name);
                 if (a != null) return a.getHostAddress();
             }
         } catch (Exception ignored) {}
@@ -711,14 +1025,14 @@ public class SmbClient {
     // ------------------------------------------------------------- shares
 
     /**
-     * List shares on one server, e.g. smb://192.168.10.1/ — v14, VLC's way:
+     * List shares on one server, e.g. smb://the router's address/ — v14, VLC's way:
      *  (1) ONE browse of the bare server root (VlcSmb.browse —
      *      ParseNetwork | DoInteract, sub-items via MediaList events,
      *      credentials via the native login dialog). Guest first when
      *      no credentials were supplied; the dialog is dismissed and
      *      the UI offers sign-in instead of dead-ending.
      *  (2) If the server ANSWERED but enumerated zero shares, open
-     *      the known share directly (sda1 first) with the same
+     *      the known share directly (the USB share first) with the same
      *      single browse call — a first-class step, never a probe a
      *      deadline can skip. Needed when the server's srvsvc share
      *      enumeration is missing (both libsmb2's smb2_share_enum_async
@@ -791,7 +1105,7 @@ public class SmbClient {
             return new ArrayList<>();
         }
         // v14 — DIRECT SHARE, first-class. Same single browse call,
-        // same credentials, same engine — smb://host/sda1/ needs no
+        // same credentials, same engine — smb://host/the USB share/ needs no
         // enumeration at all, so it opens even when the server's
         // srvsvc listing is missing. It is a normal step of the flow,
         // never a probe that a deadline can skip.
@@ -897,7 +1211,7 @@ public class SmbClient {
     }
 
     /** Direct-share candidates for the v14 listShares fallback.
-     *  "sda1" is the share the Cudy TR3000 exposes (seen in stock
+     *  "the USB share" is the share the the home router exposes (seen in stock
      *  VLC). These are opened with the same single VlcSmb.browse()
      *  call as the server root — not a probe, not another engine. */
     private static final String[] DIRECT_SHARE_CANDIDATES = {
@@ -960,7 +1274,7 @@ public class SmbClient {
             // v15 fix 4: a browse that COMPLETES with zero items while
             // we have NO credentials is not proof the folder is empty
             // — the server lists its shares to guests but will not show
-            // a share's contents without a login (v14: tap sda1 as
+            // a share's contents without a login (v14: tap the USB share as
             // guest -> "Nothing here yet", never asked). Mark it "needs
             // credentials" so the UI auto-offers sign-in instead of
             // dead-ending. With real credentials, zero items IS a
@@ -968,6 +1282,14 @@ public class SmbClient {
             if (items.isEmpty() && !haveCreds && !isServerRoot(smbUri)) {
                 lastNeedsCredentials = true;
             }
+            // v1.2: guarantee .apk files are visible. libVLC's browse
+            // returns every entry it sees, but that is not a promise
+            // about non-media files — so merge in any .apk the JCIFS
+            // listing of the same folder sees (dedup by name). JCIFS
+            // is the same client the thumbnail downloader already
+            // uses (openFile), SMB1 included. A failed JCIFS listing
+            // just skips the merge — the VLC result stands.
+            items = mergeApkEntries(items, smbUri, user, pass);
             return finishFiles(items, diag, engine(), !haveCreds, "");
         }
         diagAppend(diag, "browse: " + browseFailureText());
@@ -982,6 +1304,67 @@ public class SmbClient {
             lastError = "Could not list this folder \u2014 check the server is on and on the same Wi-Fi.";
         }
         return new ArrayList<MediaItem>();
+    }
+
+    /** v1.2: merge .apk files from a JCIFS listing of the same folder
+     *  into a libVLC browse result. Only .apk files — no other
+     *  non-media type is added, so the library does not fill up with
+     *  text files and images. An APK the VLC browse already returned
+     *  keeps its entry, but gains the real file size (VLC reports 0);
+     *  an APK only JCIFS saw is added with its JCIFS URL (already
+     *  encoded, so it downloads the same way). Never throws. */
+    private List<MediaItem> mergeApkEntries(List<MediaItem> items, String smbUri,
+                                            String user, String pass) {
+        // v1.5: record the outcome — the diagnostics dialog shows
+        // whether JCIFS could even list this folder, and why not.
+        lastApkMergeError = "";
+        lastApkMergeInfo = "";
+        try {
+            SmbFile dir = openFile(ensureTrailingSlash(stripCredentials(smbUri)), user, pass);
+            SmbFile[] files = dir.listFiles();
+            if (files == null) {
+                lastApkMergeError = "listFiles() returned null";
+                return items;
+            }
+            lastApkMergeInfo = "OK (" + files.length + " entries listed)";
+            java.util.Map<String, MediaItem> byName = new java.util.HashMap<>();
+            for (MediaItem m : items) {
+                byName.put(m.name.toLowerCase(java.util.Locale.US), m);
+            }
+            List<MediaItem> out = new ArrayList<>(items);
+            for (SmbFile f : files) {
+                String n;
+                try {
+                    if (f.isDirectory()) continue;
+                    n = f.getName();
+                } catch (Exception e) { continue; }
+                if (n == null) continue;
+                try { n = java.net.URLDecoder.decode(n, "UTF-8"); } catch (Exception ignored) {}
+                if (!n.toLowerCase(java.util.Locale.US).endsWith(".apk")) continue;
+                long len = -1;
+                try { len = f.length(); } catch (Exception ignored) {}
+                MediaItem existing = byName.get(n.toLowerCase(java.util.Locale.US));
+                if (existing == null) {
+                    String itemUri;
+                    try { itemUri = stripCredentials(f.getURL().toString()); }
+                    catch (Exception e) {
+                        itemUri = ensureTrailingSlash(stripCredentials(smbUri)) + n;
+                    }
+                    out.add(new MediaItem(n, itemUri, false, true, len > 0 ? len : 0));
+                } else if (existing.isApk() && existing.size <= 0 && len > 0) {
+                    int idx = out.indexOf(existing);
+                    out.set(idx, new MediaItem(existing.name, existing.uri, false, true, len));
+                }
+            }
+            return out;
+        } catch (Throwable t) {
+            // v1.5: was silently swallowed — this is the "folder
+            // listing via JCIFS also failed" line in the diagnostics.
+            String m = t.getMessage();
+            lastApkMergeError = t.getClass().getSimpleName()
+                    + (m == null ? "" : ": " + m);
+            return items;
+        }
     }
 
     /** Success path for listFiles: record engine + domain + diagnostics, clear the error. */
@@ -1022,6 +1405,19 @@ public class SmbClient {
 
     public SmbFile openFile(String smbUri, String user, String pass) throws Exception {
         CIFSContext ctx = ctxFor(user, pass);
+        if (ctx == null) {
+            // v1.6: never pass a null context into `new SmbFile(...)`
+            // — that is the NPE the v1.5 diagnostics video proved
+            // ("getUrlHandler() on a null object reference"). Fail
+            // with the real construction cause instead, so the
+            // diagnostics can name it.
+            // v1.7: short per-attempt summary here — this message
+            // lands in the on-screen diagnostics (one line), while
+            // the full exception text stays in contextStartError
+            // for the Downloads diagnostics file.
+            throw new java.io.IOException("JCIFS context could not be started"
+                    + (contextStartSummary.isEmpty() ? "" : ": " + contextStartSummary));
+        }
         // v9: JCIFS gets credentials via the context, never from the
         // URL — strip any userinfo first (a percent-encoded password
         // in the URL would confuse JCIFS's own URL parsing).

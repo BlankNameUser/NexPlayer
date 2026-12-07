@@ -12,7 +12,7 @@ the login, and plays everything with real VLC codecs — 1080p series, 4K HDR
 movies — through a clean, Facebook/Messenger-inspired UI with white and dark
 themes.
 
-Package: `neel.nex.player` · Current version: **1.0** (final phone build, Dec 2026, versionCode 8)
+Package: `neel.nex.player` · Current version: **2.5.4** (Dec 2026, versionCode 18)
 
 The Google TV version lives in the separate NexPlayerTV repo.
 

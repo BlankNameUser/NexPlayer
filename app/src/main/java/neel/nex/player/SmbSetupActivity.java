@@ -8,7 +8,11 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.view.animation.Animation;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.RotateAnimation;
@@ -31,7 +35,7 @@ import java.util.Set;
 /**
  * SMB User Mode setup: auto-scan the network for SMB servers, tap a server
  * to see its shares, tap a share to open it.
- * Manual entry is always available (prefilled with Neel's router 192.168.10.1).
+ * Manual entry is always available (prefilled with the author's router the router's address).
  * Saved servers are remembered in Prefs.
  *
  * v4 credential fix (root cause of the v3 "Access denied" with no prompt):
@@ -96,6 +100,9 @@ public class SmbSetupActivity extends AppCompatActivity {
         list.setAdapter(adapter); // v11 fix 4: set ONCE here, never again — scan handlers only notifyDataSetChanged()
         btnSignIn = findViewById(R.id.btnSignIn);
         if (btnSignIn != null) {
+            // v1.0-tv6 (Bug 1): key icon + "SIGN IN" as one centred unit
+            // (was drawableStart: icon pinned to the far left edge).
+            TvUtil.setKeyIconText(btnSignIn);
             btnSignIn.setVisibility(View.GONE);
             btnSignIn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -161,7 +168,157 @@ public class SmbSetupActivity extends AppCompatActivity {
             ((EditText) findViewById(R.id.etUser)).setText(savedRouter[0]);
             ((EditText) findViewById(R.id.etPass)).setText(savedRouter[1]);
         }
+        // v1.0-tv5 (Follow-up 7): on TV the page used to open with NO
+        // focus anywhere, so nobody could tell what was selected.
+        // Give the first focusable element (Scan) focus when the page
+        // opens — from there D-pad Down walks Scan -> server list ->
+        // fields -> CONNECT -> CONTINUE, and every one of them now
+        // shows a clear rounded focus ring (field_bg / btn_primary /
+        // btn_pair_*). Phone is untouched: touch users tap directly.
+        if (TvUtil.isTelevision(this)) {
+            btnScan.post(new Runnable() {
+                @Override public void run() { btnScan.requestFocus(); }
+            });
+        }
+        // v1.0-tv6 (Bug 2a): tv5's focus fix did NOT actually land on
+        // this page in practice (the author's tv5 video, 20s: no element ever
+        // shows a ring). Three compounding causes, all fixed here —
+        // see wireTvFocus() below. Phone is untouched (TV-gated).
+        if (TvUtil.isTelevision(this)) wireTvFocus();
         scan();
+    }
+
+    // ------------------------------------------------------------------
+    // v1.0-tv6 (Bug 2a) — TV focus on this page, made deterministic.
+    // tv5's Follow-up 7 fix (field_bg / btn_pair_* selectors + Scan
+    // requestFocus) did NOT visibly land on the TV. Pixel
+    // measurement of his tv5 video proves it: the focused password
+    // field (cursor visible) shows ZERO blue pixels on its edges in
+    // every frame, while the field_bg_focused asset carries 7552 blue
+    // px — and no button or server row ever shows a ring either. The
+    // selectors are correctly packaged (aapt2 dump: field_bg.xml IS the
+    // state_focused selector pointing at field_bg_focused), so the
+    // failure is at runtime, in three places:
+    //   (1) OPEN WITH NO FOCUS: onCreate posts btnScan.requestFocus(),
+    //       but scan() runs synchronously right after and
+    //       startScanFeedback() DISABLES Scan — a disabled view cannot
+    //       hold focus, so the posted request silently fails and the
+    //       page opens with nothing focused. Fixed in
+    //       stopScanFeedback(): re-focus Scan once the scan ends, only
+    //       if nothing else has focus by then.
+    //   (2) DOWN NEVER LEAVES THE PASSWORD FIELD: the four fields were
+    //       multi-line capable (no singleLine / maxLines / imeOptions),
+    //       so D-pad Down is eaten by the EditText for cursor movement
+    //       and focus never reaches the pair — and there was no explicit
+    //       focus chain, only geometric search inside a ScrollView.
+    //       Fixed in the TV layout (singleLine + maxLines=1 + imeOptions
+    //       + explicit nextFocusDown/Up/Left/Right) and here with a
+    //       DPAD_DOWN key fallback on the password field.
+    //   (3) THE RING NEVER APPEARS EVEN WHEN A FIELD IS FOCUSED: the
+    //       state-list selector does not visibly switch on this page at
+    //       runtime (see the pixel proof above). So the ring is driven
+    //       EXPLICITLY: an OnFocusChangeListener swaps the background to
+    //       the focused/unfocused asset directly and logs every change
+    //       (tag NexTv6Focus — check with: adb logcat -d NexTv6Focus:D
+    //       *:S after moving focus). This does not depend on drawable
+    //       state propagation at all.
+    // TV-only drawables (btn_pair_*, btn_tv_*, field_bg_*) exist only
+    // in the tv flavor, so they are resolved by NAME here (getIdentifier
+    // returns 0 on the phone flavor, where this whole block never runs
+    // — shared code cannot reference them through R).
+    // ------------------------------------------------------------------
+    private void wireTvFocus() {
+        wireTvFocusRing(findViewById(R.id.btnScan),
+                "btn_tv_primary_focused", "btn_tv_primary", "Scan");
+        wireTvFocusRing(btnSignIn,
+                "btn_tv_primary_focused", "btn_tv_primary", "SignIn");
+        wireTvFocusRing(btnDetails,
+                "btn_tv_white_focused", "btn_tv_white", "Details");
+        wireTvFocusRing(findViewById(R.id.etHost),
+                "field_bg_focused", "field_bg", "Host");
+        wireTvFocusRing(findViewById(R.id.etShare),
+                "field_bg_focused", "field_bg", "Share");
+        wireTvFocusRing(findViewById(R.id.etUser),
+                "field_bg_focused", "field_bg", "User");
+        wireTvFocusRing(findViewById(R.id.etPass),
+                "field_bg_focused", "field_bg", "Pass");
+        wireTvFocusRing(findViewById(R.id.btnConnect),
+                "btn_pair_left_focused", "btn_pair_left", "Connect");
+        wireTvFocusRing(findViewById(R.id.btnSkip),
+                "btn_pair_right_focused", "btn_pair_right", "Continue");
+        // Enter walks the form (Next), and on the password field acts
+        // as CONNECT (Done) — same as the tv4 sign-in dialog.
+        setEnterNext(R.id.etHost, R.id.etShare);
+        setEnterNext(R.id.etShare, R.id.etUser);
+        setEnterNext(R.id.etUser, R.id.etPass);
+        final EditText etPass = findViewById(R.id.etPass);
+        if (etPass != null) {
+            etPass.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+                @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                    if (actionId == EditorInfo.IME_ACTION_DONE) {
+                        View connect = findViewById(R.id.btnConnect);
+                        if (connect != null) connect.performClick();
+                        return true;
+                    }
+                    return false;
+                }
+            });
+            // DPAD_DOWN from the password field MUST land on CONNECT,
+            // even if the EditText tries to eat it for cursor movement;
+            // raw Enter on the field also acts as CONNECT.
+            etPass.setOnKeyListener(new View.OnKeyListener() {
+                @Override public boolean onKey(View v, int keyCode, KeyEvent event) {
+                    if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                        View connect = findViewById(R.id.btnConnect);
+                        if (connect != null) connect.requestFocus();
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_ENTER
+                            || keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
+                        View connect = findViewById(R.id.btnConnect);
+                        if (connect != null) connect.performClick();
+                        return true;
+                    }
+                    return false;
+                }
+            });
+        }
+    }
+
+    /** Swap the background to the focused/unfocused asset explicitly on
+     * focus change (and log it) — see wireTvFocus() for why the
+     * selector alone is not trusted on this page. */
+    private void wireTvFocusRing(final View v, final String focusedName,
+                                 final String unfocusedName, final String label) {
+        if (v == null) return;
+        final int focusedId = getResources().getIdentifier(
+                focusedName, "drawable", getPackageName());
+        final int unfocusedId = getResources().getIdentifier(
+                unfocusedName, "drawable", getPackageName());
+        v.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View view, boolean hasFocus) {
+                android.util.Log.d("NexTv6Focus", label + " focus=" + hasFocus);
+                int id = hasFocus ? focusedId : unfocusedId;
+                if (id != 0) view.setBackgroundResource(id);
+            }
+        });
+    }
+
+    /** Enter on one field moves focus to the next (IME_ACTION_NEXT). */
+    private void setEnterNext(final int fromId, final int toId) {
+        EditText from = findViewById(fromId);
+        if (from == null) return;
+        from.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_NEXT) {
+                    View next = findViewById(toId);
+                    if (next != null) next.requestFocus();
+                    return true;
+                }
+                return false;
+            }
+        });
     }
 
     @Override protected void onResume() {
@@ -243,7 +400,7 @@ public class SmbSetupActivity extends AppCompatActivity {
         // v10 TWO-PHASE discovery (the v9 complaint: "this one scan's,
         // and takes hell lotta time" while VLC's search is flawless).
         // Phase 1 (<1 s): cached servers + a fast probe of known hosts
-        // only — TR3000/LAPTOP appear immediately. Phase 2 (background):
+        // only — the home router/a Windows PC appear immediately. Phase 2 (background):
         // the full /24 sweep + mDNS, merged in as it lands, and the
         // cache is updated so the next open is instant again.
         new Thread(new Runnable() {
@@ -327,6 +484,19 @@ public class SmbSetupActivity extends AppCompatActivity {
         if (scanSpinner != null) {
             scanSpinner.clearAnimation();
             scanSpinner.setVisibility(View.GONE);
+        }
+        // v1.0-tv6 (Bug 2a, cause 1): onCreate's btnScan.requestFocus()
+        // was defeated because scan() disabled Scan immediately after
+        // (a disabled view cannot hold focus), so the page opened with
+        // NOTHING focused. Now that Scan is enabled again, give it focus
+        // — but only if the user has not already focused something else
+        // by now (never yank focus away from them).
+        if (TvUtil.isTelevision(this) && getCurrentFocus() == null && btnScan != null) {
+            btnScan.post(new Runnable() {
+                @Override public void run() {
+                    if (getCurrentFocus() == null) btnScan.requestFocus();
+                }
+            });
         }
     }
 
@@ -460,9 +630,19 @@ public class SmbSetupActivity extends AppCompatActivity {
         final EditText etUser = new EditText(this);
         etUser.setHint(R.string.smb_user_hint);
         if (prefillUser != null && !prefillUser.isEmpty()) etUser.setText(prefillUser);
+        // v1-tv4 (TV keyboard, photo 8334): Enter must act as NEXT, not
+        // a newline. The fields were multi-line by default, so the TV
+        // on-screen keyboard's return key inserted a new line instead
+        // of moving on. Username Enter -> Password field.
+        etUser.setSingleLine(true);
+        etUser.setImeOptions(EditorInfo.IME_ACTION_NEXT);
         final EditText etPass = new EditText(this);
         etPass.setHint(R.string.smb_pass_hint);
         etPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        // Password Enter -> Connect (via the editor-action listener
+        // below, which clicks the dialog's positive button).
+        etPass.setSingleLine(true);
+        etPass.setImeOptions(EditorInfo.IME_ACTION_DONE);
         // v9: "Show password" toggle + hint — the router password
         // contains : % ) characters that are easy to mistype blind, and
         // a single wrong character is an "Access denied" with no other
@@ -479,15 +659,21 @@ public class SmbSetupActivity extends AppCompatActivity {
             }
         });
         TextView hint = new TextView(this);
-        hint.setText("Type it exactly as shown in your router's USB Sharing panel.");
+        // v1-tv4: generic wording — the old hint named "your router's
+        // USB Sharing panel", which is specific to the author's router and
+        // means nothing for any other server.
+        hint.setText("Type it exactly — passwords are case-sensitive.");
         hint.setTextSize(13);
         layout.addView(etUser);
         layout.addView(etPass);
         layout.addView(cbShow);
         layout.addView(hint);
-        new AlertDialog.Builder(this)
+        // v1-tv4: generic wording — "(your router has a fixed one)"
+        // is specific to the author's router; other servers have no fixed
+        // router username, so the dialog must not say that.
+        final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Sign in to " + host)
-                .setMessage("This server needs a username and password (your router has a fixed one).")
+                .setMessage("This server needs a username and password.")
                 .setView(layout)
                 .setPositiveButton(R.string.smb_connect, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
@@ -514,14 +700,42 @@ public class SmbSetupActivity extends AppCompatActivity {
                 })
                 .setNeutralButton("Cancel", null)
                 .show();
+        // v1-tv4: Password Enter -> Connect. The editor-action listener
+        // clicks the dialog's positive button, running exactly the
+        // same code as tapping CONNECT.
+        etPass.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_DONE
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                            && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                    android.widget.Button positive =
+                            dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                    if (positive != null) positive.performClick();
+                    return true;
+                }
+                return false;
+            }
+        });
+        // v1-tv4: keep the dialog usable with the keyboard open — the
+        // on-screen keyboard used to COVER the GUEST/CONNECT buttons
+        // (photo 8328). Anchor the dialog to the top of the screen and
+        // let the window pan, so the buttons stay above the keyboard.
+        android.view.Window win = dialog.getWindow();
+        if (win != null) {
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
+            WindowManager.LayoutParams lp = win.getAttributes();
+            lp.gravity = Gravity.TOP;
+            lp.y = (int) (24 * getResources().getDisplayMetrics().density);
+            win.setAttributes(lp);
+        }
     }
 
     private void connectManual() {
         String host = text(R.id.etHost);
         String share = text(R.id.etShare);
         // v8: the Share field is OPTIONAL — blank means auto-detect
-        // (usually sda1). And if the typed "share" equals the host
-        // itself or the host's NBNS hostname (e.g. typing "TR3000" as
+        // (usually the USB share). And if the typed "share" equals the host
+        // itself or the host's NBNS hostname (e.g. typing "the home router" as
         // the share), it is NOT a share name — treat it as blank, never
         // as a share. A blank share opens the share list, not an empty
         // folder.
@@ -577,7 +791,7 @@ public class SmbSetupActivity extends AppCompatActivity {
      *  so after a manual CONNECT there was no way forward and SMB
      *  User Mode was a dead end ("no meaning of SMB user mode").
      *  CONTINUE now takes the user into Home, where the connected
-     *  server stays one tap away (Home -> Local Network -> TR3000,
+     *  server stays one tap away (Home -> Local Network -> the home router,
      *  saved login, no re-typing). */
     private void finishSetup() {
         new Prefs(this).setFirstRunDone();

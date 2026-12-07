@@ -1,8 +1,10 @@
 package neel.nex.player;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.view.View;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
@@ -44,6 +46,13 @@ public class SettingsActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
         prefs = new Prefs(this);
+
+        // v2.0: Permissions & setup wizard (storage, SMB User Mode, USB).
+        findViewById(R.id.btnSetupWizard).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new Intent(SettingsActivity.this, SetupWizardActivity.class));
+            }
+        });
 
         RadioGroup theme = findViewById(R.id.themeGroup);
         if (prefs.isDark()) theme.check(R.id.themeDark); else theme.check(R.id.themeWhite);

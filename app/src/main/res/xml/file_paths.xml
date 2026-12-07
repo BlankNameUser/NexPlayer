@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.2: FileProvider paths for handing a downloaded APK to the
+     system installer. Only the apk-install subfolders are exposed —
+     nothing else in the cache, external files, or anywhere else.
+     v1.4: the download first lands in the app-private external
+     Downloads dir (Download/apk-install/), which needs no storage
+     permission; the cache subfolder stays as the last fallback. -->
+<paths>
+    <cache-path name="apk-install" path="apk-install/" />
+    <external-files-path name="apk-downloads" path="Download/apk-install/" />
+</paths>
