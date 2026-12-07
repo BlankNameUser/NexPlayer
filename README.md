@@ -37,6 +37,12 @@ The Google TV version lives in the separate NexPlayerTV repo.
 - **VLC-faithful player** — landscape-first (no portrait flash), two-column
   Audio/Subtitles panel, aspect (Fit / Fill / 16:9), playback speed, jump to
   time, sleep timer, lock, repeat, video info, double-tap ±10s seek with a chip.
+- **Audio player** — audio files (FLAC/MP3/WAV…) open in a proper player with
+  album art instead of a black video screen, and keep playing with the screen
+  off (foreground service).
+- **Copy & delete files** — delete files and folders, and copy them between
+  Internal, SMB and OTG in every direction, with multi-select and Select all
+  (long-press to select).
 - **VLC-faithful decoding** — per-file hardware decoding, VLC's deblocking
   (`avcodec-skiploopfilter`), skip-frame/idct off, `audio-resampler soxr`,
   network caching tuned for SMB (5000 ms).
