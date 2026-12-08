@@ -1,5 +1,17 @@
 # NexPlayer changelog (phone)
 
+## 2.5.5 — 8 Dec 2026
+- 30-second auto-save of watch history, ported from TV 2.5.3: while a
+  video plays, the position is saved every 30 seconds, so a crash
+  mid-play loses at most 30 seconds. Only while playing, never while
+  paused. Same save in the audio service, so a crash mid-song keeps
+  the audio position too.
+- Up-next prompt only when the episode genuinely ended (position
+  inside the last 3 minutes). An intentional Back mid-episode just
+  returns to the folder quietly, with the resume position saved.
+- No other changes; phone keeps background audio play, copy speed,
+  everything else as 2.5.3.
+
 ## 2.5.4 — 8 Dec 2026
 - Version bump only. No code changes from 2.5.3; About reads 2.5.4.
 
