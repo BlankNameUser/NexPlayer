@@ -1788,6 +1788,15 @@ public class BrowserActivity extends AppCompatActivity {
             }
         }
         if (played == null) return;
+        // v2.5.5: offer Up-next ONLY when the episode genuinely
+        // ended — i.e. it counts as watched (position inside the
+        // last 3 minutes, per HistoryStore), ported from TV 2.5.3.
+        // An intentional Back mid-episode used to raise the prompt
+        // too; now it just returns to the folder quietly (resume
+        // still works from the saved position). The Last-played/
+        // Up-next chip is untouched — it still says "Up next" for
+        // a watched episode and "Last played" for a part-way one.
+        if (!history.isWatched(playedUri)) return;
         MediaItem next = nextVideoAfter(items, played);
         if (next == null) return;
         showUpNextDialog(next);

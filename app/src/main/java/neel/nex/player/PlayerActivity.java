@@ -261,6 +261,23 @@ public class PlayerActivity extends AppCompatActivity {
         }
     };
 
+    /** v2.5.5: 30 s history auto-save, ported from TV 2.5.3 —
+     *  savePosition() used to run only on events (pause, leave,
+     *  finish, sleep timer, destroy) — a crash mid-play lost
+     *  everything since the last event. This re-posts itself
+     *  every 30 s and saves only while actually playing (never
+     *  while paused). Reuses savePosition(), so the history-enabled
+     *  setting and the watched rule are unchanged. No TV gate
+     *  here: this IS the phone tree (TV 2.5.3 gated on
+     *  TvUtil.isTelevision). Removed in onDestroy. */
+    private static final long AUTO_SAVE_INTERVAL_MS = 30_000L;
+    private final Runnable autoSaveRunnable = new Runnable() {
+        @Override public void run() {
+            if (player != null && player.isPlaying()) savePosition();
+            handler.postDelayed(this, AUTO_SAVE_INTERVAL_MS);
+        }
+    };
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
@@ -428,6 +445,9 @@ public class PlayerActivity extends AppCompatActivity {
             }
         });
         handler.post(updater);
+        // v2.5.5: 30 s history auto-save, ported from TV 2.5.3 —
+        // see autoSaveRunnable. Runs on the phone (no TV gate).
+        handler.postDelayed(autoSaveRunnable, AUTO_SAVE_INTERVAL_MS);
         hideSystemUi();
         showControls(); // visible at first, then auto-hides after 3 s
     }
@@ -1672,6 +1692,7 @@ public class PlayerActivity extends AppCompatActivity {
         autoPaused = false;
         if (sleepRunnable != null) handler.removeCallbacks(sleepRunnable);
         handler.removeCallbacks(updater);
+        handler.removeCallbacks(autoSaveRunnable);
         handler.removeCallbacks(hideControlsRunnable);
         handler.removeCallbacks(hideChipRunnable);
         savePosition();

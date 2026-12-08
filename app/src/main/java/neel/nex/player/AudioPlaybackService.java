@@ -137,6 +137,21 @@ public class AudioPlaybackService extends Service {
     private final IBinder binder = new LocalBinder();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
+    /** v2.5.5: 30 s history auto-save, ported from TV 2.5.3 —
+     *  savePosition() used to run only on events (pause, stop,
+     *  destroy, track end) — a crash mid-play lost everything
+     *  since the last event. This re-posts itself every 30 s and
+     *  saves only while actually playing (never while paused).
+     *  Reuses savePosition(), so the history-enabled setting and
+     *  the watched rule are unchanged. Removed in onDestroy. */
+    private static final long AUTO_SAVE_INTERVAL_MS = 30_000L;
+    private final Runnable autoSaveRunnable = new Runnable() {
+        @Override public void run() {
+            if (player != null && player.isPlaying()) savePosition();
+            mainHandler.postDelayed(this, AUTO_SAVE_INTERVAL_MS);
+        }
+    };
+
     private LibVLC libVLC;
     private MediaPlayer player;
     private Prefs prefs;
@@ -255,6 +270,9 @@ public class AudioPlaybackService extends Service {
                 }
             }
         };
+        // v2.5.5: 30 s history auto-save, ported from TV 2.5.3 —
+        // see autoSaveRunnable. Only saves while playing.
+        mainHandler.postDelayed(autoSaveRunnable, AUTO_SAVE_INTERVAL_MS);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -281,6 +299,7 @@ public class AudioPlaybackService extends Service {
 
     @Override public void onDestroy() {
         super.onDestroy();
+        mainHandler.removeCallbacks(autoSaveRunnable);
         try { unregisterReceiver(noisyReceiver); } catch (Exception ignored) {}
         savePosition();
         releasePlayer();
