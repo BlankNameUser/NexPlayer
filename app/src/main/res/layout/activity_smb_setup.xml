@@ -63,7 +63,7 @@
         <EditText android:id="@+id/etHost"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:hint="@string/smb_host_hint"
-            android:inputType="textUri" android:text="192.168.10.1"/>
+            android:inputType="textUri"/>
         <EditText android:id="@+id/etShare"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:hint="@string/smb_share_hint"

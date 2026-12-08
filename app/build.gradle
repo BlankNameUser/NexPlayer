@@ -24,17 +24,17 @@ android {
         // "Request size 261632 exceeds allowable size 65536" — and
         // real speed comes from parallel chunked transfer instead,
         // 8 workers x 512 KB chunks, every request still ~64 KB):
-        // version 2.5.5, versionCode 19. (v2.5.4 was 18; v2.5.3 was
-        // 17; v2.5.2 was 16; v2.5.1 was 15; v2.5 was 14; v2.4 was 13;
-        // v2.3 was 12; v2.2 was 11; v2.1 was 10; the v1.0 phone-final
-        // was 8; the v1.0 phone release was 7. Same package, so 19 is
-        // an increase over all of them — an update installs over the
-        // phone-final 1.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.5.1, 2.5.2,
-        // 2.5.3 and 2.5.4 releases. The debug v17 (versionCode 1,
-        // debug-signed) still needs an uninstall first, because the
-        // signature changes.)
-        versionCode 19
-        versionName '2.5.5'
+        // version 2.5.6, versionCode 20. (v2.5.5 was 19; v2.5.4 was
+        // 18; v2.5.3 was 17; v2.5.2 was 16; v2.5.1 was 15; v2.5 was
+        // 14; v2.4 was 13; v2.3 was 12; v2.2 was 11; v2.1 was 10; the
+        // v1.0 phone-final was 8; the v1.0 phone release was 7. Same
+        // package, so 20 is an increase over all of them — an update
+        // installs over the phone-final 1.0, 2.1, 2.2, 2.3, 2.4, 2.5,
+        // 2.5.1, 2.5.2, 2.5.3, 2.5.4 and 2.5.5 releases. The debug v17
+        // (versionCode 1, debug-signed) still needs an uninstall
+        // first, because the signature changes.)
+        versionCode 20
+        versionName '2.5.6'
         // libVLC AAR ships native libs for arm64-v8a, armeabi-v7a, x86, x86_64.
         // Ship only the two ARM ABIs to keep the APK lean on phones/TVs.
         ndk {

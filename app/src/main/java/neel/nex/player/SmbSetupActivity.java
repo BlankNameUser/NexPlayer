@@ -74,6 +74,10 @@ public class SmbSetupActivity extends AppCompatActivity {
      *  wrong password cannot loop dialogs; the explicit "Sign in"
      *  button always works regardless of this flag. */
     private boolean credPromptShown = false;
+    /** v2.5.6: true once the share-name dialog has been offered for
+     *  the current listing attempt — same one-shot guard as
+     *  credPromptShown, so a failed listing never loops dialogs. */
+    private boolean sharePromptShown = false;
     private android.widget.Button btnSignIn;
     /** v13: "Details" button — full diagnostics in a dialog (with
      *  Copy) instead of a wall of text in the status line. */
@@ -160,14 +164,12 @@ public class SmbSetupActivity extends AppCompatActivity {
         findViewById(R.id.btnSkip).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finishSetup(); }
         });
-        // v12: remember the login — prefill the manual form with the
-        // saved credentials for the router, so the user never re-types
-        // them after saving once.
-        String[] savedRouter = new Prefs(this).credsFor("192.168.10.1");
-        if (savedRouter != null) {
-            ((EditText) findViewById(R.id.etUser)).setText(savedRouter[0]);
-            ((EditText) findViewById(R.id.etPass)).setText(savedRouter[1]);
-        }
+        // v2.5.6: NO prefill here any more — the old code prefilled the
+        // manual form with the login saved for one fixed address, which
+        // is wrong on any other network. The form starts blank (the
+        // host field has only its hint); refreshManualForm() in
+        // onResume fills user/pass from the host the user actually
+        // typed or selected, and only then.
         // v1.0-tv5 (Follow-up 7): on TV the page used to open with NO
         // focus anywhere, so nobody could tell what was selected.
         // Give the first focusable element (Scan) focus when the page
@@ -331,13 +333,14 @@ public class SmbSetupActivity extends AppCompatActivity {
     }
 
     /** v13: pre-fill the manual username/password fields from the
-     *  saved login for the host in the Host field (or the router when
-     *  it is blank), so a saved login is always visible and never has
-     *  to be re-typed. Only fills fields the user left empty — it
-     *  never clobbers what they are typing. */
+     *  saved login for the host in the Host field, so a saved login
+     *  is always visible and never has to be re-typed. Only fills
+     *  fields the user left empty — it never clobbers what they are
+     *  typing. v2.5.6: a blank host means blank — it no longer
+     *  defaults to one fixed address. */
     private void refreshManualForm() {
         String host = text(R.id.etHost);
-        if (host.isEmpty()) host = "192.168.10.1";
+        if (host.isEmpty()) return;
         String[] saved = new Prefs(this).credsFor(host);
         if (saved == null) return;
         EditText etUser = findViewById(R.id.etUser);
@@ -530,6 +533,7 @@ public class SmbSetupActivity extends AppCompatActivity {
         level = LEVEL_SHARES;
         showingShares = true;
         credPromptShown = false;
+        sharePromptShown = false;
         if (btnSignIn != null) btnSignIn.setVisibility(View.GONE);
         status.setText("Shares on " + host + "…");
         shareRows.clear();
@@ -613,11 +617,78 @@ public class SmbSetupActivity extends AppCompatActivity {
                                 }
                                 askCredentialsForServer(host, user);
                             }
+                            // v2.5.6: the server answered but listed no
+                            // shares and no share name is saved for it
+                            // (needsCreds is false here — credentials
+                            // WERE tried, so this is not a sign-in
+                            // problem). Offer a share-name field once:
+                            // the name is saved and the listing retries
+                            // with it. Never guessed, never hardcoded.
+                            if (!needsCreds && smb.lastNeedsShareName() && !sharePromptShown) {
+                                sharePromptShown = true;
+                                askShareNameForServer(host, user, pass);
+                            }
                         }
                     }
                 });
             }
         }).start();
+    }
+
+    /** v2.5.6: share-name dialog — shown when a server answered but
+     *  listed no shares and no share name is saved for it. The name
+     *  the user types is saved (Prefs.setShareName) and the listing
+     *  retries with it, so it is typed once, never guessed. Cancel
+     *  leaves the error on screen; it never loops by itself. */
+    private void askShareNameForServer(final String host, final String user, final String pass) {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(48, 24, 48, 24);
+        final EditText etShare = new EditText(this);
+        etShare.setHint("Share name (e.g. Movies)");
+        etShare.setSingleLine(true);
+        etShare.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        String savedShare = new Prefs(this).shareFor(host);
+        if (savedShare != null && !savedShare.isEmpty()) etShare.setText(savedShare);
+        TextView hint = new TextView(this);
+        hint.setText("This server does not list its shares. Type the share name to open it directly — it will be remembered for this server.");
+        hint.setTextSize(13);
+        layout.addView(etShare);
+        layout.addView(hint);
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Open a share on " + host)
+                .setView(layout)
+                .setPositiveButton("Open", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        String share = etShare.getText().toString().trim();
+                        if (share.isEmpty()) return;
+                        new Prefs(SmbSetupActivity.this).setShareName(host, share);
+                        showShares(host, user, pass);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+        etShare.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_DONE
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                            && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                    android.widget.Button positive =
+                            dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                    if (positive != null) positive.performClick();
+                    return true;
+                }
+                return false;
+            }
+        });
+        android.view.Window win = dialog.getWindow();
+        if (win != null) {
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
+            WindowManager.LayoutParams lp = win.getAttributes();
+            lp.gravity = Gravity.TOP;
+            lp.y = (int) (24 * getResources().getDisplayMetrics().density);
+            win.setAttributes(lp);
+        }
     }
 
     /** Username/password dialog — shown BEFORE any listing attempt when

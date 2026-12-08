@@ -229,6 +229,12 @@ public class SmbClient {
      *  must never wipe saved credentials. */
     private volatile boolean lastProvenAuthFailure = false;
     public boolean lastProvenAuthFailure() { return lastProvenAuthFailure; }
+    /** v2.5.6: true when the last share listing failed because the
+     *  server answered but enumerated no shares AND no share name is
+     *  saved for it — the UI must offer a share-name field instead
+     *  of dead-ending. Set only by the direct-share step below. */
+    private volatile boolean lastNeedsShareName = false;
+    public boolean lastNeedsShareName() { return lastNeedsShareName; }
     /** v14: NO per-attempt timeouts, NO whole-chain deadlines.
      *  VLC waits indefinitely on a browse (parseAsync timeout 0)
      *  and ends it on the EndReached event; the only bound is
@@ -623,17 +629,21 @@ public class SmbClient {
     /**
      * Real server discovery, the way stock VLC finds the home router/a Windows PC:
      *  - scan the phone's Wi-Fi subnet for port 445 (SMB), 48 threads;
-     *  - always probe the known router the router's address first;
+     *  - the Wi-Fi gateway first (the gateway IS the router on any network);
      *  - mDNS _smb._tcp discovery as a supplement;
      *  - NetBIOS browse as a supplement (names only, resolved if possible).
      * Returns servers with a display name when one is known, else the IP.
+     * v2.5.6: no fixed router address anywhere — the gateway comes from
+     * this network's own DHCP info, and the sort is the shared
+     * compareServers() (last-used first, then alphabetical).
      */
     public List<SmbServer> scanServers(Context ctx) {
         final Map<String, SmbServer> found = Collections.synchronizedMap(new HashMap<String, SmbServer>());
         String subnetBase = wifiSubnetBase(ctx);
         final List<String> candidates = new ArrayList<>();
-        // Known router first — the home router.
-        candidates.add("192.168.10.1");
+        // The gateway first — it is the router on whatever network this is.
+        String gateway = gatewayIp(ctx);
+        if (gateway != null) candidates.add(gateway);
         if (subnetBase != null) {
             for (int i = 1; i <= 254; i++) {
                 String ip = subnetBase + i;
@@ -678,15 +688,26 @@ public class SmbClient {
         }
 
         List<SmbServer> out = new ArrayList<>(found.values());
+        final String preferred = new Prefs(ctx).preferredServer();
         Collections.sort(out, new Comparator<SmbServer>() {
             @Override public int compare(SmbServer a, SmbServer b) {
-                // Router first, then alphabetical.
-                if (a.address.equals("192.168.10.1")) return -1;
-                if (b.address.equals("192.168.10.1")) return 1;
-                return a.name.compareToIgnoreCase(b.name);
+                return compareServers(a, b, preferred);
             }
         });
         return out;
+    }
+
+    /** ONE shared server sort, used by scanServers(), cacheServers()
+     *  and scanServersQuick() — v2.5.6: the three copies each pinned a
+     *  hardcoded router address to the top. Now: the last-used server
+     *  first (remembered from real use in Prefs), then alphabetical
+     *  by name. No address is written in code anywhere. */
+    private static int compareServers(SmbServer a, SmbServer b, String preferred) {
+        if (preferred != null && !preferred.isEmpty()) {
+            if (a.address.equals(preferred)) return -1;
+            if (b.address.equals(preferred)) return 1;
+        }
+        return a.name.compareToIgnoreCase(b.name);
     }
 
     // ------------------------------------------- fast discovery (v10)
@@ -702,7 +723,7 @@ public class SmbClient {
     // server announcements (mDNS/NetBIOS) and shows servers as they
     // arrive — known servers appear instantly. v10 copies that shape:
     //  (a) remembered servers are shown IMMEDIATELY (cached in Prefs);
-    //  (b) known hosts (the router the router's address + cached IPs) are
+    //  (b) known hosts (the Wi-Fi gateway + cached IPs) are
     //      fast-probed in parallel (<1 s);
     //  (c) the full sweep + mDNS run in the BACKGROUND and merge new
     //      servers in as they are found, instead of blocking the list.
@@ -719,16 +740,15 @@ public class SmbClient {
         return out;
     }
 
-    /** Remember servers for instant display next time (max 10, router first). */
+    /** Remember servers for instant display next time (max 10, last-used first). */
     public static void cacheServers(Context ctx, List<SmbServer> servers) {
         try {
             Set<String> set = new HashSet<>();
             List<SmbServer> sorted = new ArrayList<>(servers);
+            final String preferred = new Prefs(ctx).preferredServer();
             Collections.sort(sorted, new Comparator<SmbServer>() {
                 @Override public int compare(SmbServer a, SmbServer b) {
-                    if (a.address.equals("192.168.10.1")) return -1;
-                    if (b.address.equals("192.168.10.1")) return 1;
-                    return a.name.compareToIgnoreCase(b.name);
+                    return compareServers(a, b, preferred);
                 }
             });
             for (SmbServer s : sorted) {
@@ -740,14 +760,16 @@ public class SmbClient {
     }
 
     /** Phase 1 of discovery: cached servers + a fast parallel probe of
-     *  the known hosts only (the router the router's address first, then every
+     *  the known hosts only (the Wi-Fi gateway first, then every
      *  cached IP). Target: under 1 second to show known servers. The
      *  full sweep (scanServers) still runs afterwards in the background
-     *  and merges anything new. */
+     *  and merges anything new. v2.5.6: the gateway comes from this
+     *  network's DHCP info — no fixed address is probed. */
     public List<SmbServer> scanServersQuick(Context ctx) {
         final Map<String, SmbServer> found = Collections.synchronizedMap(new HashMap<String, SmbServer>());
         List<String> hosts = new ArrayList<>();
-        hosts.add("192.168.10.1");
+        String gateway = gatewayIp(ctx);
+        if (gateway != null) hosts.add(gateway);
         for (SmbServer s : cachedServers(ctx)) {
             if (!hosts.contains(s.address)) hosts.add(s.address);
         }
@@ -770,11 +792,10 @@ public class SmbClient {
             if (!found.containsKey(s.address)) found.put(s.address, s);
         }
         List<SmbServer> out = new ArrayList<>(found.values());
+        final String preferred = new Prefs(ctx).preferredServer();
         Collections.sort(out, new Comparator<SmbServer>() {
             @Override public int compare(SmbServer a, SmbServer b) {
-                if (a.address.equals("192.168.10.1")) return -1;
-                if (b.address.equals("192.168.10.1")) return 1;
-                return a.name.compareToIgnoreCase(b.name);
+                return compareServers(a, b, preferred);
             }
         });
         return out;
@@ -807,6 +828,23 @@ public class SmbClient {
         }
     }
 
+    /** The Wi-Fi gateway for the current network — the router on
+     *  whatever network this is, discovered from this network's own
+     *  DHCP info. v2.5.6: this replaces the hardcoded router address
+     *  that every scan used to probe first. */
+    private static String gatewayIp(Context ctx) {
+        try {
+            WifiManager wm = (WifiManager) ctx.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm == null) return null;
+            DhcpInfo d = wm.getDhcpInfo();
+            if (d == null || d.gateway == 0) return null;
+            int g = d.gateway;
+            return (g & 0xff) + "." + ((g >> 8) & 0xff) + "." + ((g >> 16) & 0xff) + "." + ((g >> 24) & 0xff);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     /** NBNS (NetBIOS name service) results, cached per IP for the session. */
     private static final Map<String, String> NAME_CACHE = Collections.synchronizedMap(new HashMap<String, String>());
 
@@ -814,8 +852,9 @@ public class SmbClient {
      * Best-effort display name for an IP — the name the server itself
      * emits. Order: NBNS node-status query (what Windows/Samba answer
      * with — this is how stock VLC shows a Windows PC / the home router), then reverse
-     * DNS, then the known-router label. Never returns a bare IP when a
-     * name is available.
+     * DNS, then the IP itself. Never returns a bare IP when a name is
+     * available. v2.5.6: the hardcoded "TR3000" label for one address
+     * is gone — a name is only ever discovered, never invented.
      *
      * v3: v2's resolveName() only labelled the router's address as "Router" and
      * relied on JCIFS getByName(ip), which does a plain DNS lookup and
@@ -837,7 +876,6 @@ public class SmbClient {
                 }
             } catch (Exception ignored) {}
         }
-        if ((name == null || name.equals(ip)) && "192.168.10.1".equals(ip)) name = "TR3000";
         if (name == null || name.isEmpty()) name = ip;
         NAME_CACHE.put(ip, name);
         return name;
@@ -1047,11 +1085,19 @@ public class SmbClient {
      *  an app crash ("NexPlayer keeps stopping"). */
     public List<String> listShares(Context ctx, String host, String user, String pass) {
         try {
-            return listSharesInner(ctx, host, user, pass);
+            List<String> shares = listSharesInner(ctx, host, user, pass);
+            // v2.5.6: a server whose shares listed is usable — remember
+            // it as the last-used server so discovery sorts it first.
+            // Remembered from real use, never written in code.
+            if (shares != null && !shares.isEmpty()) {
+                try { new Prefs(ctx).setPreferredServer(host); } catch (Exception ignored) {}
+            }
+            return shares;
         } catch (Throwable t) {
             lastError = "Something went wrong while listing shares — please try again.";
             lastDiagnostics = "unexpected error: " + String.valueOf(t.getMessage());
             lastNeedsCredentials = false;
+            lastNeedsShareName = false;
             return new ArrayList<>();
         }
     }
@@ -1064,6 +1110,7 @@ public class SmbClient {
         lastReachable = false;
         lastNeedsCredentials = false;
         lastProvenAuthFailure = false;
+        lastNeedsShareName = false;
         StringBuilder diag = new StringBuilder();
         boolean haveCreds = user != null && !user.isEmpty();
         if (haveCreds) diagAppend(diag, "password fingerprint: " + fingerprint(pass));
@@ -1105,33 +1152,39 @@ public class SmbClient {
             return new ArrayList<>();
         }
         // v14 — DIRECT SHARE, first-class. Same single browse call,
-        // same credentials, same engine — smb://host/the USB share/ needs no
+        // same credentials, same engine — smb://host/<share>/ needs no
         // enumeration at all, so it opens even when the server's
         // srvsvc listing is missing. It is a normal step of the flow,
         // never a probe that a deadline can skip.
-        for (String share : DIRECT_SHARE_CANDIDATES) {
-            progress("Opening " + share + " directly\u2026");
-            List<MediaItem> direct = VlcSmb.browse(ctx, "smb://" + host + "/" + share + "/", user, pass);
+        // v2.5.6: the share name is the one the USER saved for this
+        // server (typed once, remembered in Prefs) — never a hardcoded
+        // guess. No saved name: the UI must offer a share-name field
+        // (see lastNeedsShareName), and this step simply does not run.
+        String savedShare = null;
+        try { savedShare = new Prefs(ctx).shareFor(host); } catch (Exception ignored) {}
+        if (savedShare != null && !savedShare.isEmpty()) {
+            progress("Opening " + savedShare + " directly\u2026");
+            List<MediaItem> direct = VlcSmb.browse(ctx, "smb://" + host + "/" + savedShare + "/", user, pass);
             noteBrowse();
             if (direct != null && !direct.isEmpty()
                     && !VlcSmb.diagnosisIsAuthFailure(VlcSmb.lastNativeDiagnosis())) {
-                diagAppend(diag, "direct " + share + ": OK (" + direct.size() + " items)");
+                diagAppend(diag, "direct " + savedShare + ": OK (" + direct.size() + " items)");
                 List<String> one = new ArrayList<>();
-                one.add(share);
+                one.add(savedShare);
                 return finishShares(one, diag, engine(), false, "");
             }
-            diagAppend(diag, "direct " + share + ": " + browseFailureText());
-            if (VlcSmb.diagnosisIsAuthFailure(VlcSmb.lastNativeDiagnosis())) {
-                // Wrong credentials — the other share names would fail
-                // the same way.
-                break;
-            }
+            diagAppend(diag, "direct " + savedShare + ": " + browseFailureText());
+        } else {
+            lastNeedsShareName = true;
+            diagAppend(diag, "no saved share name for this server");
         }
         lastDiagnostics = diag.toString();
         if (lastProvenAuthFailure) {
             lastError = "Access denied \u2014 the username or password was rejected by this server.";
         } else if (lastReachable) {
-            lastError = "Connected to " + host + ", but no shares were found.";
+            lastError = lastNeedsShareName
+                    ? "Connected to " + host + ", but no shares were found \u2014 type the share name to open it."
+                    : "Connected to " + host + ", but no shares were found.";
         } else {
             lastError = "Could not reach the server \u2014 check it is on and on the same Wi-Fi.";
         }
@@ -1209,14 +1262,6 @@ public class SmbClient {
         return "len=" + len + " first='" + pass.charAt(0)
                 + "' last='" + pass.charAt(len - 1) + "'";
     }
-
-    /** Direct-share candidates for the v14 listShares fallback.
-     *  "the USB share" is the share the the home router exposes (seen in stock
-     *  VLC). These are opened with the same single VlcSmb.browse()
-     *  call as the server root — not a probe, not another engine. */
-    private static final String[] DIRECT_SHARE_CANDIDATES = {
-            "sda1", "sda", "USB"
-    };
 
     // -------------------------------------------------------------- files
 

@@ -35,6 +35,8 @@ public class Prefs {
     // v10: servers found by earlier scans, for instant discovery.
     // Entries "name|ip" — shown immediately while a fresh scan runs.
     public static final String KEY_CACHED_SERVERS = "cached_servers";
+    public static final String KEY_PREFERRED_SERVER = "preferred_server"; // address of the last successfully listed server — sorted first, never hardcoded
+    public static final String KEY_SAVED_SHARES = "saved_shares"; // entries "host|share" — share names the USER typed, one per server
 
     private final SharedPreferences sp;
 
@@ -175,4 +177,35 @@ public class Prefs {
      *  remembering what we already found. */
     public Set<String> cachedServers() { return new HashSet<>(sp.getStringSet(KEY_CACHED_SERVERS, new HashSet<>())); }
     public void setCachedServers(Set<String> v) { sp.edit().putStringSet(KEY_CACHED_SERVERS, v).apply(); }
+
+    /** Address of the server whose shares were listed most recently.
+     *  Discovery sorts it first; it is remembered from real use, never
+     *  written in code. Empty when no server has been listed yet. */
+    public String preferredServer() { return sp.getString(KEY_PREFERRED_SERVER, ""); }
+    public void setPreferredServer(String v) { sp.edit().putString(KEY_PREFERRED_SERVER, v == null ? "" : v).apply(); }
+
+    /** Share name the user typed for a server ("host|share"), saved
+     *  when they open it directly because the server does not list
+     *  its shares. Kept separate from the login entries on purpose:
+     *  saveServer() drops empty-user (guest) entries, but a guest
+     *  still needs their typed share name remembered. */
+    public String shareFor(String host) {
+        if (host == null) return null;
+        for (String e : sp.getStringSet(KEY_SAVED_SHARES, new HashSet<>())) {
+            String[] p = e.split("\\|", -1);
+            if (p.length >= 2 && p[0].equals(host) && !p[1].isEmpty()) return p[1];
+        }
+        return null;
+    }
+    public void setShareName(String host, String share) {
+        if (host == null || host.isEmpty()) return;
+        Set<String> all = new HashSet<>(sp.getStringSet(KEY_SAVED_SHARES, new HashSet<>()));
+        Set<String> kept = new HashSet<>();
+        for (String e : all) {
+            String[] p = e.split("\\|", -1);
+            if (p.length > 0 && !p[0].equals(host)) kept.add(e);
+        }
+        if (share != null && !share.isEmpty()) kept.add(host + "|" + share);
+        sp.edit().putStringSet(KEY_SAVED_SHARES, kept).apply();
+    }
 }

@@ -167,6 +167,9 @@ public class BrowserActivity extends AppCompatActivity {
     private String sharesHost = "";
     /** Only auto-prompt for credentials once per server, so a wrong password cannot loop dialogs. */
     private boolean credPromptShown = false;
+    /** v2.5.6: same one-shot guard for the share-name dialog — a
+     *  failed listing offers it once per attempt, never in a loop. */
+    private boolean sharePromptShown = false;
     /** v11: explicit "Sign in" action on the error screen (fix 1). */
     private android.widget.Button btnSignIn;
     /** v13: "Details" button — shows the full diagnostics wall in a
@@ -1270,7 +1273,7 @@ public class BrowserActivity extends AppCompatActivity {
     }
 
     /** v2.4-phone: the picker title IS the destination path
-     *  ("Copy to: /Movies", "Copy to: smb://host/sda1/Movies") —
+     *  ("Copy to: /Movies", "Copy to: smb://host/Media/Movies") —
      *  shown plainly before the user confirms. */
     private void updatePickTitle() {
         if (!pickMode) return;
@@ -1298,7 +1301,7 @@ public class BrowserActivity extends AppCompatActivity {
     }
 
     /** v2.4-phone: friendly name of the folder being picked
-     *  ("Movies", "sda1", "Internal memory") — for the success
+     *  ("Movies", "Media", "Internal memory") — for the success
      *  toast ("Copied to Movies"). */
     private String pickFolderTitle() {
         if (mode == MODE_SMB) {
@@ -1926,6 +1929,62 @@ public class BrowserActivity extends AppCompatActivity {
     }
 
     /** Ask for a server's username/password, then list its shares with them. */
+    /** v2.5.6: share-name dialog — shown when a server answered but
+     *  listed no shares and no share name is saved for it. The name
+     *  the user types is saved (Prefs.setShareName) and the listing
+     *  retries with it, so it is typed once, never guessed. Cancel
+     *  leaves the error on screen; it never loops by itself. */
+    private void askShareNameForServer(final String host) {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(48, 24, 48, 24);
+        final EditText etShare = new EditText(this);
+        etShare.setHint("Share name (e.g. Movies)");
+        etShare.setSingleLine(true);
+        etShare.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        String savedShare = new Prefs(this).shareFor(host);
+        if (savedShare != null && !savedShare.isEmpty()) etShare.setText(savedShare);
+        TextView hint = new TextView(this);
+        hint.setText("This server does not list its shares. Type the share name to open it directly — it will be remembered for this server.");
+        hint.setTextSize(13);
+        layout.addView(etShare);
+        layout.addView(hint);
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Open a share on " + host)
+                .setView(layout)
+                .setPositiveButton("Open", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) {
+                        String share = etShare.getText().toString().trim();
+                        if (share.isEmpty()) return;
+                        new Prefs(BrowserActivity.this).setShareName(host, share);
+                        loadShares(host);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+        etShare.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_DONE
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                            && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                    android.widget.Button positive =
+                            dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                    if (positive != null) positive.performClick();
+                    return true;
+                }
+                return false;
+            }
+        });
+        android.view.Window win = dialog.getWindow();
+        if (win != null) {
+            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
+            WindowManager.LayoutParams lp = win.getAttributes();
+            lp.gravity = Gravity.TOP;
+            lp.y = (int) (24 * getResources().getDisplayMetrics().density);
+            win.setAttributes(lp);
+        }
+    }
+
     private void askCredentialsForServer(final String host) {
         sharesHost = host;
         LinearLayout layout = new LinearLayout(this);
@@ -2117,6 +2176,7 @@ public class BrowserActivity extends AppCompatActivity {
 
     private void loadShares(final String host) {
         loading = true;
+        sharePromptShown = false;
         if (btnSignIn != null) btnSignIn.setVisibility(View.GONE);
         new Thread(new Runnable() {
             @Override public void run() {
@@ -2190,6 +2250,17 @@ public class BrowserActivity extends AppCompatActivity {
                                     new Prefs(BrowserActivity.this).removeServer(host);
                                 }
                                 askCredentialsForServer(host);
+                            }
+                            // v2.5.6: the server answered but listed no
+                            // shares and no share name is saved for it
+                            // (needsCreds is false here — credentials
+                            // WERE tried, so this is not a sign-in
+                            // problem). Offer a share-name field once:
+                            // the name is saved and the listing retries
+                            // with it. Never guessed, never hardcoded.
+                            if (!needsCreds && smb.lastNeedsShareName() && !sharePromptShown) {
+                                sharePromptShown = true;
+                                askShareNameForServer(host);
                             }
                         } else {
                             emptyView.setText("Nothing here yet");
