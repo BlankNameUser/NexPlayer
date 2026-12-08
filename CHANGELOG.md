@@ -1,5 +1,15 @@
 # NexPlayer changelog (phone)
 
+## 2.5.6 — 8 Dec 2026
+- All hardcoded author values removed (same as TV 2.5.4): scans start
+  from the real Wi-Fi gateway, one shared server sort (last-used first,
+  then alphabetical), discovered names only, no more TR3000, no more
+  sda1 / sda / USB share guesses, blank setup form, share name typed
+  once and remembered for that server.
+- APK: `nexplayer-2.5.6-phone-release.apk` — 49,034,519 bytes (46.8 MB),
+  versionCode 20,
+  SHA-256 `5ce4d483440f98f9b9d37e8d0e34f1d779a1429d07cbfbf5f5b818479b8d01cc`.
+
 ## 2.5.5 — 8 Dec 2026
 - 30-second auto-save of watch history, ported from TV 2.5.3: while a
   video plays, the position is saved every 30 seconds, so a crash
