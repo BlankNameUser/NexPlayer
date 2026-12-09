@@ -163,13 +163,23 @@ public class SmbjCopy implements Closeable {
     }
 
     /** Opens an existing file for random-access reading. The file
-     *  must exist (FILE_OPEN) — the caller checks that first. */
+     *  must exist (FILE_OPEN) — the caller checks that first.
+     *  v3.5.4 hotfix: share mode is READ+WRITE+DELETE. The 3.5
+     *  code opened with FILE_SHARE_READ only, so while ANY copy
+     *  handle to a file was open Samba refused to DELETE it
+     *  (NT_STATUS_SHARING_VIOLATION, "File is in use") — the
+     *  delete failed even though no app had the file open for
+     *  playing. SMBJ's own DiskShare opens with all three, and
+     *  jcifs/Windows Explorer do too; a file manager must let
+     *  the user delete a file even while a copy handle is open. */
     public SmbjFile openRead(String sharePath) throws IOException {
         try {
             File f = share.openFile(sharePath,
                     EnumSet.of(AccessMask.GENERIC_READ),
                     EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
-                    EnumSet.of(SMB2ShareAccess.FILE_SHARE_READ),
+                    EnumSet.of(SMB2ShareAccess.FILE_SHARE_READ,
+                               SMB2ShareAccess.FILE_SHARE_WRITE,
+                               SMB2ShareAccess.FILE_SHARE_DELETE),
                     SMB2CreateDisposition.FILE_OPEN,
                     EnumSet.noneOf(SMB2CreateOptions.class));
             return new SmbjFile(f);
@@ -184,13 +194,18 @@ public class SmbjCopy implements Closeable {
      *  (parallel engine: the destination was already truncated
      *  once up front, and 16 handles must NEVER re-truncate each
      *  other — a late OPEN with OVERWRITE_IF would wipe chunks
-     *  another worker already wrote). */
+     *  another worker already wrote). v3.5.4 hotfix: share mode
+     *  is READ+WRITE+DELETE (was WRITE only) — same reason as
+     *  openRead: a copy handle must never block the user from
+     *  deleting the file. */
     public SmbjFile openWrite(String sharePath, boolean truncate) throws IOException {
         try {
             File f = share.openFile(sharePath,
                     EnumSet.of(AccessMask.GENERIC_WRITE),
                     EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
-                    EnumSet.of(SMB2ShareAccess.FILE_SHARE_WRITE),
+                    EnumSet.of(SMB2ShareAccess.FILE_SHARE_READ,
+                               SMB2ShareAccess.FILE_SHARE_WRITE,
+                               SMB2ShareAccess.FILE_SHARE_DELETE),
                     truncate ? SMB2CreateDisposition.FILE_OVERWRITE_IF
                              : SMB2CreateDisposition.FILE_OPEN,
                     EnumSet.noneOf(SMB2CreateOptions.class));

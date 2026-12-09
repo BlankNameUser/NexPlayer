@@ -46,7 +46,12 @@ android {
         // 16 parallel copy workers, SMB signing off. v3.3 was the
         // TV 3.0.1 + TV 3.3 port (All Videos header gap, scan row
         // removal, server/share row gap).
-        // version 3.5.4, versionCode 35. (v3.5.3 was 34; v3.5.2 was 33; v3.5.1 was 32; v3.5 was 31; v3.4.2 was 30; v3.4.1 was 29; v3.4 was 28; v3.3 was 27; v3.2 was 26; v3.1 was 25; v3.0 was 24; v2.5.9 was 23; v2.5.8 was
+        // version 3.5.4, versionCode 36 (hotfix over the 3.5.4/code
+        // 35 release: same version NAME 3.5.4, code bumped so the
+        // phone accepts it as an update. Fixes the delete bug:
+        // SmbjCopy share mode now includes FILE_SHARE_DELETE, and
+        // the ThumbnailLoader head-chunk stream closes in a
+        // finally. (v3.5.3 was 34; v3.5.2 was 33; v3.5.1 was 32; v3.5 was 31; v3.4.2 was 30; v3.4.1 was 29; v3.4 was 28; v3.3 was 27; v3.2 was 26; v3.1 was 25; v3.0 was 24; v2.5.9 was 23; v2.5.8 was
         // 22; v2.5.7 was 21; v2.5.6 was 20; v2.5.5 was 19; v2.5.4
         // was 18; v2.5.3 was 17; v2.5.2 was 16; v2.5.1 was 15;
         // v2.5 was 14; v2.4 was 13; v2.3 was 12; v2.2 was 11;
@@ -57,7 +62,7 @@ android {
         // 2.5.4, 2.5.5, 2.5.6, 2.5.7, 2.5.8, 2.5.9, 3.0, 3.1, 3.2 and 3.3 releases.
         // The debug v17 (versionCode 1, debug-signed) still needs
         // an uninstall first, because the signature changes.)
-        versionCode 35
+        versionCode 36
         versionName '3.5.4'
         // libVLC AAR ships native libs for arm64-v8a, armeabi-v7a, x86, x86_64.
         // Ship only the two ARM ABIs to keep the APK lean on phones/TVs.

@@ -261,10 +261,20 @@ public class ThumbnailLoader {
             File tmp = null;
             if (item.isSmb) {
                 tmp = File.createTempFile("smbhead", ".bin", diskDir);
+                // v3.5.4 hotfix: the closes live in a finally.
+                // Before, out.close()/in.close() sat after the read
+                // loop — if in.read() or out.write() threw, in was
+                // NEVER closed, so the JCIFS stream (and the
+                // server-side file handle) leaked until the app
+                // died, and the file could not be deleted
+                // ("File is in use") long after the thumbnail
+                // attempt was over.
+                InputStream in = null;
+                OutputStream out = null;
                 try {
                     SmbFile f = smb.openFile(item.uri, user, pass);
-                    InputStream in = f.getInputStream();
-                    OutputStream out = new FileOutputStream(tmp);
+                    in = f.getInputStream();
+                    out = new FileOutputStream(tmp);
                     byte[] buf = new byte[64 * 1024];
                     int total = 0, n;
                     while ((n = in.read(buf)) != -1 && total < MAX_HEAD_BYTES) {
@@ -272,11 +282,12 @@ public class ThumbnailLoader {
                         out.write(buf, 0, w);
                         total += w;
                     }
-                    out.close();
-                    in.close();
                 } catch (Exception e) {
                     if (tmp != null) tmp.delete();
                     return null;
+                } finally {
+                    try { if (out != null) out.close(); } catch (Exception ignored) {}
+                    try { if (in != null) in.close(); } catch (Exception ignored) {}
                 }
                 localPath = tmp.getAbsolutePath();
             } else {
