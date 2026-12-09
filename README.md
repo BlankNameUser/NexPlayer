@@ -14,7 +14,7 @@ the login (encrypted in the Android Keystore), and plays everything with real
 VLC codecs — 1080p series, 4K HDR movies — through a clean,
 Facebook/Messenger-inspired UI with white and dark themes.
 
-Package: `neel.nex.player` · Current version: **3.5.4** (Dec 2026, versionCode 35)
+Package: `neel.nex.player` · Current version: **3.5.4** (Dec 2026, versionCode 36 — hotfix over the 3.5.4/code 35 release)
 
 The Google TV version lives in the separate NexPlayerTV repo.
 
@@ -118,7 +118,9 @@ back. Nothing else is encoded — all source is plain text.
 
 - **v3.5.4 (current):** encrypted SMB logins, SMB2/3 by default, the SMBJ
   copy engine (63–66 MB/s stable both ways), background transfers that
-  survive screen-off. Latest published release is v3.3 (46.8 MB).
+  survive screen-off. Hotfix (code 36): SMBJ copy handles now share
+  DELETE and the thumbnail stream always closes, so a copied file can
+  be deleted while a handle is open. Latest published release is v3.5.4.
 - **TV:** the Google TV version lives in the separate NexPlayerTV repo
   (v3.3.3 release there).
 - **Known limit:** SMB thumbnails are badges-only. VLC's proper thumbnail API

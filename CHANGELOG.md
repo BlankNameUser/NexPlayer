@@ -1,5 +1,27 @@
 # NexPlayer changelog (phone)
 
+## 3.5.4 hotfix — 10 Dec 2026 (versionCode 36, version name still 3.5.4)
+- Deletes of SMB files could fail with "File is in use" (Samba
+  `NT_STATUS_SHARING_VIOLATION`) long after a copy or a thumbnail load.
+  Two causes, both in our own code. Why it matters: the file was not
+  open in any other app — our own handles were holding it on the server.
+- `SmbjCopy`: openRead/openWrite now share READ+WRITE+DELETE (was
+  READ-only / WRITE-only). How: the share mode is what tells Samba
+  what others may do while a handle is open; without DELETE in it,
+  any open copy handle blocked deleting that file. SMBJ's own code,
+  jcifs and Windows Explorer all open with all three — a file manager
+  must let the user delete a file even while a copy handle is open.
+- `ThumbnailLoader`: the head-chunk download's stream closes now live
+  in a `finally`. How: before, `out.close()`/`in.close()` sat after
+  the read loop — if a read or write threw, the JCIFS stream (and the
+  server-side handle) leaked until the app died, so the file stayed
+  undeletable. Nothing else changed: same copy engine, same speeds,
+  same delete flow.
+- APK: `nexplayer-3.5.4-phone-hotfix-release.apk` — 50,058,662 bytes (47.7 MB),
+  versionCode 36, versionName 3.5.4,
+  SHA-256 `bd9418a5cd59c94dc19f72ab797efeaa1a80a8df604c1d2cecc817ea3bcde70b`.
+  Installs over the 3.5.4/code 35 release (same key, higher code).
+
 ## 3.5.4 — 10 Dec 2026
 - Uploads back to 16 workers x 512 KB — the same shape as downloads,
   no upload special-case at all. Why: with SMBJ signing off, the old
