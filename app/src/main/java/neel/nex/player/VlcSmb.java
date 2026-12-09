@@ -185,9 +185,9 @@ public class VlcSmb {
     private static LibVLC browseLib = null;
     private static String browseLibKey = null;
 
-    /** Default SMB1 preference for this device (Prefs, default true). */
+    /** Default SMB1 preference for this device (Prefs, default false since v3.4). */
     public static boolean forceV1(Context ctx) {
-        try { return new Prefs(ctx).preferSmb1(); } catch (Exception e) { return true; }
+        try { return new Prefs(ctx).preferSmb1(); } catch (Exception e) { return false; }
     }
 
     /** Network caching for browsing, from Prefs (default 1500 ms, like VLC). */

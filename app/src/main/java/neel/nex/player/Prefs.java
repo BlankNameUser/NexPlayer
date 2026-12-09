@@ -2,6 +2,10 @@ package neel.nex.player;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
+
+import androidx.security.crypto.EncryptedSharedPreferences;
+import androidx.security.crypto.MasterKey;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -13,7 +17,13 @@ import java.util.Set;
 
 /** NexPlayer settings + saved servers + pinned favourites (SharedPreferences). */
 public class Prefs {
+    private static final String TAG = "NexPlayerPrefs";
     private static final String NAME = "nexplayer";
+    // v3.4: the saved SMB logins live in this SEPARATE encrypted
+    // prefs file, not in the plain "nexplayer" file (see servers()
+    // below). The file name is fixed; the key lives in the Android
+    // Keystore and never travels with the file (see secureSp()).
+    private static final String SECURE_NAME = "nexplayer_secure";
     public static final String KEY_FIRST_RUN = "first_run_done";
     public static final String KEY_THEME = "theme"; // "white" (default) or "dark"
     public static final String KEY_HW = "hw";       // "full" (default), "decoding", "auto", "disabled"
@@ -34,7 +44,7 @@ public class Prefs {
     public static final String KEY_FAVORITES_JSON = "favorites_json";
     public static final String KEY_SERVERS = "servers";     // entries "host|share|user|pass"
     // v8 settings.
-    public static final String KEY_PREFER_SMB1 = "prefer_smb1"; // default true, like stock VLC
+    public static final String KEY_PREFER_SMB1 = "prefer_smb1"; // default false since v3.4 (SMB2/3 default); true = force SMB1, escape hatch for old servers
     public static final String KEY_NET_CACHING = "net_caching_ms"; // default 1500, like VLC
     public static final String KEY_AUDIO_LANG = "audio_lang"; // "en" default, "none" = off
     public static final String KEY_SUB_LANG = "sub_lang";     // "en" default, "none" = off
@@ -51,9 +61,60 @@ public class Prefs {
     public static final String KEY_SAVED_SHARES = "saved_shares"; // entries "host|share" — share names the USER typed, one per server
 
     private final SharedPreferences sp;
+    private final Context appCtx;
+    // v3.4: lazily created encrypted prefs (see secureSp()). Null
+    // means "not tried yet"; secureFailed sticks once creation has
+    // failed, so every call does not retry the Keystore forever.
+    private SharedPreferences secureSp;
+    private boolean secureFailed;
 
     public Prefs(Context ctx) {
-        sp = ctx.getApplicationContext().getSharedPreferences(NAME, Context.MODE_PRIVATE);
+        appCtx = ctx.getApplicationContext();
+        sp = appCtx.getSharedPreferences(NAME, Context.MODE_PRIVATE);
+    }
+
+    /** v3.4: the encrypted store for saved SMB logins, or null when
+     *  encryption is unavailable on this device. Created lazily on
+     *  first use (MasterKey + EncryptedSharedPreferences touch the
+     *  Keystore and disk, so they must never run in a field
+     *  initializer — same rule as the v1.6 JCIFS lesson). The key
+     *  is AES256_GCM in the Android Keystore (API 23+, minSdk 23
+     *  since v3.4); the encrypted file is useless without it.
+     *  Two failure modes, both handled, never a crash:
+     *  - the file exists but cannot be decrypted (e.g. restored
+     *    from an auto-backup onto another device, where the key
+     *    does not travel): the corrupt file is deleted and a
+     *    fresh store is created — the user signs in again once,
+     *    exactly like a fresh install.
+     *  - the Keystore itself cannot be used: null is returned
+     *    and callers fall back to the plain prefs (the pre-v3.4
+     *    behaviour) so the app keeps working. */
+    private synchronized SharedPreferences secureSp() {
+        if (secureSp != null) return secureSp;
+        if (secureFailed) return null;
+        try {
+            MasterKey key = new MasterKey.Builder(appCtx)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
+            secureSp = EncryptedSharedPreferences.create(appCtx, SECURE_NAME, key,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+            return secureSp;
+        } catch (Exception e) {
+            Log.w(TAG, "Encrypted prefs unusable, deleting and retrying once: " + e);
+            try {
+                appCtx.deleteSharedPreferences(SECURE_NAME);
+                MasterKey key = new MasterKey.Builder(appCtx)
+                        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
+                secureSp = EncryptedSharedPreferences.create(appCtx, SECURE_NAME, key,
+                        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+                return secureSp;
+            } catch (Exception e2) {
+                Log.e(TAG, "Encrypted prefs unavailable, falling back to plain prefs", e2);
+                secureFailed = true;
+                return null;
+            }
+        }
     }
 
     public boolean isFirstRunDone() { return sp.getBoolean(KEY_FIRST_RUN, false); }
@@ -163,8 +224,51 @@ public class Prefs {
         setFavorites(ordered);
     }
 
-    public Set<String> servers() { return new HashSet<>(sp.getStringSet(KEY_SERVERS, new HashSet<>())); }
-    public void setServers(Set<String> v) { sp.edit().putStringSet(KEY_SERVERS, v).apply(); }
+    /** v3.4: saved servers ("host|share|user|pass") are stored
+     *  ENCRYPTED in the secure prefs (see secureSp()), never in
+     *  the plain prefs. The one exception is the migration below:
+     *  a pre-v3.4 install has the set in the plain prefs, and it
+     *  is carried over lazily on the first read — then the plain
+     *  key is deleted, so the password stops existing in
+     *  plaintext anywhere on disk. If encryption is unavailable
+     *  (secureSp() null), the plain prefs are used exactly as
+     *  before v3.4, so the app keeps working. Callers see no
+     *  difference: same entries, same format, same methods. */
+    public Set<String> servers() {
+        SharedPreferences secure = secureSp();
+        if (secure == null) return new HashSet<>(sp.getStringSet(KEY_SERVERS, new HashSet<>()));
+        migrateServersOnce(secure);
+        return new HashSet<>(secure.getStringSet(KEY_SERVERS, new HashSet<>()));
+    }
+
+    public void setServers(Set<String> v) {
+        SharedPreferences secure = secureSp();
+        if (secure == null) {
+            sp.edit().putStringSet(KEY_SERVERS, v).apply();
+            return;
+        }
+        migrateServersOnce(secure);
+        secure.edit().putStringSet(KEY_SERVERS, v).apply();
+    }
+
+    /** One-time migration of the pre-v3.4 plaintext servers set
+     *  into the encrypted store. Runs lazily on the first
+     *  servers()/setServers() call after the update, and only
+     *  when the encrypted store has no servers key yet:
+     *  - plain set present: every entry is carried over, none
+     *    lost, then the plain key is deleted.
+     *  - plain set absent: nothing to carry — the encrypted
+     *    store stays empty and this runs again harmlessly (two
+     *    contains() checks) until the first server is saved.
+     *  Idempotent: two Prefs instances migrating at once write
+     *  the same set and delete the same key. */
+    private void migrateServersOnce(SharedPreferences secure) {
+        if (secure.contains(KEY_SERVERS)) return;
+        Set<String> old = sp.getStringSet(KEY_SERVERS, null);
+        if (old == null || old.isEmpty()) return;
+        secure.edit().putStringSet(KEY_SERVERS, new HashSet<>(old)).apply();
+        sp.edit().remove(KEY_SERVERS).apply();
+    }
 
     /** Save (or replace) one server entry, keyed by host — one entry per
      *  host, so a stale empty/guest entry can never shadow real creds.
@@ -211,10 +315,13 @@ public class Prefs {
 
     // ---- v8 settings ----
 
-    /** Prefer SMB1 (like stock VLC's "Prefer SMB 1", checked by default).
-     *  The home router's Samba negotiates SMB1; libsmb2-only clients fail
-     *  at negotiate while VLC works. Default true. */
-    public boolean preferSmb1() { return sp.getBoolean(KEY_PREFER_SMB1, true); }
+    /** Prefer SMB1 (like stock VLC's "Prefer SMB 1"). Default
+     *  FALSE since v3.4 (was true): the router offers every
+     *  dialect up to SMB 3.1.1 (nmap, 10 Dec 2026), so SMB2/3 is
+     *  the default and SMB1 is now an opt-in escape hatch for
+     *  old servers only. Fresh installs get false; an existing
+     *  saved choice is untouched. */
+    public boolean preferSmb1() { return sp.getBoolean(KEY_PREFER_SMB1, false); }
     public void setPreferSmb1(boolean v) { sp.edit().putBoolean(KEY_PREFER_SMB1, v).apply(); }
 
     /** Network caching in ms for SMB browsing. VLC's default is 1500. */

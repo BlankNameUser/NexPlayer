@@ -24,8 +24,10 @@ import androidx.appcompat.app.AppCompatDelegate;
  *  - Preferred subtitle language (default English) — same, for subtitles.
  *  - Network caching ms (default 1500, like VLC) — browsing uses it
  *    directly; playback uses max(5000, value).
- *  - Prefer SMB 1 (default ON, like VLC) — --smb-force-v1 for browsing
- *    AND playback; uncheck it if browsing the SMB server is difficult.
+ *  - Prefer SMB 1 (default OFF since v3.4 — SMB2/3 default; check
+ *    it only if browsing the SMB server is difficult, i.e. the
+ *    server is SMB1-only) — --smb-force-v1 for browsing AND
+ *    playback; also lowers the JCIFS floor to SMB1.
  *  - Video screen orientation (Automatic / Portrait / Landscape) —
  *    drives PlayerActivity (applyOrientation + runtime fallback).
  *  - Playback history on/off — gates HistoryStore saving (resume/watched).
