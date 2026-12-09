@@ -18,6 +18,12 @@
     <string name="home_title">NexPlayer</string>
     <string name="home_subtitle">Your movies &amp; shows</string>
     <string name="section_video">Video</string>
+    <!-- v2.5.8-phone: Favorite is a section now, not a card — the
+         heading is tappable and opens the same favorites picker. -->
+    <string name="section_favorite">Favorite</string>
+    <!-- v2.5.8-phone: All Videos search (name filter). -->
+    <string name="all_videos_search_hint">Search videos by name</string>
+    <string name="all_videos_no_match">No videos match “%1$s”</string>
     <string name="section_browsing">Browsing</string>
     <string name="section_other">Other</string>
     <string name="browse_internal">Internal memory</string>
@@ -144,7 +150,6 @@
     <string name="copy_pick_title">Choose a destination</string>
     <string name="copy_to_prefix">Copy to: %1$s</string>
     <string name="copy_choose_folder">Choose a folder, not a file.</string>
-    <string name="copy_pick_scan_hint">Set up servers from the Home screen first.</string>
     <string name="copy_done">Copied to %1$s</string>
     <string name="copy_cancelled">Copy cancelled</string>
     <string name="copy_failed_title">Couldn\'t copy</string>

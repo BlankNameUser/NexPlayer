@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v3.0-phone: Favorites chooser. v2.5.9 restyled it with the
+     dialog_card_bg nine-patch (24dp) and dialog_row_bg nine-patch
+     (18dp) — both are GONE. They were drawn at 3x pixel size but
+     stored in drawable/ (mdpi), so Android rendered every pixel
+     3x too big: the dialog's corners came out at 72dp (a giant
+     blob), the rows at 54dp (pills), and the row nine-patch's
+     57dp of content padding swallowed the 56dp-tall row's text
+     area entirely — that is why the favourite names were
+     invisible. The fix is the shared card_bg (XML shape, exact
+     18dp radius on every density) for the dialog AND the rows:
+     modest corners, no nine-patch padding, so the row text has
+     its full 56dp and renders. Title, CANCEL (the existing
+     btn_primary blue pill — untouched, Neel says it is perfect)
+     and behaviour are identical to before: same list, tap opens
+     the favourite, CANCEL / Back / tap-outside dismisses. The
+     window background is set transparent in code so the card
+     corners show. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:background="@drawable/card_bg"
+    android:padding="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical">
+
+        <ImageView
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:src="@drawable/ic_star"
+            android:contentDescription="Favorites" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:text="Favorites"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:textColor="@color/nex_text" />
+    </LinearLayout>
+
+    <!-- v3.1-phone: the rows live inside a ScrollView with a
+         bounded height (see HomeActivity.openFavoriteCard()).
+         v3.0 had NO scroll container: this favList was a plain
+         wrap_content LinearLayout, so with 12+ favourites the
+         dialog grew past the screen, CANCEL (below the list)
+         was pushed off the bottom edge, and the extra rows
+         were unreachable — 12 was never a cap in code, just
+         how many rows fit before CANCEL vanished. The
+         ScrollView keeps the header fixed at the top and
+         CANCEL pinned at the bottom; the list scrolls inside
+         it. No cap on the number of favourites. -->
+    <ScrollView
+        android:id="@+id/favScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:scrollbars="vertical">
+
+        <LinearLayout
+            android:id="@+id/favList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+
+    <Button
+        android:id="@+id/favCancel"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/btn_primary"
+        android:text="Cancel"
+        android:textColor="#FFFFFF"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        android:stateListAnimator="@null"
+        android:elevation="0dp" />
+
+</LinearLayout>

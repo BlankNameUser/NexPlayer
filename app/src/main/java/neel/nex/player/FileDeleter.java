@@ -171,7 +171,9 @@ public class FileDeleter {
         HistoryStore hs = new HistoryStore(activity);
         hs.removeAll(deletedUris);
         Prefs prefs = new Prefs(activity);
-        java.util.Set<String> favs = prefs.favorites();
+        // v3.2: favourites are an ordered list now — same
+        // removal, keeps the surviving entries in place.
+        java.util.List<String> favs = prefs.favorites();
         boolean changed = false;
         java.util.Iterator<String> it = favs.iterator();
         while (it.hasNext()) {
@@ -669,8 +671,18 @@ public class FileDeleter {
             int status = ((SmbException) e).getNtStatus();
             if (status == 0xC0000022) return "Permission denied — this user cannot delete files on this server.";
             if (status == 0xC0000034) return "File not found — it may already be gone.";
+            // v2.5.7: OBJECT_PATH_NOT_FOUND (0xC000003A) — a folder
+            // in the path does not exist. Same honest wording.
+            if (status == 0xC000003A) return "File not found — it may already be gone.";
             if (status == 0xC0000043) return "File is in use — close it in any other app and try again.";
             if (status == 0xC000006D) return "Sign-in rejected — the username or password was rejected by this server.";
+        }
+        // v2.5.7: the status is LOST when jcifs wraps the real
+        // exception (SmbException.wrap(e) keeps only the message) —
+        // match the message text too, so the raw NT text is never
+        // shown to the user.
+        if (up.contains("CANNOT FIND THE PATH") || up.contains("CANNOT FIND THE FILE")) {
+            return "File not found — it may already be gone.";
         }
         if (up.contains("ACCESS_DENIED") || up.contains("ACCESS IS DENIED")) {
             return "Permission denied — this user cannot delete files on this server.";
