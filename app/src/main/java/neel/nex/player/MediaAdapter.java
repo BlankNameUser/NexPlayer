@@ -1,6 +1,5 @@
 package neel.nex.player;
 
-import android.graphics.Color;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -46,6 +45,42 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
     private final ThumbnailLoader thumbs;
     private final Listener listener;
     private String smbUser, smbPass;
+    /** v2.5-phone: multi-select — the URIs currently selected in
+     *  this folder. The browser owns the set; the adapter only
+     *  renders it (a blue check on selected rows). setItems() never
+     *  clears it — the browser prunes it when the list reloads. */
+    private final java.util.Set<String> selected = new java.util.HashSet<>();
+
+    /** v2.5-phone: replace the selection (after a reload/prune). */
+    public void setSelectedUris(java.util.Set<String> uris) {
+        selected.clear();
+        if (uris != null) selected.addAll(uris);
+        notifyDataSetChanged();
+    }
+
+    /** v2.5-phone: toggle one row's selection, repainting only it. */
+    public void setItemSelected(String uri, boolean sel) {
+        if (sel) selected.add(uri); else selected.remove(uri);
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).uri.equals(uri)) { notifyItemChanged(i); return; }
+        }
+    }
+
+    /** v2.5-phone: clear the selection (exiting selection mode). */
+    public void clearSelection() {
+        if (!selected.isEmpty()) {
+            selected.clear();
+            notifyDataSetChanged();
+        }
+    }
+
+    /** v1.0 FINAL — badge colours as constants. Before this,
+     *  onBindViewHolder called Color.parseColor("#...") for EVERY
+     *  badged row on EVERY bind (string parse + allocation per row,
+     *  per scroll). Same colours, zero per-bind work. */
+    private static final int COLOR_UP_NEXT = 0xFF0084FF;
+    private static final int COLOR_RESUME = 0xFF1E8E3E;
+    private static final int COLOR_WATCHED = 0xFF65676B;
 
     public MediaAdapter(HistoryStore history, ThumbnailLoader thumbs, Listener listener) {
         this.history = history;
@@ -73,7 +108,7 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
     @Override public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         int layout = viewType == MODE_GRID ? R.layout.item_media_grid : R.layout.item_media_list;
         View v = LayoutInflater.from(parent.getContext()).inflate(layout, parent, false);
-        return new VH(v);
+        return new VH(v, listener);
     }
 
     private static int dp(View v, int dp) {
@@ -106,6 +141,14 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
         } else if (item.isDirectory) {
             sub = "Folder";
             setIcon(h, R.drawable.ic_folder);
+        } else if (item.isApk()) {
+            // v1.2: APK rows are distinct, never playable. Package
+            // icon, name + size, NO video frame, NO resolution badge,
+            // NO thumbnail/parse attempt (thumbs.load is only called
+            // for video below). No history badge either — the badge
+            // block is gated on isVideo().
+            sub = item.size > 0 ? "APK • " + MediaItem.formatSize(item.size) : "APK";
+            setIcon(h, R.drawable.ic_apk);
         } else if (item.isVideo()) {
             sub = "Video";
             setFrame(h);
@@ -135,6 +178,10 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
             setIcon(h, R.drawable.ic_video);
         }
         h.sub.setText(sub);
+        // v2.5-phone: multi-select — a blue check on selected rows.
+        if (h.check != null) {
+            h.check.setVisibility(selected.contains(item.uri) ? View.VISIBLE : View.GONE);
+        }
         // Badge: a proper small pill, coloured by meaning.
         h.badge.setVisibility(View.GONE);
         if (!item.isDirectory && item.isVideo()) {
@@ -142,39 +189,53 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
                 h.badge.setVisibility(View.VISIBLE);
                 h.badge.setText("Up next");
                 h.badge.setBackgroundResource(R.drawable.badge_bg);
-                h.badge.setTextColor(Color.parseColor("#0084FF"));
+                h.badge.setTextColor(COLOR_UP_NEXT);
             } else if (history.resumePosition(item.uri) > 0) {
                 h.badge.setVisibility(View.VISIBLE);
                 h.badge.setText("Resume");
                 h.badge.setBackgroundResource(R.drawable.badge_bg_green);
-                h.badge.setTextColor(Color.parseColor("#1E8E3E"));
+                h.badge.setTextColor(COLOR_RESUME);
             } else if (history.isWatched(item.uri)) {
                 h.badge.setVisibility(View.VISIBLE);
                 h.badge.setText("Watched");
                 h.badge.setBackgroundResource(R.drawable.badge_bg_grey);
-                h.badge.setTextColor(Color.parseColor("#65676B"));
+                h.badge.setTextColor(COLOR_WATCHED);
             }
         }
-        h.itemView.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { listener.onClick(item); }
-        });
-        h.itemView.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) { listener.onLongClick(item); return true; }
-        });
+        // v1.0 FINAL: the click listeners live on the ViewHolder
+        // (set once in its constructor) and read its current item —
+        // before this, onBindViewHolder allocated a new OnClickListener
+        // AND a new OnLongClickListener for every row on every bind.
+        // Same callback, same item; only the allocation is gone.
+        h.current = item;
     }
 
     @Override public int getItemCount() { return items.size(); }
 
     static class VH extends RecyclerView.ViewHolder {
-        ImageView thumb;
+        ImageView thumb, check;
         TextView name, sub, badge, resBadge;
-        VH(View v) {
+        /** Item this holder is currently bound to (set in onBind). */
+        MediaItem current;
+        VH(View v, final Listener listener) {
             super(v);
             thumb = v.findViewById(R.id.itemThumb);
+            check = v.findViewById(R.id.itemCheck);
             name = v.findViewById(R.id.itemName);
             sub = v.findViewById(R.id.itemSub);
             badge = v.findViewById(R.id.itemBadge);
             resBadge = v.findViewById(R.id.itemResBadge);
+            v.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    if (current != null) listener.onClick(current);
+                }
+            });
+            v.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View view) {
+                    if (current != null) listener.onLongClick(current);
+                    return true;
+                }
+            });
         }
     }
 }

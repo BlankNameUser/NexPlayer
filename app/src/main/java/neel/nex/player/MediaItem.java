@@ -41,6 +41,26 @@ public class MediaItem {
 
     public boolean isMedia() { return isVideo() || isAudio(); }
 
+    /** v1.2: an Android package file. Shown in SMB folders as an
+     *  installable file — never a video, never parsed for a
+     *  resolution, never played. */
+    public boolean isApk() {
+        if (isDirectory) return false;
+        return name.toLowerCase(Locale.US).endsWith(".apk");
+    }
+
+    /** v1.2: human file size for APK rows ("48.2 MB", "312 KB"). */
+    public static String formatSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024L * 1024) {
+            return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        }
+        if (bytes < 1024L * 1024 * 1024) {
+            return String.format(Locale.US, "%.1f MB", bytes / 1048576.0);
+        }
+        return String.format(Locale.US, "%.2f GB", bytes / 1073741824.0);
+    }
+
     /** Short, human-friendly name for the LIST only: replace '.' and
      *  '_' in the base name with spaces, collapse multiple spaces and
      *  trim — keeping the extension. With spaces instead of dots the
@@ -64,7 +84,7 @@ public class MediaItem {
     /** v16: SHORT name for tight places (the Home Favorite card
      *  subtitle): the humanized name with release tags stripped —
      *  "Fool.Night.S01.1080p.NF.WEB-DL.Multi.DDP5.1.HDR-D..." becomes
-     *  "Fool Night S01". Words are kept until the first release-tag
+     *  "Example Show S01". Words are kept until the first release-tag
      *  token (resolution, source, codec, audio, group tags) or an
      *  SxxExx / Exx episode token; a bare Sxx season token is kept,
      *  and years are kept ("Monster 2004"). The stored favourite

@@ -12,7 +12,7 @@ the login, and plays everything with real VLC codecs — 1080p series, 4K HDR
 movies — through a clean, Facebook/Messenger-inspired UI with white and dark
 themes.
 
-Package: `neel.nex.player` · Current version: **1.0** (final phone build, Dec 2026, versionCode 8)
+Package: `neel.nex.player` · Current version: **2.5.6** (Dec 2026, versionCode 20)
 
 The Google TV version lives in the separate NexPlayerTV repo.
 
@@ -37,6 +37,12 @@ The Google TV version lives in the separate NexPlayerTV repo.
 - **VLC-faithful player** — landscape-first (no portrait flash), two-column
   Audio/Subtitles panel, aspect (Fit / Fill / 16:9), playback speed, jump to
   time, sleep timer, lock, repeat, video info, double-tap ±10s seek with a chip.
+- **Audio player** — audio files (FLAC/MP3/WAV…) open in a proper player with
+  album art instead of a black video screen, and keep playing with the screen
+  off (foreground service).
+- **Copy & delete files** — delete files and folders, and copy them between
+  Internal, SMB and OTG in every direction, with multi-select and Select all
+  (long-press to select).
 - **VLC-faithful decoding** — per-file hardware decoding, VLC's deblocking
   (`avcodec-skiploopfilter`), skip-frame/idct off, `audio-resampler soxr`,
   network caching tuned for SMB (5000 ms).
@@ -91,11 +97,12 @@ back. Nothing else is encoded — all source is plain text.
 
 ## Status & roadmap
 
-- **v1.0 (current):** final phone build, release-signed. SMB works end-to-end,
-  badges work, UI is seamless in light/dark, player opens straight into
-  landscape. Streams deleted, VLC decoding bits added.
+- **v2.5.6 (current):** all hardcoded author values removed — scans start
+  from the real Wi-Fi gateway, one shared server sort, discovered names
+  only, blank setup form, share name typed once and remembered. Latest
+  published release is v2.5.5 (46.8 MB).
 - **TV:** the Google TV version lives in the separate NexPlayerTV repo
-  (v1.0 release there).
+  (v2.5.4 release there).
 - **Known limit:** SMB thumbnails are badges-only. VLC's proper thumbnail API
   is VLC 4-only and this engine is VLC 3.0.22; no background playback is used
   to fake them.

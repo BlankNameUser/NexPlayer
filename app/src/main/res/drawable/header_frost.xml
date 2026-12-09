@@ -3,7 +3,7 @@
      This is a static XML gradient drawable — baked at build/inflate
      time, rendered once by the framework. There is NO live blur, NO
      RenderScript, NO BlurView, NO per-frame cost: the GPU/memory do
-     nothing extra at runtime, exactly as Neel approved.
+     nothing extra at runtime, exactly as the author approved.
      Subtle by design: a pale blue wash (nex_blue_light) at the top
      fading down into the page surface (nex_card) at the bottom, so
      the frost melts into the v16 seamless merged surface instead of

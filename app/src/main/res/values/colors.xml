@@ -10,8 +10,12 @@
     <color name="nex_text">#050505</color>
     <color name="nex_text_secondary">#65676B</color>
     <color name="nex_divider">#E4E6EB</color>
-    <color name="nex_green">#31A24C</color>
-    <color name="nex_orange">#F5A623</color>
+    <!-- v2.5-phone: destructive actions (the Delete button in the
+         multi-select bar). -->
+    <color name="nex_red">#D32F2F</color>
+    <!-- v2.5.1-phone: pale-red fill for the solid DELETE pill
+         (pill_bg_red). -->
+    <color name="nex_red_light">#FDECEA</color>
     <color name="black">#000000</color>
     <color name="white">#FFFFFF</color>
 </resources>

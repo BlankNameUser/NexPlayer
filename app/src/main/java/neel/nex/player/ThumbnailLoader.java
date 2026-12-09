@@ -113,15 +113,29 @@ public class ThumbnailLoader {
      *  sound — see VlcSmb.videoDimensions), so the badge shows even
      *  when no thumbnail frame can be produced; then the passive
      *  head-chunk retriever (generate) for the frame itself. Local
-     *  files use generate() directly, as before. */
+     *  files use generate() directly, as before.
+     *  v1.0 FINAL: the parse is SKIPPED when the resolution is already
+     *  known — from the memory cache, or from the ".res" sidecar next
+     *  to the disk-cached frame (which generate() would read anyway).
+     *  Before this, EVERY bind of an uncached row re-ran a full
+     *  libVLC parse (up to 8 s, synchronized on the single browsing
+     *  instance) even for a file whose badge was already on screen —
+     *  scrolling a folder re-parsed every episode, every time, and
+     *  the parses queued behind each other. The badge value is
+     *  identical either way: same label, same sidecar. */
     private Bitmap loadBackground(MediaItem item, String user, String pass) {
         if (item.isSmb) {
-            try {
-                int[] dims = VlcSmb.videoDimensions(appCtx, item.uri, user, pass);
-                if (dims != null) {
-                    cacheResolutionLabel(dims[0], dims[1], item.uri, diskFile(item.uri));
-                }
-            } catch (Exception ignored) {}
+            if (resolutionFor(item.uri) == null) {
+                readResolutionSidecar(diskFile(item.uri), item.uri);
+            }
+            if (resolutionFor(item.uri) == null) {
+                try {
+                    int[] dims = VlcSmb.videoDimensions(appCtx, item.uri, user, pass);
+                    if (dims != null) {
+                        cacheResolutionLabel(dims[0], dims[1], item.uri, diskFile(item.uri));
+                    }
+                } catch (Exception ignored) {}
+            }
         }
         return generate(item, user, pass);
     }

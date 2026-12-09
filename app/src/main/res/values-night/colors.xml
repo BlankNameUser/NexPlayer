@@ -9,6 +9,7 @@
     <color name="nex_text">#E4E6EB</color>
     <color name="nex_text_secondary">#B0B3B8</color>
     <color name="nex_divider">#3A3B3C</color>
-    <color name="nex_green">#31A24C</color>
-    <color name="nex_orange">#F5A623</color>
+    <!-- v2.5.1-phone: pale-red fill for the solid DELETE pill
+         (pill_bg_red), dark variant. -->
+    <color name="nex_red_light">#3A2320</color>
 </resources>

@@ -14,6 +14,11 @@ public class Prefs {
     public static final String KEY_HW = "hw";       // "full" (default), "decoding", "auto", "disabled"
     public static final String KEY_AUDIO = "audio"; // "audiotrack" (default, v7) or "opensles"
     public static final String KEY_HISTORY = "history_json";
+    // v1.3 (TV only): per-folder subtitle track preference, JSON object
+    // folder URI -> track name (or "__disabled__" = subtitles off).
+    // Same storage approach as history_json — no database. Keys are
+    // the folder's own URI at runtime, never a hardcoded folder name.
+    public static final String KEY_FOLDER_SUBS = "folder_subtitle_json";
     public static final String KEY_FAVORITES = "favorites"; // entries "label|uri"
     public static final String KEY_SERVERS = "servers";     // entries "host|share|user|pass"
     // v8 settings.
@@ -30,6 +35,8 @@ public class Prefs {
     // v10: servers found by earlier scans, for instant discovery.
     // Entries "name|ip" — shown immediately while a fresh scan runs.
     public static final String KEY_CACHED_SERVERS = "cached_servers";
+    public static final String KEY_PREFERRED_SERVER = "preferred_server"; // address of the last successfully listed server — sorted first, never hardcoded
+    public static final String KEY_SAVED_SHARES = "saved_shares"; // entries "host|share" — share names the USER typed, one per server
 
     private final SharedPreferences sp;
 
@@ -56,6 +63,11 @@ public class Prefs {
 
     public String historyJson() { return sp.getString(KEY_HISTORY, "{}"); }
     public void setHistoryJson(String json) { sp.edit().putString(KEY_HISTORY, json).apply(); }
+
+    /** v1.3 (TV only): per-folder subtitle preference JSON (see
+     *  KEY_FOLDER_SUBS). "{}" when nothing was ever picked. */
+    public String folderSubtitleJson() { return sp.getString(KEY_FOLDER_SUBS, "{}"); }
+    public void setFolderSubtitleJson(String json) { sp.edit().putString(KEY_FOLDER_SUBS, json).apply(); }
 
     public Set<String> favorites() { return new HashSet<>(sp.getStringSet(KEY_FAVORITES, new HashSet<>())); }
     public void setFavorites(Set<String> v) { sp.edit().putStringSet(KEY_FAVORITES, v).apply(); }
@@ -109,7 +121,7 @@ public class Prefs {
     // ---- v8 settings ----
 
     /** Prefer SMB1 (like stock VLC's "Prefer SMB 1", checked by default).
-     *  The Cudy router's Samba negotiates SMB1; libsmb2-only clients fail
+     *  The home router's Samba negotiates SMB1; libsmb2-only clients fail
      *  at negotiate while VLC works. Default true. */
     public boolean preferSmb1() { return sp.getBoolean(KEY_PREFER_SMB1, true); }
     public void setPreferSmb1(boolean v) { sp.edit().putBoolean(KEY_PREFER_SMB1, v).apply(); }
@@ -165,4 +177,35 @@ public class Prefs {
      *  remembering what we already found. */
     public Set<String> cachedServers() { return new HashSet<>(sp.getStringSet(KEY_CACHED_SERVERS, new HashSet<>())); }
     public void setCachedServers(Set<String> v) { sp.edit().putStringSet(KEY_CACHED_SERVERS, v).apply(); }
+
+    /** Address of the server whose shares were listed most recently.
+     *  Discovery sorts it first; it is remembered from real use, never
+     *  written in code. Empty when no server has been listed yet. */
+    public String preferredServer() { return sp.getString(KEY_PREFERRED_SERVER, ""); }
+    public void setPreferredServer(String v) { sp.edit().putString(KEY_PREFERRED_SERVER, v == null ? "" : v).apply(); }
+
+    /** Share name the user typed for a server ("host|share"), saved
+     *  when they open it directly because the server does not list
+     *  its shares. Kept separate from the login entries on purpose:
+     *  saveServer() drops empty-user (guest) entries, but a guest
+     *  still needs their typed share name remembered. */
+    public String shareFor(String host) {
+        if (host == null) return null;
+        for (String e : sp.getStringSet(KEY_SAVED_SHARES, new HashSet<>())) {
+            String[] p = e.split("\\|", -1);
+            if (p.length >= 2 && p[0].equals(host) && !p[1].isEmpty()) return p[1];
+        }
+        return null;
+    }
+    public void setShareName(String host, String share) {
+        if (host == null || host.isEmpty()) return;
+        Set<String> all = new HashSet<>(sp.getStringSet(KEY_SAVED_SHARES, new HashSet<>()));
+        Set<String> kept = new HashSet<>();
+        for (String e : all) {
+            String[] p = e.split("\\|", -1);
+            if (p.length > 0 && !p[0].equals(host)) kept.add(e);
+        }
+        if (share != null && !share.isEmpty()) kept.add(host + "|" + share);
+        sp.edit().putStringSet(KEY_SAVED_SHARES, kept).apply();
+    }
 }

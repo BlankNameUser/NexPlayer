@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.text.InputType;
 import android.view.ContextThemeWrapper;
 import android.view.GestureDetector;
+import android.view.KeyEvent;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
@@ -137,6 +138,11 @@ public class PlayerActivity extends AppCompatActivity {
      *  ("WORKGROUP" or the server hostname), or "" — playback must
      *  use the same domain (via --smb-domain). */
     public static final String EXTRA_SMB_DOMAIN = "smb_domain";
+    /** v1.3: the URI of the folder the video was opened
+     *  from — the per-folder subtitle preference is keyed by this.
+     *  Passed by BrowserActivity (currentUri); null when the player
+     *  was opened without a folder (then no preference applies). */
+    public static final String EXTRA_FOLDER_URI = "folder_uri";
 
     private LibVLC libVLC;
     private MediaPlayer player;
@@ -144,6 +150,10 @@ public class PlayerActivity extends AppCompatActivity {
     private String title;
     private HistoryStore history;
     private Prefs prefs;
+    /** v1.3: per-folder subtitle track memory. */
+    private FolderSubtitlePrefs folderSubs;
+    /** v1.3: folder this video was opened from (EXTRA_FOLDER_URI). */
+    private String folderUri;
     private String smbUser = "";
     private String smbPass = "";
     /** v9: SMB domain that browsed this folder ("" = none). */
@@ -251,6 +261,23 @@ public class PlayerActivity extends AppCompatActivity {
         }
     };
 
+    /** v2.5.5: 30 s history auto-save, ported from TV 2.5.3 —
+     *  savePosition() used to run only on events (pause, leave,
+     *  finish, sleep timer, destroy) — a crash mid-play lost
+     *  everything since the last event. This re-posts itself
+     *  every 30 s and saves only while actually playing (never
+     *  while paused). Reuses savePosition(), so the history-enabled
+     *  setting and the watched rule are unchanged. No TV gate
+     *  here: this IS the phone tree (TV 2.5.3 gated on
+     *  TvUtil.isTelevision). Removed in onDestroy. */
+    private static final long AUTO_SAVE_INTERVAL_MS = 30_000L;
+    private final Runnable autoSaveRunnable = new Runnable() {
+        @Override public void run() {
+            if (player != null && player.isPlaying()) savePosition();
+            handler.postDelayed(this, AUTO_SAVE_INTERVAL_MS);
+        }
+    };
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
@@ -283,6 +310,9 @@ public class PlayerActivity extends AppCompatActivity {
         // v9: the SMB domain that browsed the folder successfully.
         smbDomain = getIntent().getStringExtra(EXTRA_SMB_DOMAIN);
         if (smbDomain == null) smbDomain = "";
+        // v1.3: folder for the per-folder subtitle memory.
+        folderUri = getIntent().getStringExtra(EXTRA_FOLDER_URI);
+        if (folderUri == null) folderUri = "";
         // v9: history is keyed by the credential-stripped URI (see
         // historyKey) — the play URI itself now carries the encoded
         // userinfo (VLC's method), which must never be stored.
@@ -296,6 +326,7 @@ public class PlayerActivity extends AppCompatActivity {
             forceSmb1 = prefs.preferSmb1();
         }
         history = new HistoryStore(this);
+        folderSubs = new FolderSubtitlePrefs(this);
 
         ((TextView) findViewById(R.id.tvPlayerTitle)).setText(title == null ? "" : title);
         seekBar = findViewById(R.id.seekBar);
@@ -352,6 +383,32 @@ public class PlayerActivity extends AppCompatActivity {
         findViewById(R.id.btnMore).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showMoreMenu(v); pokeControls(); }
         });
+        // v1-tv3 (TV only): keep the controls alive while the user
+        // navigates them with the remote. The 3 s auto-hide used to fire
+        // mid-navigation (and focus died with the controls), so the user
+        // could never reach the far buttons. Every focus move restarts
+        // the countdown, and landing on the seek bar says what Left/Right
+        // will do there.
+        if (TvUtil.isTelevision(this)) {
+            View.OnFocusChangeListener keepAlive = new View.OnFocusChangeListener() {
+                @Override public void onFocusChange(View v, boolean hasFocus) {
+                    if (hasFocus) pokeControls();
+                }
+            };
+            for (int id : new int[]{R.id.btnSubtitles, R.id.btnAudio, R.id.btnAspect,
+                    R.id.btnPlayPause, R.id.btnFullscreen, R.id.btnMore}) {
+                View c = findViewById(id);
+                if (c != null) c.setOnFocusChangeListener(keepAlive);
+            }
+            seekBar.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                @Override public void onFocusChange(View v, boolean hasFocus) {
+                    if (hasFocus) {
+                        pokeControls();
+                        showCenterChip("Seek: Left / Right = ±3 min", 0, 2000);
+                    }
+                }
+            });
+        }
         // Taps are a GestureDetector, not a plain click listener.
         // Single tap toggles the controls; double-tap left third seeks
         // back 10 s, right third seeks forward 10 s, middle toggles
@@ -388,13 +445,16 @@ public class PlayerActivity extends AppCompatActivity {
             }
         });
         handler.post(updater);
+        // v2.5.5: 30 s history auto-save, ported from TV 2.5.3 —
+        // see autoSaveRunnable. Runs on the phone (no TV gate).
+        handler.postDelayed(autoSaveRunnable, AUTO_SAVE_INTERVAL_MS);
         hideSystemUi();
         showControls(); // visible at first, then auto-hides after 3 s
     }
 
     // ------------------------------------------------------------ v8 engine
 
-    /** Phone-final — VLC's device-aware deblocking default, copied from
+    /** v1.0 FINAL — VLC's device-aware deblocking default, copied from
      *  VLCOptions.getDeblocking() in the cloned vlc-android source
      *  (0–4, sanity-capped; the value is the --avcodec-skiploopfilter
      *  argument: 4 = skip all deblocking, 1 = skip non-reference
@@ -405,7 +465,9 @@ public class PlayerActivity extends AppCompatActivity {
      *   - ARMv6 or MIPS -> 4
      *   - >2 cores AND (max freq >= 1200 MHz OR BogoMIPS >= 1200) -> 1
      *   - anything else, or unreadable specs -> 3 (VLC's else branch)
-     *  Never throws: any read failure falls through to 3. */
+     *  On the TV (quad-core, >1.2 GHz) this returns 1 — VLC's
+     *  own default for a fast device. Never throws: any read failure
+     *  falls through to 3. */
     private static int deblockingValue() {
         try {
             String cpuinfo = "";
@@ -476,7 +538,7 @@ public class PlayerActivity extends AppCompatActivity {
         } else {
             options.add("--aout=audiotrack");
         }
-        // Phone-final — VLC's avcodec/audio options (VLCOptions.kt
+        // v1.0 FINAL — VLC's avcodec/audio options (VLCOptions.kt
         // libOptions in the cloned vlc-android source). All verified
         // REGISTERED in the libvlc 3.6.5 AAR before adding (v8 lesson):
         // each name occurs in libvlc.so (arm64-v8a, from the built APK):
@@ -485,7 +547,8 @@ public class PlayerActivity extends AppCompatActivity {
         // x2, soxr present. VLC passes the skiploopfilter / skip-frame
         // / skip-idct values as SEPARATE argv elements after the option
         // name — same form here. Frame skip stays OFF (0/0, VLC's
-        // default when its frame-skip pref is off).
+        // default when its frame-skip pref is off): skipping frames
+        // would trade picture for CPU on a 4K TV that does not need it.
         options.add("--avcodec-skiploopfilter");
         options.add(String.valueOf(deblockingValue()));
         options.add("--avcodec-skip-frame");
@@ -558,11 +621,10 @@ public class PlayerActivity extends AppCompatActivity {
      *  instance (v8 regression: "can't create LibVLC instance" on
      *  every local file). NO smb-force-v1, NO freetype options, NO
      *  custom options, NO verbose/logfile. --smb-user/--smb-pwd only
-     *  when a username is set (v7 passed these and worked). Phone-final:
+     *  when a username is set (v7 passed these and worked). v1.0 FINAL:
      *  the new VLC avcodec/audio options are deliberately NOT in the
      *  minimal set either — if the full set is ever rejected, the
-     *  retry is the proven v7 set, unchanged.
-     *  when a username is set (v7 passed these and worked). */
+     *  retry is the proven v7 set, unchanged. */
     private ArrayList<String> buildMinimalOptions() {
         ArrayList<String> options = new ArrayList<>();
         options.add("--avcodec-hw=any");
@@ -724,7 +786,7 @@ public class PlayerActivity extends AppCompatActivity {
         // userinfo here any more.
         Uri mediaUri = toUri(playUri);
         Media media = new Media(libVLC, mediaUri);
-        // Phone-final — per-media hardware decoding, exactly like VLC's
+        // v1.0 FINAL — per-media hardware decoding, exactly like VLC's
         // VLCOptions.setMediaOptions(): Full/Decoding ->
         // setHWDecoderEnabled(true, true); Disabled -> (false, false);
         // "auto" -> NO call (VLC leaves the defaults). Decoding-only
@@ -907,17 +969,69 @@ public class PlayerActivity extends AppCompatActivity {
                     try { player.setAudioTrack(id); } catch (Exception ignored) {}
                 }
             }
-            String subLang = prefs.prefSubLang();
-            if ("none".equals(subLang)) {
-                try { player.setSpuTrack(-1); } catch (Exception ignored) {}
-            } else {
-                int id = findTrack(player.getSpuTracks(), subLang);
-                if (id >= 0) {
-                    trackSwitching = true;
-                    try { player.setSpuTrack(id); } catch (Exception ignored) {}
+            // v1.3: a subtitle track the user picked in THIS
+            // folder before wins over the global language default —
+            // even over "none": picking a track in a folder is an
+            // explicit choice for that folder. No stored pick (or the
+            // picked track missing in this episode) -> the global
+            // preferred-language default, exactly as before.
+            if (!applyFolderSubtitlePref()) {
+                String subLang = prefs.prefSubLang();
+                if ("none".equals(subLang)) {
+                    try { player.setSpuTrack(-1); } catch (Exception ignored) {}
+                } else {
+                    int id = findTrack(player.getSpuTracks(), subLang);
+                    if (id >= 0) {
+                        trackSwitching = true;
+                        try { player.setSpuTrack(id); } catch (Exception ignored) {}
+                    }
                 }
             }
         } catch (Exception ignored) {}
+    }
+
+    /** v1.3: apply the subtitle track the user picked in
+     *  this folder before (see FolderSubtitlePrefs). Returns true
+     *  when a stored preference existed AND was applied — including
+     *  VALUE_OFF (subtitles stay off). Returns false when there is
+     *  no preference for this folder or when the stored track name
+     *  is missing in this episode — the caller then falls back to
+     *  the preferred-language default. v2.1-phone: the TV-only gate
+     *  is gone — the phone applies the same memory.
+     *  Matches by exact track NAME (case-insensitive, trimmed), never
+     *  by index: track order/count varies between episodes, so an
+     *  index would pick the wrong subtitle. */
+    private boolean applyFolderSubtitlePref() {
+        if (folderUri == null || folderUri.isEmpty()) return false;
+        if (folderSubs == null) return false;
+        String pref = folderSubs.get(folderUri);
+        if (pref == null) return false;
+        try {
+            if (FolderSubtitlePrefs.VALUE_OFF.equals(pref)) {
+                player.setSpuTrack(-1);
+                return true;
+            }
+            int id = findTrackByName(player.getSpuTracks(), pref);
+            if (id < 0) return false;
+            trackSwitching = true;
+            player.setSpuTrack(id);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /** First track whose name equals the given name (case-insensitive,
+     *  trimmed), or -1. Tracks with no name never match. */
+    private static int findTrackByName(MediaPlayer.TrackDescription[] tracks, String name) {
+        if (tracks == null || name == null) return -1;
+        String want = name.trim().toLowerCase(java.util.Locale.US);
+        if (want.isEmpty()) return -1;
+        for (MediaPlayer.TrackDescription t : tracks) {
+            if (t == null || t.name == null) continue;
+            if (t.name.trim().toLowerCase(java.util.Locale.US).equals(want)) return t.id;
+        }
+        return -1;
     }
 
     /** First track whose name contains the language name or code, or -1. */
@@ -964,8 +1078,9 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
-    /** Seek by a relative amount (double-tap seek), clamped to the video.
-     *  The chip shows the target time, like VLC: "-10s (16:14)". */
+    /** Seek by a relative amount (double-tap seek / D-pad seek), clamped
+     *  to the video. The chip shows the step and the target time, like
+     *  VLC: "-10s (16:14)" / "+3m (5:50)". */
     private void seekBy(long deltaMs) {
         if (player == null) return;
         long len = player.getLength();
@@ -973,7 +1088,9 @@ public class PlayerActivity extends AppCompatActivity {
         if (t < 0) t = 0;
         if (len > 0 && t > len) t = len;
         player.setTime(t);
-        String label = (deltaMs > 0 ? "+10s (" : "-10s (") + fmt(t) + ")";
+        long abs = Math.abs(deltaMs);
+        String step = abs >= 60000 ? (abs / 60000) + "m" : (abs / 1000) + "s";
+        String label = (deltaMs > 0 ? "+" : "-") + step + " (" + fmt(t) + ")";
         showCenterChip(label, deltaMs > 0 ? R.drawable.ic_forward : R.drawable.ic_rewind, 1200);
     }
 
@@ -1276,6 +1393,8 @@ public class PlayerActivity extends AppCompatActivity {
                     if (id == null || player == null) return;
                     trackSwitching = true;
                     try { player.setSpuTrack(id); } catch (Exception ignored) {}
+                    // v1.3: remember this pick for the folder.
+                    saveFolderSubtitlePick(id);
                     dialog.dismiss();
                     pokeControls();
                 }
@@ -1284,6 +1403,30 @@ public class PlayerActivity extends AppCompatActivity {
         } catch (Exception e) {
             showErrorDialog("Could not list tracks");
         }
+    }
+
+    /** v1.3: remember the subtitle track the user just
+     *  picked, by NAME, for this folder — the next episodes in this
+     *  folder will auto-select the same-named track. "Disable track"
+     *  is remembered as VALUE_OFF. A track with no real name is NOT
+     *  stored: the "Track N" fallback is really an index, and track
+     *  indices differ between episodes, so storing it would
+     *  mis-select later. v2.1-phone: the TV-only gate is gone — the
+     *  phone remembers the same way. */
+    private void saveFolderSubtitlePick(int trackId) {
+        if (folderUri == null || folderUri.isEmpty()) return;
+        if (folderSubs == null || player == null) return;
+        try {
+            if (trackId == -1) {
+                folderSubs.set(folderUri, FolderSubtitlePrefs.VALUE_OFF);
+                return;
+            }
+            String name = trackName(player.getSpuTracks(), trackId);
+            if (name == null) return;
+            name = name.trim();
+            if (name.isEmpty() || name.startsWith("Track ")) return;
+            folderSubs.set(folderUri, name);
+        } catch (Exception ignored) {}
     }
 
     /** Fill one column of the Audio & Subtitles panel: "Disable track"
@@ -1353,6 +1496,11 @@ public class PlayerActivity extends AppCompatActivity {
         if (topBar != null) topBar.setVisibility(View.VISIBLE);
         hideSystemUi(); // system bars stay hidden even with controls up
         pokeControls();
+        // TV: when the controls appear, focus must land somewhere — if no
+        // view has focus, the remote's arrows do nothing. Land on play/pause.
+        if (TvUtil.isTelevision(this) && getCurrentFocus() == null && btnPlayPause != null) {
+            btnPlayPause.requestFocus();
+        }
     }
 
     private void hideControls() {
@@ -1376,6 +1524,81 @@ public class PlayerActivity extends AppCompatActivity {
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideSystemUi();
+    }
+
+    // ---- TV (D-pad) controls — v1-tv1 -------------------------------------
+    // On a TV there is no touch: the remote must drive the player.
+    // Phone behaviour is unchanged (every branch is TV-gated).
+    // Pattern (same as stock VLC TV): while the controls are HIDDEN the
+    // remote drives playback directly — OK = play/pause, Left/Right = seek
+    // 10 s (same step + same target-time chip as double-tap seek),
+    // Up/Down = show controls, Menu = the "..." menu. While the controls
+    // are VISIBLE the keys fall through to normal focus navigation, so
+    // arrows move between the buttons and OK clicks the focused one; the
+    // SeekBar scrubs with Left/Right when it has focus.
+    // dispatchKeyEvent (not onKeyDown) so a focused view can never steal
+    // Left/Right/Center before the player sees them.
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (TvUtil.isTelevision(this) && event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (!controlsVisible) {
+                switch (event.getKeyCode()) {
+                    case KeyEvent.KEYCODE_DPAD_CENTER:
+                    case KeyEvent.KEYCODE_ENTER:
+                    case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                        if (locked) unlock();
+                        togglePlayPause();
+                        return true;
+                    case KeyEvent.KEYCODE_DPAD_LEFT:
+                    case KeyEvent.KEYCODE_MEDIA_REWIND:
+                        if (locked) unlock();
+                        seekBy(-10000);
+                        return true;
+                    case KeyEvent.KEYCODE_DPAD_RIGHT:
+                    case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
+                        if (locked) unlock();
+                        seekBy(10000);
+                        return true;
+                    case KeyEvent.KEYCODE_DPAD_UP:
+                    case KeyEvent.KEYCODE_DPAD_DOWN:
+                        showControls();
+                        return true;
+                    case KeyEvent.KEYCODE_MENU:
+                        if (locked) unlock();
+                        showMoreMenu(findViewById(R.id.btnMore));
+                        return true;
+                }
+            } else if (getCurrentFocus() == seekBar) {
+                // v1-tv3: the timer bar is FOCUSED — Left/Right jump
+                // ±3 minutes (bigger jumps than the ±10 s seek used
+                // while the controls are hidden). The SeekBar's own
+                // key handling would only nudge the thumb without ever
+                // seeking (onStopTrackingTouch never fires for keys),
+                // so the event is consumed here, before it reaches
+                // the bar. Up/Down fall through to normal focus
+                // navigation (back to the icon row).
+                switch (event.getKeyCode()) {
+                    case KeyEvent.KEYCODE_DPAD_LEFT:
+                        seekBy(-180000);
+                        pokeControls();
+                        return true;
+                    case KeyEvent.KEYCODE_DPAD_RIGHT:
+                        seekBy(180000);
+                        pokeControls();
+                        return true;
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override public void onBackPressed() {
+        // TV: first Back hides the controls so the video is visible again,
+        // second Back exits. Phone Back behaviour is unchanged.
+        if (TvUtil.isTelevision(this) && controlsVisible) {
+            hideControls();
+            return;
+        }
+        super.onBackPressed();
     }
 
     private Uri toUri(String uri) {
@@ -1469,6 +1692,7 @@ public class PlayerActivity extends AppCompatActivity {
         autoPaused = false;
         if (sleepRunnable != null) handler.removeCallbacks(sleepRunnable);
         handler.removeCallbacks(updater);
+        handler.removeCallbacks(autoSaveRunnable);
         handler.removeCallbacks(hideControlsRunnable);
         handler.removeCallbacks(hideChipRunnable);
         savePosition();

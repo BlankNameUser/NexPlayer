@@ -25,7 +25,7 @@ public class AboutActivity extends AppCompatActivity {
         if (version == null || version.isEmpty()) version = "unknown";
         TextView tv = findViewById(R.id.tvAboutText);
         if (tv != null) {
-            tv.setText("NexPlayer " + version + " (phone test build)\n\n"
+            tv.setText("NexPlayer " + version + "\n\n"
                     + getString(R.string.about_text));
         }
     }

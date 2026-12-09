@@ -9,6 +9,14 @@
             android:layout_width="match_parent" android:layout_height="match_parent"
             android:background="@drawable/thumb_bg_light" android:scaleType="centerCrop"
             android:contentDescription="Thumbnail"/>
+        <!-- v2.5-phone: multi-select check, top-start corner of the
+             thumbnail. Visible only on selected rows. -->
+        <ImageView android:id="@+id/itemCheck"
+            android:layout_width="28dp" android:layout_height="28dp"
+            android:layout_gravity="top|start" android:layout_margin="4dp"
+            android:src="@drawable/ic_check_circle"
+            android:contentDescription="Selected"
+            android:visibility="gone"/>
         <!-- v12: resolution badge ("4K" / "1080p" / "720p" / "SD"),
              small, bottom-right corner of the thumbnail. -->
         <TextView android:id="@+id/itemResBadge"

@@ -3,7 +3,7 @@
     <!-- v17: system bars match the app surface (was: never set, so the
          status bar defaulted to colorPrimaryDark blue and the navigation
          bar defaulted to pure black — the black strip at the bottom in
-         Neel's v15/v16 screenshots, pixel-verified: status (0,110,221)
+         the author's v15/v16 screenshots, pixel-verified: status (0,110,221)
          ≈ #006DD6, nav strip (0,0,0)). Bars use nex_bg, the page
          background of every screen except Home (Home overrides to
          nex_card in HomeActivity). Light/dark icon flags come from

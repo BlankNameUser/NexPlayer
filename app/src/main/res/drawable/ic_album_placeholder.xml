@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Album-art placeholder: NexPlayer blue rounded square with a white
+     music note (Material music_note). Shown when a track has no embedded
+     cover art — never a broken image, never a black box. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp" android:height="240dp"
+    android:viewportWidth="240" android:viewportHeight="240">
+    <path android:fillColor="#0084FF"
+        android:pathData="M24,24h192a24,24 0 0,1 24,24v144a24,24 0 0,1 -24,24H24a24,24 0 0,1 -24,-24V48a24,24 0 0,1 24,-24z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M120,30v105.5c-5.9,-3.4 -12.7,-5.5 -20,-5.5 -22.1,0 -40,17.9 -40,40s17.9,40 40,40 40,-17.9 40,-40V70h40V30h-60z"/>
+</vector>
