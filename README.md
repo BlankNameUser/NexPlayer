@@ -12,7 +12,7 @@ the login, and plays everything with real VLC codecs — 1080p series, 4K HDR
 movies — through a clean, Facebook/Messenger-inspired UI with white and dark
 themes.
 
-Package: `neel.nex.player` · Current version: **2.5.6** (Dec 2026, versionCode 20)
+Package: `neel.nex.player` · Current version: **3.3** (Dec 2026, versionCode 27)
 
 The Google TV version lives in the separate NexPlayerTV repo.
 
@@ -97,10 +97,9 @@ back. Nothing else is encoded — all source is plain text.
 
 ## Status & roadmap
 
-- **v2.5.6 (current):** all hardcoded author values removed — scans start
-  from the real Wi-Fi gateway, one shared server sort, discovered names
-  only, blank setup form, share name typed once and remembered. Latest
-  published release is v2.5.5 (46.8 MB).
+- **v3.3 (current):** favourites in pin order, real All Videos list with
+  search, faster delete/copy, no scan row in Local Network. Latest
+  published release is v2.5.6 (46.8 MB).
 - **TV:** the Google TV version lives in the separate NexPlayerTV repo
   (v2.5.4 release there).
 - **Known limit:** SMB thumbnails are badges-only. VLC's proper thumbnail API
