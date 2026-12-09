@@ -208,6 +208,13 @@ public class FileCopier {
             failOnUi(activity, listener, "That file is not in this folder.");
             return;
         }
+        // v3.4: the name comes from the server — refuse one that
+        // could climb out of the destination ("../x", "a/b").
+        if (!FolderTree.isSafeName(src.name)) {
+            failOnUi(activity, listener, "This file's name could write outside the "
+                    + "destination folder, so it was not copied.");
+            return;
+        }
         final String destFileUri = joinName(destFolderUri, src.name);
         // Same-file guard: copying a file onto itself must never
         // truncate it to zero bytes.
@@ -560,6 +567,22 @@ public class FileCopier {
             java.util.concurrent.atomic.AtomicBoolean cancelled,
             java.util.concurrent.atomic.AtomicLong sharedCopied, long totalBytes,
             ProgressDialog progress, long size) {
+        String r = transferBytes(activity, src, srcCreds, destFileUri, destIsSmb, destCreds,
+                smb, cancelled, sharedCopied, totalBytes, progress, size);
+        // v3.4: tell Android's media catalogue about a video that
+        // landed on this device, so All Videos (which reads that
+        // catalogue) shows it straight away.
+        if (r == null && !destIsSmb && !cancelled.get()) {
+            VideoIndex.registerNewFile(activity, destFileUri);
+        }
+        return r;
+    }
+
+    private static String transferBytes(Activity activity, MediaItem src, Creds srcCreds,
+            String destFileUri, boolean destIsSmb, Creds destCreds, SmbClient smb,
+            java.util.concurrent.atomic.AtomicBoolean cancelled,
+            java.util.concurrent.atomic.AtomicLong sharedCopied, long totalBytes,
+            ProgressDialog progress, long size) {
         if (size >= PARALLEL_MIN_SIZE && (src.isSmb || destIsSmb)) {
             String r = tryParallelTransfer(activity, src, srcCreds, destFileUri, destIsSmb,
                     destCreds, smb, cancelled, sharedCopied, totalBytes, progress, size);
@@ -799,7 +822,10 @@ public class FileCopier {
     private static String firstFreeName(Activity activity, SmbClient smb,
                                         String destFolderUri, boolean destIsSmb,
                                         Creds destCreds, String name) {
+        // v3.4: the extension is looked for in the LAST path segment
+        // only — a rel path like "Season.1/ep" has no extension.
         int dot = name.lastIndexOf('.');
+        if (dot <= name.lastIndexOf('/') + 1) dot = -1;
         String base = dot > 0 ? name.substring(0, dot) : name;
         String ext = dot > 0 ? name.substring(dot) : "";
         for (int n = 1; n < 1000; n++) {
@@ -818,6 +844,18 @@ public class FileCopier {
             }
         }
         return base + " (1)" + ext;
+    }
+
+    /** v3.4: true when a local path resolves (symlinks and ".."
+     *  included) to somewhere inside the given folder. */
+    static boolean isInsideLocal(String folder, String path) {
+        try {
+            String f = new File(folder).getCanonicalPath();
+            String p = new File(path).getCanonicalPath();
+            return p.startsWith(f.endsWith(File.separator) ? f : f + File.separator);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** Same credential resolution as delete / APK install:
@@ -1275,6 +1313,13 @@ public class FileCopier {
                                      final java.util.List<String> failures,
                                      final java.util.List<String> skipped,
                                      final long size) {
+        // v3.4: top-level files arrive as a plain name, files inside a
+        // copied folder as their rel path ("a/b.mkv") — every segment
+        // must be a safe name (no "..", no separators).
+        if (!FolderTree.isSafeRel(src.name)) {
+            failures.add(src.name + " — this name could write outside the destination folder, so it was not copied.");
+            return FILE_FAILED;
+        }
         String destFileUri = joinName(destFolderUri, src.name);
         // Same-file guard: copying a file onto itself must never
         // truncate it to zero bytes.
@@ -1329,6 +1374,12 @@ public class FileCopier {
             }
             // OVERWRITE: finalDestUri stays the existing file.
         }
+        // v3.4: last line of defence — a local destination must still
+        // resolve inside the folder it was meant for.
+        if (!destIsSmb && !isInsideLocal(destFolderUri, finalDestUri)) {
+            failures.add(src.name + " — this name could write outside the destination folder, so it was not copied.");
+            return FILE_FAILED;
+        }
         String failure = streamCopy(activity, src, srcCreds, finalDestUri, destIsSmb,
                 destCreds, smb, cancelled, progress, totalBytes, copiedBytes, size);
         if (cancelled.get()) {
@@ -1368,6 +1419,10 @@ public class FileCopier {
         }
         if (destIsSmb && destCreds == null) {
             failures.add(src.name + " — sign-in rejected.");
+            return BATCH_FAILED;
+        }
+        if (!FolderTree.isSafeName(src.name)) {
+            failures.add(src.name + " — this name could write outside the destination folder, so it was not copied.");
             return BATCH_FAILED;
         }
         String destTop = joinName(destFolderUri, src.name);
@@ -1421,6 +1476,15 @@ public class FileCopier {
         for (FolderTree.Entry en : p.tree) {
             if (cancelled.get()) break;
             setProgressMessage(activity, progress, en.name);
+            // v3.4: a name from the server that is not a safe path
+            // segment (or sits under one) is never written anywhere.
+            if (en.unsafeName || !FolderTree.isSafeRel(en.rel)) {
+                if (!en.isDir) {
+                    failures.add(en.rel + " — this name could write outside the destination folder, so it was not copied.");
+                    failedFiles++;
+                }
+                continue;
+            }
             if (en.isDir) {
                 // Create the subfolder (a merge may already have it).
                 String destDir = joinName(finalTop, en.rel);
@@ -1442,14 +1506,13 @@ public class FileCopier {
                 }
                 continue;
             }
-            // A file inside the folder: its name is the rel path, so
-            // the destination folder is the rel path's parent inside
-            // the new top folder — and conflicts show the rel path,
-            // which is what the user recognises.
-            String parentRel = en.rel.contains("/")
-                    ? en.rel.substring(0, en.rel.lastIndexOf('/')) : "";
-            String entryDestFolder = parentRel.isEmpty()
-                    ? finalTop : joinName(finalTop, parentRel);
+            // A file inside the folder: its name is the rel path
+            // ("a/b.mkv"), so it is joined onto the TOP folder —
+            // conflicts show the rel path, which is what the user
+            // recognises. v3.4 fix: before, it was joined onto
+            // top/a, giving top/a/a/b.mkv, so every file inside a
+            // subfolder of a copied folder failed.
+            String entryDestFolder = finalTop;
             MediaItem entryItem = new MediaItem(en.rel, en.uri, false, src.isSmb, en.size);
             int r = copyFileBatch(activity, entryItem, srcCreds, entryDestFolder, destIsSmb,
                     destCreds, smb, policy, cancelled, progress, totalBytes, copiedBytes,

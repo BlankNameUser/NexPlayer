@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v3.4: Android 12+ cloud backup and device-to-device transfer.
+     Same rule as backup_rules.xml: the saved SMB logins
+     (nexplayer_secure.xml) stay on this device. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="nexplayer_secure.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="nexplayer_secure.xml" />
+    </device-transfer>
+</data-extraction-rules>

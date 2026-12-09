@@ -66,6 +66,8 @@
     <string name="settings_orientation_landscape">Landscape</string>
     <string name="settings_history">Playback history</string>
     <string name="settings_history_note">Remember where you stopped and what you watched (resume / Up next)</string>
+    <string name="settings_show_nomedia">Show videos in hidden media folders</string>
+    <string name="settings_show_nomedia_note">All Videos also lists folders marked .nomedia (often app caches and private media). Slower to load.</string>
     <string name="settings_sub_size">Subtitle size</string>
     <string name="settings_sub_small">Small</string>
     <string name="settings_sub_medium">Medium</string>

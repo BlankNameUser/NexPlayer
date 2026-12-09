@@ -211,13 +211,10 @@ public class SetupWizardActivity extends AppCompatActivity {
         if (state == null) return;
         StringBuilder b = new StringBuilder();
         try {
-            for (String s : new Prefs(this).servers()) {
-                String[] p = s.split("\\|", -1);
-                if (p.length >= 4 && !p[0].isEmpty()) {
-                    if (b.length() > 0) b.append('\n');
-                    b.append(p[0]).append(" — user ")
-                            .append(p[2].isEmpty() ? "(guest)" : p[2]);
-                }
+            for (Prefs.SavedServer s : new Prefs(this).savedServers()) {
+                if (b.length() > 0) b.append('\n');
+                b.append(s.host).append(" — user ")
+                        .append(s.user.isEmpty() ? "(guest)" : s.user);
             }
         } catch (Exception ignored) {}
         if (b.length() == 0) {

@@ -177,10 +177,7 @@ public class FileDeleter {
         boolean changed = false;
         java.util.Iterator<String> it = favs.iterator();
         while (it.hasNext()) {
-            String entry = it.next();
-            int bar = entry.lastIndexOf('|');
-            String uri = bar >= 0 ? entry.substring(bar + 1) : entry;
-            if (deletedUris.contains(uri)) { it.remove(); changed = true; }
+            if (deletedUris.contains(Prefs.favoriteUri(it.next()))) { it.remove(); changed = true; }
         }
         if (changed) prefs.setFavorites(favs);
     }

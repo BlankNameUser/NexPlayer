@@ -31,10 +31,38 @@ public final class FolderTree {
         public final String name;  // leaf name (decoded)
         public final boolean isDir;
         public final long size;    // 0 for dirs
+        /** v3.4: this entry (or a folder above it) has a name that is
+         *  not safe to use as a local/SMB path segment — see
+         *  isSafeName. Copy refuses it; delete works on the uri and
+         *  ignores this. */
+        public final boolean unsafeName;
         Entry(String uri, String rel, String name, boolean isDir, long size) {
-            this.uri = uri; this.rel = rel; this.name = name;
-            this.isDir = isDir; this.size = size;
+            this(uri, rel, name, isDir, size, false);
         }
+        Entry(String uri, String rel, String name, boolean isDir, long size, boolean unsafeName) {
+            this.uri = uri; this.rel = rel; this.name = name;
+            this.isDir = isDir; this.size = size; this.unsafeName = unsafeName;
+        }
+    }
+
+    /** v3.4: a single file/folder name that is safe to append to a
+     *  destination path. Names come from the SMB server and are
+     *  decoded, so a server can send "..%2F..%2Fx" = "../../x" —
+     *  which would climb out of the folder the user chose. Rejects
+     *  empty, ".", "..", and anything holding a path separator or a
+     *  NUL. */
+    public static boolean isSafeName(String name) {
+        if (name == null || name.isEmpty()) return false;
+        if (name.equals(".") || name.equals("..")) return false;
+        return name.indexOf('/') < 0 && name.indexOf('\\') < 0 && name.indexOf('\0') < 0;
+    }
+
+    /** v3.4: a relative path ("a/b/c.mkv") whose every segment is a
+     *  safe name. */
+    public static boolean isSafeRel(String rel) {
+        if (rel == null || rel.isEmpty()) return false;
+        for (String seg : rel.split("/", -1)) if (!isSafeName(seg)) return false;
+        return true;
     }
 
     private FolderTree() {}
@@ -45,11 +73,11 @@ public final class FolderTree {
      *  first). */
     public static List<Entry> walkLocal(File root) throws Exception {
         List<Entry> out = new ArrayList<>();
-        walkLocalInto(root, "", out);
+        walkLocalInto(root, root.getCanonicalPath(), "", out);
         return out;
     }
 
-    private static void walkLocalInto(File dir, String relPrefix,
+    private static void walkLocalInto(File dir, String dirCanonical, String relPrefix,
                                       List<Entry> out) throws Exception {
         File[] children = dir.listFiles();
         if (children == null) {
@@ -59,8 +87,19 @@ public final class FolderTree {
         for (File f : children) {
             String rel = relPrefix.isEmpty() ? f.getName() : relPrefix + "/" + f.getName();
             if (f.isDirectory()) {
+                // v3.4: a symlink to a folder is NOT walked into — a
+                // delete would otherwise empty the folder it points
+                // at, and a link loop would recurse until a crash. It
+                // is listed as a plain entry: delete removes only the
+                // link itself.
+                String expected = dirCanonical + File.separator + f.getName();
+                String canonical = f.getCanonicalPath();
+                if (!canonical.equals(expected)) {
+                    out.add(new Entry(f.getAbsolutePath(), rel, f.getName(), false, 0));
+                    continue;
+                }
                 out.add(new Entry(f.getAbsolutePath(), rel, f.getName(), true, 0));
-                walkLocalInto(f, rel, out);
+                walkLocalInto(f, canonical, rel, out);
             } else {
                 out.add(new Entry(f.getAbsolutePath(), rel, f.getName(), false, f.length()));
             }
@@ -74,12 +113,12 @@ public final class FolderTree {
                                       String user, String pass) throws Exception {
         List<Entry> out = new ArrayList<>();
         SmbFile root = smb.openFile(ensureTrailingSlash(rootUri), user, pass);
-        walkSmbInto(smb, root, "", out);
+        walkSmbInto(smb, root, "", false, out);
         return out;
     }
 
     private static void walkSmbInto(SmbClient smb, SmbFile dir, String relPrefix,
-                                    List<Entry> out) throws Exception {
+                                    boolean parentUnsafe, List<Entry> out) throws Exception {
         SmbFile[] children = dir.listFiles();
         if (children == null) {
             throw new java.io.IOException(
@@ -90,17 +129,18 @@ public final class FolderTree {
             if (raw == null) continue;
             String name = decodeName(raw);
             if (name.equals(".") || name.equals("..") || name.isEmpty()) continue;
+            boolean unsafe = parentUnsafe || !isSafeName(name);
             String rel = relPrefix.isEmpty() ? name : relPrefix + "/" + name;
             String uri;
             try { uri = SmbClient.stripCredentials(f.getURL().toString()); }
             catch (Exception e) { uri = ensureTrailingSlash(dir.getPath()) + raw; }
             if (f.isDirectory()) {
-                out.add(new Entry(uri, rel, name, true, 0));
-                walkSmbInto(smb, f, rel, out);
+                out.add(new Entry(uri, rel, name, true, 0, unsafe));
+                walkSmbInto(smb, f, rel, unsafe, out);
             } else {
                 long len = 0;
                 try { len = f.length(); } catch (Exception ignored) {}
-                out.add(new Entry(uri, rel, name, false, len));
+                out.add(new Entry(uri, rel, name, false, len, unsafe));
             }
         }
     }

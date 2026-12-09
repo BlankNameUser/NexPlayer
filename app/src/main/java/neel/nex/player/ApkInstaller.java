@@ -193,11 +193,8 @@ public final class ApkInstaller {
      *  never usernames or passwords). */
     private static String savedHosts(Activity activity) {
         try {
-            List<String> hosts = new ArrayList<>();
-            for (String e : new Prefs(activity).servers()) {
-                String[] p = e.split("\\|", -1);
-                if (p.length > 0 && !p[0].isEmpty() && !hosts.contains(p[0])) hosts.add(p[0]);
-            }
+            List<String> hosts = new ArrayList<>(new Prefs(activity).savedHosts());
+            java.util.Collections.sort(hosts);
             if (hosts.isEmpty()) return "(none)";
             StringBuilder b = new StringBuilder();
             for (int i = 0; i < hosts.size(); i++) {
@@ -751,24 +748,20 @@ public final class ApkInstaller {
                     if (info == null) {
                         throw new java.io.IOException("not a valid APK");
                     }
-                    // Staging file is a valid APK. Publish it into the
-                    // public Downloads folder (Android 10+), then the
-                    // installer opens that copy. Any failure here just
-                    // falls back to the staging file itself.
-                    installUri = null;
+                    // Staging file is a valid APK. v3.4: the installer
+                    // ALWAYS opens the private staging copy (app cache,
+                    // no other app can write it). The public Downloads
+                    // copy (Android 10+) is still made for the user to
+                    // keep, but it is never what gets installed —
+                    // another app with storage access could swap it
+                    // between the save and the install.
+                    boolean published = false;
                     if (preferPublic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        installUri = publishToDownloads(activity, staging);
+                        published = publishToDownloads(activity, staging) != null;
                     }
-                    if (installUri == null) {
-                        installUri = FileProvider.getUriForFile(activity,
-                                PROVIDER_AUTHORITY, staging);
-                    } else {
-                        // Public copy is the install source now — the
-                        // staging file is no longer needed.
-                        try { staging.delete(); } catch (Exception ignored) {}
-                        staging = null;
-                    }
-                    String dest = (staging == null) ? "public Downloads" : "private Downloads";
+                    installUri = FileProvider.getUriForFile(activity,
+                            PROVIDER_AUTHORITY, staging);
+                    String dest = published ? "private cache + public Downloads copy" : "private cache";
                     Log.i(TAG, "APK downloaded: " + item.name + " (" + dest + ")");
                 } catch (Exception e) {
                     Log.e(TAG, "APK download failed for " + item.name + ": " + errText(e));
@@ -806,17 +799,20 @@ public final class ApkInstaller {
         }).start();
     }
 
-    /** Staging dir: the app-private external Downloads dir — inside
-     *  the TV's internal storage, needs no storage permission on any
-     *  API, and FileProvider can serve it to the installer. Falls
-     *  back to the cache temp dir if external storage is unavailable. */
+    /** Staging dir. v3.4: the app's INTERNAL cache first — truly
+     *  private on every Android version. (The external app dir used
+     *  since v1.4 is writable by other apps with storage permission
+     *  on Android 10 and older, so a staged APK could be swapped
+     *  before install.) The external dir is only the fallback. Both
+     *  are served to the installer by the FileProvider. */
     private static File stagingDir(Activity activity) {
+        try {
+            File cache = activity.getCacheDir();
+            if (cache != null) return new File(cache, "apk-install");
+        } catch (Exception ignored) {}
         try {
             File ext = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
             if (ext != null) return new File(ext, "apk-install");
-        } catch (Exception ignored) {}
-        try {
-            return new File(activity.getCacheDir(), "apk-install");
         } catch (Exception ignored) {}
         return null;
     }
