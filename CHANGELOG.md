@@ -107,7 +107,9 @@
   stream.
 - Background transfers (phone only): new foreground TransferService
   (dataSync) holds a partial wake lock + Wi-Fi lock while bytes move,
-  with a notification (file, %, MB done/of, Cancel), so a copy keeps
+  with a notification showing the file name, a progress bar for the %,
+  and `done of total` in human-sized units (MB for movies), plus a
+  Cancel action that stops the copy, so a copy keeps
   going with the screen off or the app minimised. Why: the copy ran
   on a plain thread owned by BrowserActivity, and Doze / App Standby
   suspended the process's network and CPU when the app went away.

@@ -53,8 +53,10 @@ The Google TV version lives in the separate NexPlayerTV repo.
   CX File Explorer. Any SMBJ failure falls back to the jcifs engine,
   so a failed setup can only cost speed, never the copy.
 - **Background transfers** — a copy keeps going with the screen off or
-  the app minimised (foreground service with wake + Wi-Fi locks), with
-  a notification showing file, % and MB done/of, and Cancel.
+  the app minimised (foreground service with wake + Wi-Fi locks). Its
+  notification shows the file name, a progress bar for the %, and
+  `done of total` in human-sized units (MB for movies), with a Cancel
+  action that stops the copy.
 - **Encrypted saved logins** — SMB passwords live in
   `EncryptedSharedPreferences` (Keystore AES256_GCM master key), never
   in plain prefs; pre-3.4 plaintext entries migrate lazily on first
