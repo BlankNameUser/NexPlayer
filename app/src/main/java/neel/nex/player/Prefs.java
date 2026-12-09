@@ -3,7 +3,12 @@ package neel.nex.player;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /** NexPlayer settings + saved servers + pinned favourites (SharedPreferences). */
@@ -19,7 +24,14 @@ public class Prefs {
     // Same storage approach as history_json — no database. Keys are
     // the folder's own URI at runtime, never a hardcoded folder name.
     public static final String KEY_FOLDER_SUBS = "folder_subtitle_json";
-    public static final String KEY_FAVORITES = "favorites"; // entries "label|uri"
+    public static final String KEY_FAVORITES = "favorites"; // v3.2: LEGACY unordered string set of "label|uri" entries — read ONCE by migrateFavoritesOnce() and then never again. Do not use as the source of truth.
+    // v3.2: favourites in PIN ORDER (first pinned = first shown),
+    // stored as a JSON array string of "label|uri" entries. A
+    // StringSet has no order at all — that is why the order
+    // shuffled before 3.1, and why 3.1's alphabetical sort was
+    // the wrong fix (Neel wants first-added-first). Same storage
+    // approach as history_json / folder_subtitle_json.
+    public static final String KEY_FAVORITES_JSON = "favorites_json";
     public static final String KEY_SERVERS = "servers";     // entries "host|share|user|pass"
     // v8 settings.
     public static final String KEY_PREFER_SMB1 = "prefer_smb1"; // default true, like stock VLC
@@ -69,8 +81,87 @@ public class Prefs {
     public String folderSubtitleJson() { return sp.getString(KEY_FOLDER_SUBS, "{}"); }
     public void setFolderSubtitleJson(String json) { sp.edit().putString(KEY_FOLDER_SUBS, json).apply(); }
 
-    public Set<String> favorites() { return new HashSet<>(sp.getStringSet(KEY_FAVORITES, new HashSet<>())); }
-    public void setFavorites(Set<String> v) { sp.edit().putStringSet(KEY_FAVORITES, v).apply(); }
+    /** v3.2: favourites in PIN ORDER — first pinned = first
+     *  shown, in the home row AND the picker (both read this
+     *  same list, so they always agree). No sorting anywhere:
+     *  the list IS the order. Duplicates and blank entries are
+     *  dropped on read, so a corrupt store can never show a
+     *  favourite twice. */
+    public List<String> favorites() {
+        migrateFavoritesOnce();
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(sp.getString(KEY_FAVORITES_JSON, "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                String e = a.optString(i, null);
+                if (e != null && !e.isEmpty() && !out.contains(e)) out.add(e);
+            }
+        } catch (JSONException ignored) {
+            // Corrupt JSON — treat as no favourites rather than
+            // crashing; the next pin re-creates a valid store.
+        }
+        return out;
+    }
+
+    /** Replace the whole ordered favourites list. Also drops
+     *  the legacy set key, so the old unordered store can
+     *  never come back as a second source of truth. */
+    public void setFavorites(List<String> v) {
+        JSONArray a = new JSONArray();
+        if (v != null) {
+            for (String e : v) if (e != null && !e.isEmpty()) a.put(e);
+        }
+        sp.edit().putString(KEY_FAVORITES_JSON, a.toString())
+                .remove(KEY_FAVORITES).apply();
+    }
+
+    /** Pin one entry — appended at the END, so it shows last.
+     *  Already pinned: no-op, stays in its place. */
+    public void addFavorite(String entry) {
+        if (entry == null || entry.isEmpty()) return;
+        List<String> favs = favorites();
+        if (!favs.contains(entry)) {
+            favs.add(entry);
+            setFavorites(favs);
+        }
+    }
+
+    /** Unpin one entry — the rest keep their places. */
+    public void removeFavorite(String entry) {
+        if (entry == null || entry.isEmpty()) return;
+        List<String> favs = favorites();
+        if (favs.remove(entry)) setFavorites(favs);
+    }
+
+    public boolean isFavorite(String entry) {
+        return entry != null && favorites().contains(entry);
+    }
+
+    /** One-time migration from the old unordered string set
+     *  (KEY_FAVORITES) to the ordered JSON array. Runs lazily
+     *  on the first favorites() read after the update, and
+     *  only when the new key does not exist yet:
+     *  - old set empty/missing: nothing to carry over — the
+     *    new store is written as "[]" so this never runs again.
+     *  - old set non-empty: every entry is carried over, none
+     *    lost, none duplicated (favorites() dedupes on read).
+     *    The old set carries no order, so the migrated list is
+     *    sorted alphabetically ONCE for a deterministic starting
+     *    order — from then on, insertion order rules: newly
+     *    pinned folders append at the end.
+     *  The old key is removed, so it is never read again. */
+    private void migrateFavoritesOnce() {
+        if (sp.contains(KEY_FAVORITES_JSON)) return;
+        Set<String> old = sp.getStringSet(KEY_FAVORITES, null);
+        if (old == null || old.isEmpty()) {
+            sp.edit().putString(KEY_FAVORITES_JSON, "[]")
+                    .remove(KEY_FAVORITES).apply();
+            return;
+        }
+        List<String> ordered = new ArrayList<>(old);
+        java.util.Collections.sort(ordered, String.CASE_INSENSITIVE_ORDER);
+        setFavorites(ordered);
+    }
 
     public Set<String> servers() { return new HashSet<>(sp.getStringSet(KEY_SERVERS, new HashSet<>())); }
     public void setServers(Set<String> v) { sp.edit().putStringSet(KEY_SERVERS, v).apply(); }

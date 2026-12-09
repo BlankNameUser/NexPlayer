@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v3.0-phone: one row of the Favorites chooser. v2.5.9 used
+     the dialog_row_bg nine-patch (18dp by design) — GONE: drawn
+     at 3x pixels in drawable/ (mdpi), it rendered at 54dp
+     corners (a pill, not a row) and imposed 57dp of content
+     padding on this 56dp-tall TextView, leaving no room for the
+     text — that is why the favourite names were invisible.
+     The row now uses the shared card_bg (XML shape, exact 18dp
+     radius, no nine-patch padding), so it is a modest rounded
+     rectangle with straight edges and the name renders in full:
+     16sp dark text on the light card, single line, name only.
+     Inflated once per favourite in HomeActivity.openFavoriteCard. -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="56dp"
+    android:layout_marginBottom="8dp"
+    android:background="@drawable/card_bg"
+    android:gravity="center_vertical"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:textSize="16sp"
+    android:textColor="@color/nex_text"
+    android:maxLines="1"
+    android:ellipsize="end"
+    android:clickable="true"
+    android:focusable="true" />

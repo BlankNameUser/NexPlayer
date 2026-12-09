@@ -503,6 +503,12 @@ public class FileCopier {
      *  SMB opens use the resolved login (never guest). Throws on
      *  any failure — the caller falls back to sequential.
      *
+     *  v2.5.7: workerCtx is a per-worker CIFSContext from
+     *  SmbClient.newWorkerContext() (one TCP connection + credit
+     *  pool per worker — the speed fix); null means the shared
+     *  context (the per-worker fallback when a worker context
+     *  could not be built).
+     *
      *  Note on SmbRandomAccessFile "rw": its open flags include
      *  O_APPEND, but every read/write it issues carries an EXPLICIT
      *  offset (Smb2WriteRequest.setOffset(fp)), and in SMB2 an
@@ -511,9 +517,10 @@ public class FileCopier {
      *  offset writes land exactly where seek() put them — that is
      *  what this class is for. */
     private static ChunkIO openChunkIO(String uri, boolean isSmb, Creds creds,
-                                       SmbClient smb, boolean forWrite) throws Exception {
+                                       SmbClient smb, boolean forWrite,
+                                       jcifs.CIFSContext workerCtx) throws Exception {
         if (isSmb) {
-            jcifs.smb.SmbFile f = smb.openFile(uri, creds.user, creds.pass);
+            jcifs.smb.SmbFile f = smb.openFileInContext(uri, creds.user, creds.pass, workerCtx);
             return new SmbChunkIO(new jcifs.smb.SmbRandomAccessFile(f, forWrite ? "rw" : "r"));
         }
         return new LocalChunkIO(new java.io.RandomAccessFile(new File(uri), forWrite ? "rw" : "r"));
@@ -648,14 +655,34 @@ public class FileCopier {
         final int workers = Math.min(PARALLEL_WORKERS, totalChunks);
         final ChunkIO[] srcIOs = new ChunkIO[workers];
         final ChunkIO[] dstIOs = new ChunkIO[workers];
+        // v2.5.7 — one JCIFS context per worker (the speed fix):
+        // every worker on the shared context funnels through ONE
+        // TCP connection and ONE SMB2 credit pool (the pool hands
+        // every caller on one context the same transport), so 8
+        // workers could never put more than the server's granted
+        // credits in flight — ~1 credit x 64 KB / RTT = ~10 MB/s
+        // sustained, exactly what Neel measured. A context per
+        // worker is a connection + credit pool per worker, so the 8
+        // workers genuinely run in parallel. A worker whose context
+        // fails to build falls back to the shared context (that
+        // worker is slow, the copy still goes); only a failed
+        // ChunkIO open falls the whole transfer back to sequential,
+        // exactly as before. All worker contexts are closed in the
+        // finally below — they hold open TCP connections and
+        // sessions, and must never leak one per large file.
+        final jcifs.CIFSContext[] workerCtxs = new jcifs.CIFSContext[workers];
         try {
             for (int i = 0; i < workers; i++) {
-                srcIOs[i] = openChunkIO(src.uri, src.isSmb, srcCreds, smb, false);
-                dstIOs[i] = openChunkIO(destFileUri, destIsSmb, destCreds, smb, true);
+                if (src.isSmb || destIsSmb) {
+                    try { workerCtxs[i] = SmbClient.newWorkerContext(); } catch (Exception ignored) {}
+                }
+                srcIOs[i] = openChunkIO(src.uri, src.isSmb, srcCreds, smb, false, workerCtxs[i]);
+                dstIOs[i] = openChunkIO(destFileUri, destIsSmb, destCreds, smb, true, workerCtxs[i]);
             }
         } catch (Exception e) {
             closeChunkIOs(srcIOs);
             closeChunkIOs(dstIOs);
+            closeWorkerContexts(workerCtxs);
             return PARALLEL_FALLBACK;
         }
         final java.util.concurrent.atomic.AtomicInteger nextChunk =
@@ -725,9 +752,26 @@ public class FileCopier {
         } finally {
             closeChunkIOs(srcIOs);
             closeChunkIOs(dstIOs);
+            closeWorkerContexts(workerCtxs);
         }
         if (cancelled.get()) return null;
         return failure.get();
+    }
+
+    /** v2.5.7: release the per-worker contexts from
+     *  tryParallelTransfer (closes each one's transport pool —
+     *  its TCP connection and session). Best effort, never throws.
+     *  Null entries (a worker that fell back to the shared
+     *  context) are skipped — the shared context is never closed
+     *  here, it belongs to the SmbClient. */
+    private static void closeWorkerContexts(jcifs.CIFSContext[] ctxs) {
+        if (ctxs == null) return;
+        for (int i = 0; i < ctxs.length; i++) {
+            if (ctxs[i] != null) {
+                SmbClient.closeWorkerContext(ctxs[i]);
+                ctxs[i] = null;
+            }
+        }
     }
 
     /** Best-effort removal of a partial destination file after a
@@ -856,9 +900,26 @@ public class FileCopier {
             int status = ((SmbException) e).getNtStatus();
             if (status == 0xC0000022) return "Permission denied — this user cannot copy files on this server.";
             if (status == 0xC0000034) return "File not found — it may already be gone.";
+            // v2.5.7: OBJECT_PATH_NOT_FOUND (0xC000003A) — the
+            // FOLDER in the path does not exist (e.g. the copy
+            // destination folder). Same honest wording: the path
+            // is not there.
+            if (status == 0xC000003A) return "File not found — it may already be gone.";
             if (status == 0xC0000043) return "File is in use — close it in any other app and try again.";
             if (status == 0xC000006D) return "Sign-in rejected — the username or password was rejected by this server.";
             if (status == 0xC000007F) return "Not enough space on the destination.";
+        }
+        // v2.5.7: the status is LOST when jcifs wraps the real
+        // exception (SmbFileOutputStream's constructor rethrows
+        // SmbException.wrap(e), whose status is
+        // NT_STATUS_UNSUCCESSFUL) — so match the message text too.
+        // "The system cannot find the path specified." is
+        // OBJECT_PATH_NOT_FOUND's text and "The system cannot find
+        // the file specified." is OBJECT_NAME_NOT_FOUND's; either
+        // way the path is not there, and the user must never see
+        // the raw NT text again.
+        if (up.contains("CANNOT FIND THE PATH") || up.contains("CANNOT FIND THE FILE")) {
+            return "File not found — it may already be gone.";
         }
         if (up.contains("ACCESS_DENIED") || up.contains("ACCESS IS DENIED")) {
             return "Permission denied — this user cannot copy files on this server.";

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v2.5.8-phone: one pinned folder in Home's horizontal Favorite
+     row. Same look as the old home cards (icon tile on icon_bg,
+     15sp bold name) and the same view ids as the browser rows
+     (itemThumb, itemCheck, itemName, itemSub, itemBadge,
+     itemResBadge), so MediaAdapter binds it unchanged: folder
+     icon + name, no badge, no thumbnail load — folders never get
+     either. Fixed 150dp wide so the row scrolls sideways.
+     v3.0-phone: background is the shared card_bg again, exactly
+     as in 2.5.8. The v2.5.9 fav_card_bg nine-patch is GONE: it
+     was drawn at 3x pixel size but stored in drawable/ (mdpi),
+     so Android rendered its 24dp corners as 72dp and its content
+     padding as 75dp — the cards came out as eggs. card_bg is an
+     XML shape, so its 18dp radius is exact on every density.
+     The "Folder" subtitle is gone — MediaAdapter hides itemSub in
+     MODE_FAV, icon + name only. The itemSub view itself stays:
+     the ViewHolder binds every one of these ids on every row. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="150dp" android:layout_height="118dp"
+    android:background="@drawable/card_bg"
+    android:orientation="vertical" android:gravity="center" android:padding="12dp">
+    <ImageView android:id="@+id/itemThumb"
+        android:layout_width="48dp" android:layout_height="48dp"
+        android:background="@drawable/icon_bg"
+        android:contentDescription="Folder"/>
+    <TextView android:id="@+id/itemName"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textSize="15sp" android:textStyle="bold" android:maxLines="2" android:ellipsize="end"
+        android:textColor="@color/nex_text" android:gravity="center"/>
+    <TextView android:id="@+id/itemSub"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="12sp"
+        android:textColor="@color/nex_text_secondary" android:gravity="center"/>
+    <!-- Present (gone) only because MediaAdapter's ViewHolder binds
+         every one of these ids on every row — a missing id is an NPE. -->
+    <ImageView android:id="@+id/itemCheck"
+        android:layout_width="28dp" android:layout_height="28dp"
+        android:src="@drawable/ic_check_circle"
+        android:visibility="gone"/>
+    <TextView android:id="@+id/itemBadge"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:visibility="gone"/>
+    <TextView android:id="@+id/itemResBadge"
+        android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:visibility="gone"/>
+</LinearLayout>

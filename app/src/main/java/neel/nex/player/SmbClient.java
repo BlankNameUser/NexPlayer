@@ -262,8 +262,13 @@ public class SmbClient {
         try { return new Prefs(ctx).preferSmb1(); } catch (Exception e) { return true; }
     }
 
-    private SmbClient(boolean preferSmb1) {
-        this.preferSmb1 = preferSmb1;
+    /** v2.5.7: THE property set every JCIFS context in this app is
+     *  built from — the shared base context AND each parallel-copy
+     *  worker context (see newWorkerContext). One method so the two
+     *  can never drift apart: same versions, same signing, same
+     *  timeouts, same 65535 buffers. Returns a fresh Properties
+     *  each call (callers may add to it, never share it). */
+    private static Properties defaultProperties() {
         Properties p = new Properties();
         // v15: minVersion SMB1 (was SMB202). The the home router
         // negotiates SMB1 — stock VLC needs --smb-force-v1 and shows
@@ -310,6 +315,24 @@ public class SmbClient {
         p.setProperty("jcifs.smb.client.rcv_buf_size", "65535");
         p.setProperty("jcifs.smb.client.snd_buf_size", "65535");
         p.setProperty("jcifs.smb.client.transaction_buf_size", "65535");
+        // v1.7: `jcifs.netbios.laddr` (and `jcifs.smb.client.laddr`,
+        // read by Config.getLocalHost) are set to this device's own
+        // LAN IPv4 address, enumerated from NetworkInterface — a
+        // local call, no DNS, no network I/O — so the getLocalHost()
+        // lookup (which Android refuses on the main thread) is never
+        // reached even if construction ever runs on another thread.
+        // No IP is ever hardcoded.
+        String lanIp = localLanIpv4();
+        if (lanIp != null) {
+            p.setProperty("jcifs.netbios.laddr", lanIp);
+            p.setProperty("jcifs.smb.client.laddr", lanIp);
+        }
+        return p;
+    }
+
+    private SmbClient(boolean preferSmb1) {
+        this.preferSmb1 = preferSmb1;
+        final Properties props = defaultProperties();
         // v1.7: construction runs on a BACKGROUND thread — this is
         // the fix for the failure the v1.6 diagnostics video proved.
         // The constructor itself must do NO network work and return
@@ -325,13 +348,7 @@ public class SmbClient {
         // operation on the main thread. That is why all three v1.6
         // attempts failed identically on the TV while the same code
         // constructs fine on a desktop JVM (no such rule there).
-        // Belt-and-braces for the same lookup: `jcifs.netbios.laddr`
-        // (and `jcifs.smb.client.laddr`, read by
-        // Config.getLocalHost) are set to this device's own LAN IPv4
-        // address, enumerated from NetworkInterface — a local call,
-        // no DNS, no network I/O — so the getLocalHost() call is
-        // never reached even if construction ever runs on another
-        // thread. No IP is ever hardcoded. Attempts, in order:
+        // Attempts, in order:
         //   1. full property set (SMB1 min, timeouts, signing);
         //   2. minimal/default properties;
         //   3. jcifs-ng's standard default context.
@@ -343,12 +360,6 @@ public class SmbClient {
         // v1.6's retry logic is unchanged, only MOVED: it used to
         // run here, on the calling thread; now it runs in
         // buildContextInBackground, on a daemon worker thread.
-        String lanIp = localLanIpv4();
-        if (lanIp != null) {
-            p.setProperty("jcifs.netbios.laddr", lanIp);
-            p.setProperty("jcifs.smb.client.laddr", lanIp);
-        }
-        final Properties props = p;
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
                 try {
@@ -1466,7 +1477,196 @@ public class SmbClient {
         // v9: JCIFS gets credentials via the context, never from the
         // URL — strip any userinfo first (a percent-encoded password
         // in the URL would confuse JCIFS's own URL parsing).
-        return new SmbFile(stripCredentials(smbUri), ctx);
+        // v2.5.7: ALSO percent-decode the path before handing it to
+        // JCIFS — see decodeSmbPath. Without it, every file or
+        // folder with a space in its name fails with
+        // OBJECT_NAME_NOT_FOUND (the server is asked for a file
+        // literally named "4K%20Wallpaper...").
+        return new SmbFile(decodeSmbPath(stripCredentials(smbUri)), ctx);
+    }
+
+    /** v2.5.7 — percent-decode the PATH of an smb:// URI (RFC 3986
+     *  %XX sequences only, UTF-8 bytes): the fix for the watched /
+     *  "Up next" delete and copy failures, and for the old
+     *  already-known SMB audio copy/delete bug — all the same root
+     *  cause, proven against jcifs-ng 2.1.10 itself:
+     *
+     *  libVLC browse URIs are percent-encoded ("4K%20Wallpaper
+     *  1080p60.mp4", "Bleach%20TYBW%20S04/"), and so is every URI
+     *  built from one (the copy picker's destination folder URI).
+     *  jcifs-ng NEVER percent-decodes the URL path:
+     *  SmbResourceLocatorImpl.canonicalizePath() copies
+     *  url.getPath() verbatim into the UNC path, so JCIFS asked the
+     *  server for a file literally named "4K%20Wallpaper..." and a
+     *  folder literally named "Bleach%20TYBW%20S04" — neither
+     *  exists, so the server answers NT_STATUS_OBJECT_NAME_NOT_FOUND
+     *  (0xC0000034, file) or NT_STATUS_OBJECT_PATH_NOT_FOUND
+     *  (0xC000003A, folder). Verified with the real jar:
+     *  new SmbFile("smb://h/sda1/4K%20Wallpaper.mp4").getUncPath()
+     *  is "\4K%20Wallpaper.mp4", while the raw-space form gives the
+     *  real "\4K Wallpaper.mp4".
+     *
+     *  Why it LOOKED like history: the files Neel had just played
+     *  (the wallpaper video, songs, the E10 episode) happened to be
+     *  the ones with spaces in their names; the unwatched files that
+     *  worked were spaceless names, or folder copies — which build
+     *  every path from raw `name` strings (FolderTree) and so never
+     *  carried an escape. History itself is never consulted by the
+     *  delete/copy engine (FileCopier has no HistoryStore reference
+     *  at all) and the adapter never mutates a URI — the badge was a
+     *  red herring. After this fix, a watched file and an unwatched
+     *  file take the exact same code path with the exact same URI.
+     *
+     *  Only the PATH is decoded (the part after "smb://host/") —
+     *  never the host (an IPv6 zone id is "%25"-encoded there) and
+     *  never userinfo (already stripped by the caller). Only %XX
+     *  sequences are decoded, byte by byte over UTF-8 — NEVER
+     *  java.net.URLDecoder, which would turn a literal '+' in a
+     *  filename into a space. A '%' that is not a valid %XX escape
+     *  is left literally, so a filename that genuinely contains a
+     *  bare '%' still works. One documented edge case remains: a
+     *  filename that literally contains a "%XX" hex pair (e.g. a
+     *  file really named "50%20off.mp4") cannot be told apart from
+     *  an encoded space at this layer and decodes to a space — such
+     *  names are vanishingly rare, and every real media file with a
+     *  space in it was broken without this fix.
+     *
+     *  This is the SINGLE choke point: every JCIFS operation in the
+     *  app goes through openFile (delete, copy source and
+     *  destination, APK install/download, thumbnail listing,
+     *  FolderTree walks, free-space checks), so one decode here
+     *  fixes them all. History keys, browse URIs and play URIs are
+     *  deliberately NOT decoded — libVLC wants the encoded form,
+     *  and the history key must stay byte-identical to what the
+     *  player saved, or the Watched/Resume/Up-next badges break. */
+    public static String decodeSmbPath(String smbUri) {
+        if (smbUri == null || !smbUri.startsWith("smb://")) return smbUri;
+        int slash = smbUri.indexOf('/', "smb://".length());
+        if (slash < 0) return smbUri; // no path at all (server root)
+        String head = smbUri.substring(0, slash + 1); // "smb://host/"
+        String path = smbUri.substring(slash + 1);
+        if (path.indexOf('%') < 0) return smbUri; // fast path: nothing to do
+        try {
+            byte[] bytes = path.getBytes("UTF-8");
+            java.io.ByteArrayOutputStream out =
+                    new java.io.ByteArrayOutputStream(bytes.length);
+            for (int i = 0; i < bytes.length; i++) {
+                int b = bytes[i] & 0xff;
+                if (b == '%' && i + 2 < bytes.length) {
+                    int hi = Character.digit((char) bytes[i + 1], 16);
+                    int lo = Character.digit((char) bytes[i + 2], 16);
+                    if (hi >= 0 && lo >= 0) {
+                        out.write((hi << 4) | lo);
+                        i += 2;
+                        continue;
+                    }
+                }
+                out.write(b);
+            }
+            return head + new String(out.toByteArray(), "UTF-8");
+        } catch (Exception e) {
+            return smbUri;
+        }
+    }
+
+    /** v2.5.7 — one private JCIFS context for ONE parallel-copy
+     *  worker (see FileCopier.tryParallelTransfer): the fix for the
+     *  sustained ~10 MB/s ceiling.
+     *
+     *  WHY: jcifs-ng's transport pool hands EVERY caller on one
+     *  CIFSContext the SAME SmbTransport for the same server
+     *  (SmbTransportPoolImpl.getSmbTransport returns the existing
+     *  connection unless nonPooled). So the 2.5.3 parallel engine's
+     *  8 workers — all on the shared SingletonContext — funnelled
+     *  through ONE TCP connection and ONE credit pool.
+     *  SmbTransportImpl.sendrecv acquires SMB2 credits before
+     *  sending; it asks the server for 512 (desiredCredits) but the
+     *  server grants what it grants, and a small router SMB server
+     *  grants very few (often 1). Each 64 KB of payload costs 1
+     *  credit, and one request can never exceed 64 KB
+     *  (maximumBufferSize = 0x10000, hardcoded in
+     *  BaseConfiguration, no property raises it — the 2.5.1 lesson).
+     *  So aggregate throughput was (granted credits) x 64 KB / RTT:
+     *  ~1 credit x 64 KB / ~6.5 ms = ~10 MB/s sustained, exactly
+     *  Neel's 9-12.5 MB/s, with 20 MB/s only as a transient peak
+     *  when a couple more credits were briefly available. The 2.5.3
+     *  comment's claim that parallel workers reach 40+ MB/s was
+     *  wrong for exactly this reason: workers are not requests in
+     *  flight when they all share one credit pool.
+     *
+     *  One context per worker = one transport pool per worker = one
+     *  TCP connection, session and credit pool per worker, so 8
+     *  workers genuinely put 8 requests in flight. The router and
+     *  its USB disk demonstrably sustain 39 MB/s (other apps), so
+     *  the ceiling was the single connection, not the hardware.
+     *
+     *  Built from the SAME defaultProperties() as the shared
+     *  context, same three attempts as buildContextInBackground
+     *  (full properties, minimal properties, SingletonContext) —
+     *  except the SingletonContext fallback is useless here (it
+     *  would share the pool again), so it is skipped and null is
+     *  returned instead: the caller falls that worker back to the
+     *  shared context, never fails the whole copy. Must be called
+     *  OFF the UI thread (context construction does a network
+     *  lookup when laddr is unset) — the copy workers are
+     *  background threads. The caller MUST close the context with
+     *  closeWorkerContext() when the transfer ends (it holds an
+     *  open TCP connection and session). */
+    public static CIFSContext newWorkerContext() {
+        CIFSContext c = null;
+        try {
+            c = new BaseContext(new PropertyConfiguration(defaultProperties()));
+        } catch (Throwable th) {
+            Log.e(TAG, "Worker context start failed (full properties): " + th);
+        }
+        if (c == null) {
+            try {
+                Properties minimal = new Properties();
+                String lanIp = localLanIpv4();
+                if (lanIp != null) {
+                    minimal.setProperty("jcifs.netbios.laddr", lanIp);
+                    minimal.setProperty("jcifs.smb.client.laddr", lanIp);
+                }
+                c = new BaseContext(new PropertyConfiguration(minimal));
+            } catch (Throwable th) {
+                Log.e(TAG, "Worker context start failed (minimal properties): " + th);
+            }
+        }
+        if (c != null) {
+            try {
+                if (c.getUrlHandler() == null) {
+                    Log.e(TAG, "Worker context unusable: getUrlHandler() returned null");
+                    c = null;
+                }
+            } catch (Throwable th) {
+                Log.e(TAG, "Worker context unusable: " + th);
+                c = null;
+            }
+        }
+        return c;
+    }
+
+    /** Open an SmbFile on a worker context (same decode + same
+     *  credential rule as openFile: credentials via the context,
+     *  never from the URL). Null ctx means "use the shared
+     *  context" — the per-worker fallback. */
+    public SmbFile openFileInContext(String smbUri, String user, String pass,
+                                     CIFSContext workerCtx) throws Exception {
+        CIFSContext ctx = workerCtx;
+        if (ctx == null) return openFile(smbUri, user, pass);
+        if (user != null && !user.isEmpty()) {
+            ctx = ctx.withCredentials(new NtlmPasswordAuthenticator(
+                    "", user, pass == null ? "" : pass));
+        }
+        return new SmbFile(decodeSmbPath(stripCredentials(smbUri)), ctx);
+    }
+
+    /** Release a worker context from newWorkerContext() (closes its
+     *  transport pool — the TCP connection and session). Best
+     *  effort, never throws. Null-safe. */
+    public static void closeWorkerContext(CIFSContext workerCtx) {
+        if (workerCtx == null) return;
+        try { workerCtx.close(); } catch (Exception ignored) {}
     }
 
     private static String ensureTrailingSlash(String u) {

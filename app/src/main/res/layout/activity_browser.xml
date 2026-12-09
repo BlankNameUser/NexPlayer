@@ -11,12 +11,48 @@
             android:layout_weight="1" android:layout_marginStart="12dp"
             android:textSize="18sp" android:textStyle="bold" android:maxLines="1"
             android:ellipsize="end" android:textColor="@color/nex_text"/>
+        <!-- v2.5.8-phone: search — All Videos mode only (gone in
+             every other mode). Same 44dp card_bg tile as the other
+             header buttons, same blue vector icon style. -->
+        <ImageButton android:id="@+id/btnSearch" android:layout_width="44dp" android:layout_height="44dp"
+            android:background="@drawable/card_bg" android:src="@drawable/ic_search"
+            android:contentDescription="Search videos"
+            android:visibility="gone"/>
+        <!-- v3.3-phone: 8dp gap before the view-mode button — port
+             of the TV 3.0.1 fix. On phone the search button and this
+             button also had NO gap, so in All Videos (the only mode
+             where search shows) the two 44dp tiles touched. The star
+             button already had this same 8dp gap, so now search/grid
+             matches grid/star, exactly as on TV. -->
         <ImageButton android:id="@+id/btnViewMode" android:layout_width="44dp" android:layout_height="44dp"
-            android:background="@drawable/card_bg" android:src="@drawable/ic_grid"
+            android:layout_marginStart="8dp" android:background="@drawable/card_bg" android:src="@drawable/ic_grid"
             android:contentDescription="Toggle list or grid"/>
         <ImageButton android:id="@+id/btnPin" android:layout_width="44dp" android:layout_height="44dp"
             android:layout_marginStart="8dp" android:background="@drawable/card_bg"
             android:src="@drawable/ic_star" android:contentDescription="Pin to home"/>
+    </LinearLayout>
+    <!-- v2.5.8-phone: the search field — All Videos mode only,
+         shown while the search button is toggled on. Typing filters
+         the flat list by filename live. -->
+    <LinearLayout android:id="@+id/searchRow"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:layout_marginStart="12dp" android:layout_marginEnd="12dp" android:layout_marginTop="8dp"
+        android:visibility="gone">
+        <EditText android:id="@+id/etSearch"
+            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
+            android:background="@drawable/card_bg"
+            android:paddingStart="14dp" android:paddingEnd="14dp"
+            android:hint="@string/all_videos_search_hint"
+            android:textColor="@color/nex_text" android:textColorHint="@color/nex_text_secondary"
+            android:textSize="15sp" android:singleLine="true"
+            android:imeOptions="actionSearch"
+            android:inputType="text"/>
+        <ImageButton android:id="@+id/btnSearchClear"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/card_bg" android:src="@drawable/ic_close"
+            android:contentDescription="Clear search"/>
     </LinearLayout>
     <!-- v2.5-phone: multi-select bar — shown only while items are
          selected. Count + Select all / Deselect all + Delete + Copy.

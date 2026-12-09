@@ -2,34 +2,48 @@ package neel.nex.player;
 
 import android.content.BroadcastReceiver;
 import android.content.Intent;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Environment;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.animation.Animation;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.RotateAnimation;
 import android.widget.ImageButton;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Home — white/blue Messenger-style cards.
- * Pinned favourites, All videos, Browsing (Internal / Local Network /
- * Streams / Add server), Settings + About. In SMB mode the irrelevant
- * categories are hidden (spec point 4).
+ * Favorite heading + horizontal row of pinned folders, Browsing
+ * (Internal / Local Network / Add server / All videos, + USB
+ * while a drive is attached), Settings + About. In SMB mode the
+ * irrelevant categories are hidden (spec point 4).
+ * v2.5.8: the Favorite CARD is gone — "Favorite" is a tappable
+ * section heading now (same picker as before), with the pinned
+ * folders as a sideways row under it; the "Video" section is gone
+ * with it, and the All videos card moved into Browsing.
  */
 public class HomeActivity extends AppCompatActivity {
     private Prefs prefs;
     private TextView allVideosCount;
     private TextView tvRefreshStatus;
     private ImageButton btnRefresh;
+    // v2.5.8: the horizontal Favorite row — one card per pinned
+    // folder (MediaAdapter MODE_FAV), plus the "label|uri" entries
+    // in the same order so a tap opens the right folder.
+    private MediaAdapter favAdapter;
+    private final List<String> favEntries = new ArrayList<>();
     // v2.1-phone: live USB volumes for the USB storage card.
     private BroadcastReceiver usbReceiver;
     private List<UsbStorageMonitor.UsbVolume> usbVolumes = new ArrayList<>();
@@ -58,13 +72,57 @@ public class HomeActivity extends AppCompatActivity {
             tvAboutSub.setText("v" + BuildConfig.VERSION_NAME);
         }
 
+        // v2.5.8: the All videos card moved into Browsing — it
+        // opens the real flat All Videos list now, not Internal
+        // storage (see openAllVideos).
         findViewById(R.id.cardAllVideos).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openInternal(); }
+            @Override public void onClick(View v) { openAllVideos(); }
         });
-        // v15: the Favorite card (first of the two side-by-side Video
-        // cards) — opens the pinned favourites list.
-        findViewById(R.id.cardFavorite).setOnClickListener(new View.OnClickListener() {
+        // v2.5.8: the "Favorite" heading is tappable — it opens the
+        // EXACT same favorites picker the old Favorite card opened
+        // (openFavoriteCard: toast when empty, straight open when
+        // one, list when several). Same 17sp bold style as the
+        // other section headings, just clickable.
+        findViewById(R.id.tvFavHeading).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openFavoriteCard(); }
+        });
+        // v2.5.8: the horizontal Favorite row — the pinned folders
+        // as sideways cards, bound by the same MediaAdapter that
+        // renders browser rows (MODE_FAV), so a favourite looks
+        // identical everywhere. Tap opens the folder (same as the
+        // picker); long-press does nothing — the star is still the
+        // only way to favourite anything.
+        RecyclerView favRow = findViewById(R.id.favRow);
+        favRow.setLayoutManager(new LinearLayoutManager(this,
+                LinearLayoutManager.HORIZONTAL, false));
+        favAdapter = new MediaAdapter(new HistoryStore(this), new ThumbnailLoader(this),
+                new MediaAdapter.Listener() {
+            @Override public void onClick(MediaItem item) {
+                int idx = favAdapter.getItems().indexOf(item);
+                if (idx >= 0 && idx < favEntries.size()) openFavorite(favEntries.get(idx));
+            }
+            @Override public void onLongClick(MediaItem item) { }
+        });
+        favAdapter.setMode(MediaAdapter.MODE_FAV);
+        favRow.setAdapter(favAdapter);
+        // v2.5.9-phone: 12dp gaps BETWEEN the favorite cards (the
+        // same 12dp gutter as the Browsing grid — before this the
+        // cards sat 0dp apart and the row looked congested). The
+        // row's leading edge is the page's 16dp padding and its
+        // trailing 16dp comes from the layout's paddingEnd, so the
+        // decoration only adds the between-card gap, never an
+        // extra edge gap.
+        final float density = getResources().getDisplayMetrics().density;
+        final int favGap = (int) (12 * density + 0.5f);
+        favRow.addItemDecoration(new RecyclerView.ItemDecoration() {
+            @Override public void getItemOffsets(Rect outRect,
+                    View view, RecyclerView parent,
+                    RecyclerView.State state) {
+                int pos = parent.getChildAdapterPosition(view);
+                int count = parent.getAdapter() == null
+                        ? 0 : parent.getAdapter().getItemCount();
+                outRect.right = (pos >= 0 && pos < count - 1) ? favGap : 0;
+            }
         });
         findViewById(R.id.btnInternal).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { openInternal(); }
@@ -210,6 +268,19 @@ public class HomeActivity extends AppCompatActivity {
         startActivity(i);
     }
 
+    /** v2.5.8: All videos — a real flat list of every video on
+     *  internal storage, most recent first, with search. NOT the
+     *  Internal storage folder browser any more (that was the bug:
+     *  the old card just opened Internal memory). */
+    private void openAllVideos() {
+        Intent i = new Intent(this, BrowserActivity.class);
+        i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_ALL_VIDEOS);
+        i.putExtra(BrowserActivity.EXTRA_URI,
+                Environment.getExternalStorageDirectory().getAbsolutePath());
+        i.putExtra(BrowserActivity.EXTRA_TITLE, "All videos");
+        startActivity(i);
+    }
+
     private void openInternal() {
         Intent i = new Intent(this, BrowserActivity.class);
         i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_INTERNAL);
@@ -225,67 +296,139 @@ public class HomeActivity extends AppCompatActivity {
         startActivity(i);
     }
 
-    /** v15: the Favorite card shows the pinned count + the first
-     *  pinned item's name, or "No favourites yet". The old "Pinned
-     *  favourites" text section + horizontal list are GONE — this
-     *  card replaces them. v16: the name is SHORTENED (MediaItem.
-     *  shortName — "Example Show S01", not the full raw release name)
-     *  and the subtitle is ONE line, so the card can never grow
-     *  taller than its twin (see activity_home.xml — both Video
-     *  cards are the same fixed height). */
+    /** v2.5.8: rebuild the horizontal Favorite row from the
+     *  pinned folders ("label|uri" entries). The row shows one
+     *  card per favourite; when nothing is pinned the row takes
+     *  NO space — no placeholder card, no "No favourites yet"
+     *  text, just the heading. The old v15/v16 card subtitle
+     *  (count + first name) is gone with the card. */
     private void loadFavorites() {
-        Set<String> favs = prefs.favorites();
-        TextView sub = findViewById(R.id.favCardSub);
-        if (sub == null) return;
-        if (favs.isEmpty()) {
-            sub.setText("No favourites yet");
-            return;
+        // v3.2-phone: prefs.favorites() is an ordered list now —
+        // first pinned = first shown. No sorting: the 3.1
+        // alphabetical sort was the wrong order (Neel wants
+        // first-added-first). Same order as the picker, because
+        // both read this same list.
+        favEntries.clear();
+        favEntries.addAll(prefs.favorites());
+        List<MediaItem> items = new ArrayList<>();
+        for (String e : favEntries) {
+            String[] parts = e.split("\\|", 2);
+            String label = parts.length > 0 ? parts[0] : e;
+            String uri = parts.length > 1 ? parts[1] : "";
+            items.add(new MediaItem(label, uri, true, uri.startsWith("smb://"), 0));
         }
-        String first = null;
-        for (String f : favs) {
-            String[] parts = f.split("\\|", 2);
-            first = parts.length > 0 ? parts[0] : f;
-            break;
-        }
-        String shortFirst = MediaItem.shortName(first);
-        if (favs.size() == 1) {
-            sub.setText(shortFirst);
-        } else {
-            sub.setText(favs.size() + " favourites • " + shortFirst);
-        }
+        if (favAdapter != null) favAdapter.setItems(items);
+        View row = findViewById(R.id.favRow);
+        if (row != null) row.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    /** Tap the Favorite card: no favourites -> a hint toast; one
-     *  favourite -> open it straight away; several -> pick from a
-     *  list. (Toast here is the "nothing pinned" hint, not a
-     *  favourite add/remove toast — those live on the star button.) */
+    /** Tap the Favorite heading (v2.5.8 — was the Favorite card):
+     *  no favourites -> a hint toast; one favourite -> open it
+     *  straight away; several -> pick from a list. (Toast here is
+     *  the "nothing pinned" hint, not a favourite add/remove toast
+     *  — those live on the star button.)
+     *  v2.5.9: the several-favourites picker is the custom
+     *  dialog_favorites layout (TV v1.9 look — white roundish
+     *  card, rounded rows, big blue CANCEL) instead of the plain
+     *  system AlertDialog. Behaviour identical. */
     private void openFavoriteCard() {
-        Set<String> favs = prefs.favorites();
-        if (favs.isEmpty()) {
+        // v3.2-phone: entries come back in pin order already —
+        // first pinned = first shown. No sorting here either.
+        final List<String> entries = prefs.favorites();
+        if (entries.isEmpty()) {
             android.widget.Toast.makeText(this,
                     "No favourites yet — tap the star on a folder to pin it",
                     android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
-        final List<String> entries = new ArrayList<>(favs);
         if (entries.size() == 1) {
             openFavorite(entries.get(0));
             return;
         }
-        String[] names = new String[entries.size()];
-        for (int i = 0; i < entries.size(); i++) {
-            // v16: shortened names in the picker list too.
-            names[i] = MediaItem.shortName(entries.get(i).split("\\|", 2)[0]);
+        // v3.0-phone: the picker is the custom dialog_favorites
+        // layout (TV v1.9 look) instead of the plain system
+        // AlertDialog — card_bg card, blue star + title, one
+        // rounded row per favourite, big blue CANCEL button.
+        // v2.5.9's nine-patch backgrounds are gone (they rendered
+        // 3x too round and hid the row names — see the layout
+        // comments). VISUAL ONLY: same list, tap opens the
+        // favourite, CANCEL / Back / tap-outside dismisses.
+        final android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.setContentView(R.layout.dialog_favorites);
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            // Transparent window so the card's rounded corners
+            // show instead of the system's square dialog
+            // background.
+            window.setBackgroundDrawable(new android.graphics.drawable
+                    .ColorDrawable(android.graphics.Color.TRANSPARENT));
         }
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Favorites")
-                .setItems(names, new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int which) {
-                        openFavorite(entries.get(which));
+        dialog.setCanceledOnTouchOutside(true);
+        LinearLayout favList = dialog.findViewById(R.id.favList);
+        LayoutInflater inflater = LayoutInflater.from(this);
+        for (int i = 0; i < entries.size(); i++) {
+            final int which = i;
+            // v16: shortened names in the picker list too.
+            String name = MediaItem.shortName(
+                    entries.get(i).split("\\|", 2)[0]);
+            TextView row = (TextView) inflater.inflate(
+                    R.layout.dialog_favorite_row, favList, false);
+            row.setText(name);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dialog.dismiss();
+                    openFavorite(entries.get(which));
+                }
+            });
+            favList.addView(row);
+        }
+        dialog.findViewById(R.id.favCancel).setOnClickListener(
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        dialog.dismiss();
                     }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                });
+        dialog.show();
+        // 92% of the screen width — the TV dialog is a fixed
+        // 560dp card; on a phone the same look is a near-full
+        // width card with a small margin each side.
+        if (window != null) {
+            int width = (int) (getResources().getDisplayMetrics()
+                    .widthPixels * 0.92f);
+            window.setLayout(width,
+                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+        // v3.1-phone: cap the dialog at 80% of the screen
+        // height so CANCEL can never be pushed off the bottom
+        // edge again. v3.0 had no scroll container: the list
+        // grew the dialog without bound, and with 12+ rows
+        // CANCEL vanished below the screen (12 was never a cap
+        // in code — just how many rows fit). After the first
+        // layout, if the dialog is taller than 80% of the
+        // screen, shrink ONLY the ScrollView to (80% minus the
+        // fixed chrome: header + padding + CANCEL); the list
+        // then scrolls inside it and CANCEL stays pinned at
+        // the bottom. Short lists are untouched — the dialog
+        // stays wrap_content and no empty space appears.
+        final android.widget.ScrollView favScroll =
+                dialog.findViewById(R.id.favScroll);
+        favScroll.post(new Runnable() {
+            @Override public void run() {
+                if (!dialog.isShowing()) return;
+                android.view.Window w = dialog.getWindow();
+                if (w == null) return;
+                int maxDialogH = (int) (getResources()
+                        .getDisplayMetrics().heightPixels * 0.80f);
+                int dialogH = w.getDecorView().getHeight();
+                if (dialogH > maxDialogH) {
+                    int chrome = dialogH - favScroll.getHeight();
+                    android.view.ViewGroup.LayoutParams lp =
+                            favScroll.getLayoutParams();
+                    lp.height = Math.max(0, maxDialogH - chrome);
+                    favScroll.setLayoutParams(lp);
+                }
+            }
+        });
     }
 
     /** Open one pinned favourite ("label|uri") in the browser,

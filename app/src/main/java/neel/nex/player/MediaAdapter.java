@@ -32,6 +32,14 @@ import java.util.List;
 public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
     public static final int MODE_LIST = 0;
     public static final int MODE_GRID = 1;
+    /** v2.5.8-phone: Home's horizontal Favorite row — one pinned
+     *  folder per card (item_favorite_card.xml). Same binding as
+     *  the browser rows (folder icon + name), so a favourite
+     *  looks identical everywhere.
+     *  v2.5.9-phone: NO "Folder" subtitle on these cards — the
+     *  subtitle view is GONE in MODE_FAV (see onBindViewHolder).
+     *  Browser rows still show "Folder" for folders. */
+    public static final int MODE_FAV = 2;
 
     public interface Listener {
         void onClick(MediaItem item);
@@ -106,7 +114,10 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
 
     @NonNull
     @Override public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        int layout = viewType == MODE_GRID ? R.layout.item_media_grid : R.layout.item_media_list;
+        int layout;
+        if (viewType == MODE_GRID) layout = R.layout.item_media_grid;
+        else if (viewType == MODE_FAV) layout = R.layout.item_favorite_card;
+        else layout = R.layout.item_media_list;
         View v = LayoutInflater.from(parent.getContext()).inflate(layout, parent, false);
         return new VH(v, listener);
     }
@@ -135,10 +146,11 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
         // v12: recycled rows must not keep a previous video's badge.
         h.resBadge.setVisibility(View.GONE);
         String sub;
-        if ("nexplayer://scan".equals(item.uri)) {
-            sub = "Find SMB servers on your Wi-Fi";
-            setIcon(h, R.drawable.ic_server);
-        } else if (item.isDirectory) {
+        // v3.3-phone: the "nexplayer://scan" row is gone (removed
+        // from BrowserActivity.loadItems — port of TV 3.0.1). No
+        // special case here any more; a server row is a directory
+        // and takes the Folder branch below.
+        if (item.isDirectory) {
             sub = "Folder";
             setIcon(h, R.drawable.ic_folder);
         } else if (item.isApk()) {
@@ -178,6 +190,14 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
             setIcon(h, R.drawable.ic_video);
         }
         h.sub.setText(sub);
+        // v2.5.9-phone: the Home Favorite cards show icon + name
+        // ONLY — the "Folder" subtitle is gone there (Neel: "it
+        // says Folder, shouldn't say"). The view stays in the
+        // layout (the ViewHolder binds every id) but is GONE in
+        // MODE_FAV. Browser rows are untouched: folders there
+        // still show "Folder" like everywhere else.
+        if (mode == MODE_FAV) h.sub.setVisibility(View.GONE);
+        else h.sub.setVisibility(View.VISIBLE);
         // v2.5-phone: multi-select — a blue check on selected rows.
         if (h.check != null) {
             h.check.setVisibility(selected.contains(item.uri) ? View.VISIBLE : View.GONE);
