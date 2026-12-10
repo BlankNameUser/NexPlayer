@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v3.4: Android 6-11 auto backup. Everything is backed up EXCEPT
-     the saved SMB logins (nexplayer_secure.xml, see Prefs). Their
+     the saved SMB logins (nexplayer_logins.xml, and the pre-merge nexplayer_secure.xml; see Prefs). Their
      passwords are encrypted with a Keystore key that never leaves
      this device, so a restored copy could not be decrypted anyway;
      keeping them out of backup means they never leave the phone. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="nexplayer_secure.xml" />
+    <exclude domain="sharedpref" path="nexplayer_logins.xml" />
 </full-backup-content>

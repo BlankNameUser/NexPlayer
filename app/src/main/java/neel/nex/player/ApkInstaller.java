@@ -223,7 +223,9 @@ public final class ApkInstaller {
         if (error != null && !error.isEmpty()) b.append("Error: ").append(error).append('\n');
         b.append('\n').append(diagLines.toString());
         b.append("\nSaved servers in Prefs: ").append(savedHosts(activity)).append('\n');
-        b.append("JCIFS: ").append(SmbClient.jcifsConfigSummary()).append('\n');
+        boolean preferSmb1 = false;
+        try { preferSmb1 = new Prefs(activity).preferSmb1(); } catch (Exception ignored) {}
+        b.append("JCIFS: ").append(SmbClient.jcifsConfigSummary(preferSmb1)).append('\n');
         b.append("\nNo password is shown here or saved anywhere.\n");
         b.append("Photo this screen, or open Downloads/NexPlayer-apk-diagnostics.txt\n");
         return b.toString();

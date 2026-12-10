@@ -2,6 +2,10 @@ package neel.nex.player;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
+
+import androidx.security.crypto.EncryptedSharedPreferences;
+import androidx.security.crypto.MasterKey;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -13,12 +17,20 @@ import java.util.Set;
 
 /** NexPlayer settings + saved servers + pinned favourites (SharedPreferences). */
 public class Prefs {
+    private static final String TAG = "NexPlayerPrefs";
     private static final String NAME = "nexplayer";
     public static final String KEY_FIRST_RUN = "first_run_done";
     public static final String KEY_THEME = "theme"; // "white" (default) or "dark"
     public static final String KEY_HW = "hw";       // "full" (default), "decoding", "auto", "disabled"
     public static final String KEY_AUDIO = "audio"; // "audiotrack" (default, v7) or "opensles"
     public static final String KEY_HISTORY = "history_json";
+    /** v3.5.5: backup of the last known-good history_json. On every
+     *  save the previous good string is copied here BEFORE the new
+     *  one overwrites the main, so if the main ever comes back
+     *  unreadable, HistoryStore.load() falls back to this instead
+     *  of wiping the whole history to {}. A single bad write then
+     *  loses at most the very last change, not everything. */
+    public static final String KEY_HISTORY_BAK = "history_json_bak";
     // v1.3 (TV only): per-folder subtitle track preference, JSON object
     // folder URI -> track name (or "__disabled__" = subtitles off).
     // Same storage approach as history_json — no database. Keys are
@@ -35,11 +47,20 @@ public class Prefs {
     // LEGACY (pre-3.4): plain-text "host|share|user|pass" entries.
     // Read ONCE by migrateServersOnce() and then deleted.
     static final String KEY_SERVERS = "servers";
-    // v3.4: saved logins live in their own file, excluded from backup.
-    static final String SECURE_NAME = "nexplayer_secure";
+    // Saved logins live in their own file, excluded from backup:
+    // JSON array of {"host","share","user","pass"}, pass sealed by
+    // SecretStore.
+    static final String LOGINS_NAME = "nexplayer_logins";
     static final String KEY_SERVERS_JSON = "servers_json";
+    // LEGACY (3.4-3.5.5): the older login file. Two formats were
+    // written under this name: the released 3.4-3.5.5 builds used
+    // EncryptedSharedPreferences ("servers" string set, encrypted),
+    // the unreleased feature-branch 3.4 used a plain prefs file with
+    // the same JSON as LOGINS_NAME. Read ONCE by migrateServersOnce()
+    // and then deleted.
+    static final String LEGACY_SECURE_NAME = "nexplayer_secure";
     // v8 settings.
-    public static final String KEY_PREFER_SMB1 = "prefer_smb1"; // default true, like stock VLC
+    public static final String KEY_PREFER_SMB1 = "prefer_smb1"; // default false since v3.4 (SMB2/3 default); true = force SMB1, escape hatch for old servers
     public static final String KEY_NET_CACHING = "net_caching_ms"; // default 1500, like VLC
     public static final String KEY_AUDIO_LANG = "audio_lang"; // "en" default, "none" = off
     public static final String KEY_SUB_LANG = "sub_lang";     // "en" default, "none" = off
@@ -57,12 +78,13 @@ public class Prefs {
     public static final String KEY_SAVED_SHARES = "saved_shares"; // entries "host|share" — share names the USER typed, one per server
 
     private final SharedPreferences sp;
+    private final Context appCtx;
     private final SharedPreferences secure;
 
     public Prefs(Context ctx) {
-        Context app = ctx.getApplicationContext();
-        sp = app.getSharedPreferences(NAME, Context.MODE_PRIVATE);
-        secure = app.getSharedPreferences(SECURE_NAME, Context.MODE_PRIVATE);
+        appCtx = ctx.getApplicationContext();
+        sp = appCtx.getSharedPreferences(NAME, Context.MODE_PRIVATE);
+        secure = appCtx.getSharedPreferences(LOGINS_NAME, Context.MODE_PRIVATE);
     }
 
     public boolean isFirstRunDone() { return sp.getBoolean(KEY_FIRST_RUN, false); }
@@ -84,6 +106,11 @@ public class Prefs {
 
     public String historyJson() { return sp.getString(KEY_HISTORY, "{}"); }
     public void setHistoryJson(String json) { sp.edit().putString(KEY_HISTORY, json).apply(); }
+
+    /** v3.5.5: the backup history string (last known-good). "{}"
+     *  when nothing was ever backed up. */
+    public String historyJsonBak() { return sp.getString(KEY_HISTORY_BAK, "{}"); }
+    public void setHistoryJsonBak(String json) { sp.edit().putString(KEY_HISTORY_BAK, json).apply(); }
 
     /** v1.3 (TV only): per-folder subtitle preference JSON (see
      *  KEY_FOLDER_SUBS). "{}" when nothing was ever picked. */
@@ -218,7 +245,7 @@ public class Prefs {
 
     // ---- v3.4 saved server logins ----
     //
-    // Stored in their OWN preferences file (SECURE_NAME), which is
+    // Stored in their OWN preferences file (LOGINS_NAME), which is
     // excluded from cloud backup and device transfer
     // (res/xml/backup_rules.xml, res/xml/data_extraction_rules.xml).
     // Format: a JSON array of {"host","share","user","pass"} objects,
@@ -304,20 +331,64 @@ public class Prefs {
         secure.edit().putString(KEY_SERVERS_JSON, serversToJson(stored)).apply();
     }
 
-    /** One-time move of the pre-3.4 "host|share|user|pass" string
-     *  set (plain text, in the backed-up main prefs file) into the
-     *  encrypted JSON store. The old key is deleted afterwards, so
-     *  the plain-text copy is gone from the main prefs file. */
+    /** One-time move of every older login store into this one:
+     *  - pre-3.4: "host|share|user|pass" string set in the plain,
+     *    backed-up main prefs file;
+     *  - 3.4-3.5.5 releases: the same string set inside the
+     *    EncryptedSharedPreferences file LEGACY_SECURE_NAME;
+     *  - unreleased feature-branch 3.4: this JSON format, already
+     *    sealed, in a plain prefs file named LEGACY_SECURE_NAME.
+     *  Entries are merged one per host (newest store wins). The old
+     *  copies are removed only after the new store is on disk. */
     private void migrateServersOnce() {
         if (secure.contains(KEY_SERVERS_JSON)) return;
-        List<SavedServer> moved = new ArrayList<>();
+        java.util.LinkedHashMap<String, SavedServer> byHost = new java.util.LinkedHashMap<>();
         for (SavedServer s : parseLegacyServers(sp.getStringSet(KEY_SERVERS, null))) {
-            moved.add(new SavedServer(s.host, s.share, s.user, SecretStore.seal(s.pass)));
+            byHost.put(s.host, new SavedServer(s.host, s.share, s.user, SecretStore.seal(s.pass)));
         }
-        // commit(), not apply(): the plain-text key must not be
-        // removed before the new store is safely on disk.
-        if (secure.edit().putString(KEY_SERVERS_JSON, serversToJson(moved)).commit()) {
+        boolean hadLegacyFile = new java.io.File(appCtx.getApplicationInfo().dataDir,
+                "shared_prefs/" + LEGACY_SECURE_NAME + ".xml").exists();
+        if (hadLegacyFile) {
+            SharedPreferences plainOld = appCtx.getSharedPreferences(LEGACY_SECURE_NAME, Context.MODE_PRIVATE);
+            String oldJson = plainOld.getString(KEY_SERVERS_JSON, null);
+            if (oldJson != null) {
+                for (SavedServer s : parseServersJson(oldJson)) {
+                    if (!s.user.isEmpty()) byHost.put(s.host, s); // pass already sealed
+                }
+            } else {
+                for (SavedServer s : parseLegacyServers(readEncryptedLegacyServers())) {
+                    byHost.put(s.host, new SavedServer(s.host, s.share, s.user, SecretStore.seal(s.pass)));
+                }
+            }
+        }
+        // commit(), not apply(): the old copies must not be removed
+        // before the new store is safely on disk.
+        if (secure.edit().putString(KEY_SERVERS_JSON,
+                serversToJson(new ArrayList<>(byHost.values()))).commit()) {
             sp.edit().remove(KEY_SERVERS).apply();
+            if (hadLegacyFile) {
+                appCtx.getSharedPreferences(LEGACY_SECURE_NAME, Context.MODE_PRIVATE)
+                        .edit().clear().commit();
+                new java.io.File(appCtx.getApplicationInfo().dataDir,
+                        "shared_prefs/" + LEGACY_SECURE_NAME + ".xml").delete();
+            }
+        }
+    }
+
+    /** The "servers" set from the 3.4-3.5.5 EncryptedSharedPreferences
+     *  file, or null if it cannot be opened (e.g. the Keystore key is
+     *  gone): then those logins are simply asked for again. */
+    private Set<String> readEncryptedLegacyServers() {
+        try {
+            MasterKey key = new MasterKey.Builder(appCtx)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
+            SharedPreferences old = EncryptedSharedPreferences.create(appCtx, LEGACY_SECURE_NAME, key,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+            return old.getStringSet(KEY_SERVERS, null);
+        } catch (Exception e) {
+            Log.w(TAG, "3.4-3.5.5 encrypted logins unreadable; user signs in again: " + e);
+            return null;
         }
     }
 
@@ -381,10 +452,13 @@ public class Prefs {
 
     // ---- v8 settings ----
 
-    /** Prefer SMB1 (like stock VLC's "Prefer SMB 1", checked by default).
-     *  The home router's Samba negotiates SMB1; libsmb2-only clients fail
-     *  at negotiate while VLC works. Default true. */
-    public boolean preferSmb1() { return sp.getBoolean(KEY_PREFER_SMB1, true); }
+    /** Prefer SMB1 (like stock VLC's "Prefer SMB 1"). Default
+     *  FALSE since v3.4 (was true): the router offers every
+     *  dialect up to SMB 3.1.1 (nmap, 10 Dec 2026), so SMB2/3 is
+     *  the default and SMB1 is now an opt-in escape hatch for
+     *  old servers only. Fresh installs get false; an existing
+     *  saved choice is untouched. */
+    public boolean preferSmb1() { return sp.getBoolean(KEY_PREFER_SMB1, false); }
     public void setPreferSmb1(boolean v) { sp.edit().putBoolean(KEY_PREFER_SMB1, v).apply(); }
 
     /** Network caching in ms for SMB browsing. VLC's default is 1500. */

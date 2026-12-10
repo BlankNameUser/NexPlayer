@@ -164,10 +164,12 @@ public class SmbClient {
 
     /** v1.5: the JCIFS config in effect, for the on-screen APK
      *  diagnostics — must match the properties set in the
-     *  constructor below. */
-    public static String jcifsConfigSummary() {
-        return "min SMB1, max SMB311, responseTimeout 3000ms, "
-                + "soTimeout 3000ms, signingPreferred true, "
+     *  constructor below. Takes the "Prefer SMB 1" flag because
+     *  the floor (SMB202 vs SMB1) depends on it; signing is off
+     *  since v3.4. */
+    public static String jcifsConfigSummary(boolean preferSmb1) {
+        return "min " + (preferSmb1 ? "SMB1" : "SMB202") + ", max SMB311, responseTimeout 3000ms, "
+                + "soTimeout 3000ms, signingPreferred false, "
                 + "ipcSigningEnforced false, useExtendedSecurity true, "
                 + "disablePlainTextPasswords true, laddr = device LAN IP, "
                 + "context built on a background thread";
@@ -199,7 +201,10 @@ public class SmbClient {
      *  so BrowserActivity's EXTRA_SMB_DOMAIN handoff still compiles;
      *  PlayerActivity only adds --smb-domain when it is non-empty. */
     private volatile String lastDomain = "";
-    /** Prefer SMB1 (libdsm, --smb-force-v1), like stock VLC. Default true. */
+    /** Prefer SMB1 (libdsm, --smb-force-v1), like stock VLC. Default
+     *  false since v3.4 (SMB2/3 default); true is the escape hatch
+     *  for SMB1-only servers. Also decides the JCIFS minVersion
+     *  (SMB202 when false, SMB1 when true). */
     private final boolean preferSmb1;
 
     /** Live progress for SMB browsing. Posted from the
@@ -259,7 +264,7 @@ public class SmbClient {
     }
 
     private static boolean readPreferSmb1(Context ctx) {
-        try { return new Prefs(ctx).preferSmb1(); } catch (Exception e) { return true; }
+        try { return new Prefs(ctx).preferSmb1(); } catch (Exception e) { return false; }
     }
 
     /** v2.5.7: THE property set every JCIFS context in this app is
@@ -267,23 +272,36 @@ public class SmbClient {
      *  worker context (see newWorkerContext). One method so the two
      *  can never drift apart: same versions, same signing, same
      *  timeouts, same 65535 buffers. Returns a fresh Properties
-     *  each call (callers may add to it, never share it). */
-    private static Properties defaultProperties() {
+     *  each call (callers may add to it, never share it).
+     *  preferSmb1 is the "Prefer SMB 1" setting: true keeps the
+     *  old SMB1 floor (escape hatch for SMB1-only servers), false
+     *  (the v3.4 default) raises the floor to SMB202 — the server
+     *  still negotiates up to SMB3.11 either way. */
+    private static Properties defaultProperties(boolean preferSmb1) {
         Properties p = new Properties();
-        // v15: minVersion SMB1 (was SMB202). The the home router
-        // negotiates SMB1 — stock VLC needs --smb-force-v1 and shows
-        // "SMBv1 authentication required" — so a JCIFS client that
-        // refuses anything below SMB2.02 cannot even connect, and
-        // every SMB thumbnail (openFile) failed before reading a byte.
+        // v3.4: minVersion SMB202 by default (was SMB1 since v15).
+        // The v15 floor was set because the home router was
+        // believed to negotiate SMB1 only — nmap on 10 Dec 2026
+        // proved it offers every dialect up to SMB 3.1.1, so the
+        // SMB1 floor was never needed for it. SMB202 is the floor
+        // unless the user explicitly turns "Prefer SMB 1" back on,
+        // in which case minVersion is SMB1 again (old servers).
         // jcifs-ng 2.1.10 still ships the SMB1 transport
-        // (jcifs/internal/smb1/), so SMB1 is a valid minVersion here;
-        // the max stays SMB3.11, so a server that offers SMB2/3 still
-        // negotiates up.
-        p.setProperty("jcifs.smb.client.minVersion", "SMB1");
+        // (jcifs/internal/smb1/), so SMB1 is a valid minVersion
+        // here; the max stays SMB3.11, so a server that offers
+        // SMB2/3 still negotiates up.
+        p.setProperty("jcifs.smb.client.minVersion", preferSmb1 ? "SMB1" : "SMB202");
         p.setProperty("jcifs.smb.client.maxVersion", "SMB311");
-        // Let the server negotiate signing like stock VLC does; do not
-        // force it off, and do not require IPC$ signing for enumeration.
-        p.setProperty("jcifs.smb.client.signingPreferred", "true");
+        // v3.4: signing OFF (was signingPreferred true). Signing
+        // costs CPU on the server for every 64 KB packet, and the
+        // home router's Samba does not require it (server signing
+        // = default/auto, not mandatory). Turning it off removes
+        // several ms from every request's round-trip — part of
+        // the speed gap to other apps (28 vs 39 MB/s upload).
+        // Trade-off: no protection against tampering on the LAN;
+        // acceptable at home. If a server ever requires signing,
+        // the connection fails honestly and the user is told.
+        p.setProperty("jcifs.smb.client.signingPreferred", "false");
         p.setProperty("jcifs.smb.client.ipcSigningEnforced", "false");
         p.setProperty("jcifs.smb.client.useExtendedSecurity", "true");
         // v3.4: NEVER send a password in plain text, even if a
@@ -335,7 +353,7 @@ public class SmbClient {
 
     private SmbClient(boolean preferSmb1) {
         this.preferSmb1 = preferSmb1;
-        final Properties props = defaultProperties();
+        final Properties props = defaultProperties(preferSmb1);
         // v1.7: construction runs on a BACKGROUND thread — this is
         // the fix for the failure the v1.6 diagnostics video proved.
         // The constructor itself must do NO network work and return
@@ -352,7 +370,8 @@ public class SmbClient {
         // attempts failed identically on the TV while the same code
         // constructs fine on a desktop JVM (no such rule there).
         // Attempts, in order:
-        //   1. full property set (SMB1 min, timeouts, signing);
+        //   1. full property set (SMB202 min — or SMB1 min when the
+        //      "Prefer SMB 1" toggle is on — timeouts, no signing);
         //   2. minimal/default properties;
         //   3. jcifs-ng's standard default context.
         // Throwable is caught deliberately: JCIFS is a best-effort
@@ -1613,7 +1632,10 @@ public class SmbClient {
      *  the ceiling was the single connection, not the hardware.
      *
      *  Built from the SAME defaultProperties() as the shared
-     *  context, same three attempts as buildContextInBackground
+     *  context — same minVersion for this client's "Prefer SMB 1"
+     *  setting, same no-signing, same timeouts — so a worker never
+     *  negotiates a different dialect than the browser. Same three
+     *  attempts as buildContextInBackground
      *  (full properties, minimal properties, SingletonContext) —
      *  except the SingletonContext fallback is useless here (it
      *  would share the pool again), so it is skipped and null is
@@ -1623,11 +1645,13 @@ public class SmbClient {
      *  lookup when laddr is unset) — the copy workers are
      *  background threads. The caller MUST close the context with
      *  closeWorkerContext() when the transfer ends (it holds an
-     *  open TCP connection and session). */
-    public static CIFSContext newWorkerContext() {
+     *  open TCP connection and session). Instance method since
+     *  v3.4 (was static): the worker must use THIS client's
+     *  preferSmb1 flag, not a fresh default. */
+    public CIFSContext newWorkerContext() {
         CIFSContext c = null;
         try {
-            c = new BaseContext(new PropertyConfiguration(defaultProperties()));
+            c = new BaseContext(new PropertyConfiguration(defaultProperties(preferSmb1)));
         } catch (Throwable th) {
             Log.e(TAG, "Worker context start failed (full properties): " + th);
         }

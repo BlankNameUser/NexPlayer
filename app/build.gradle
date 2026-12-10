@@ -14,15 +14,20 @@ android {
 
     defaultConfig {
         applicationId 'neel.nex.player'
-        minSdk 21
+        // v3.4 (10 Dec 2026): minSdk 21 -> 23. Android 5 (API 21/22)
+        // is gone for practical purposes (Neel: "it doesn't exist
+        // conventionally"), and Keystore AES-GCM keys (SecretStore,
+        // saved-login encryption) need API 23+. No device Neel uses
+        // is below 23.
+        minSdk 23
         targetSdk 34
         // Version history (every versionCode) lives in CHANGELOG.md.
         // versionCode must only ever go up: same package and key, so
         // each release installs over the last one. (The old debug v17
         // build was debug-signed: uninstall it before installing a
         // release, because the signature differs.)
-        versionCode 28
-        versionName '3.4'
+        versionCode 39
+        versionName '3.5.5'
         // libVLC AAR ships native libs for arm64-v8a, armeabi-v7a, x86, x86_64.
         // Ship only the two ARM ABIs to keep the APK lean on phones/TVs.
         ndk {
@@ -107,6 +112,19 @@ dependencies {
     // android.jar's org.json is a stub off-device; the real library
     // lets the JSON storage code run in unit tests.
     testImplementation 'org.json:json:20240303'
+    // v3.5: SMBJ copy engine — multi-credit large SMB2/3 reads
+    // and writes for FileCopier only (jcifs caps at 64 KB per
+    // request, which caps the upload at the router's ~460
+    // requests/sec = 29 MB/s; SMBJ negotiates up to 8 MB per
+    // request). Discovery, delete, APK install and playback
+    // stay on jcifs / libVLC. Any SMBJ failure falls back to
+    // the jcifs copy engine, so this can only cost speed.
+    implementation 'com.hierynomus:smbj:0.14.0'
+    // Read-only: used once to import saved logins from the
+    // 3.4-3.5.5 EncryptedSharedPreferences store into the SecretStore
+    // JSON store (see Prefs.migrateServersOnce). Nothing is written
+    // with it any more.
+    implementation 'androidx.security:security-crypto:1.1.0-alpha06'
 }
 
 configurations.all {

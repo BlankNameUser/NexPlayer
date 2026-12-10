@@ -3,16 +3,18 @@
 A personal VLC-based video player for Android, focused on playing movies and
 series from an SMB share. It does the SMB part well — auto-discovery on the
 LAN, browsing with real libVLC, saved logins — instead of the fancy extras
-other players pile on.
+other players pile on. And it copies fast: the SMBJ copy engine moves files
+at 63–66 MB/s stable in both directions on a Wi-Fi 5 link, with transfers
+that keep going in the background even with the screen off.
 
 This is a personal project, so it may not meet everyone's requirements.
 
 NexPlayer auto-discovers the server on your Wi-Fi, signs in once, remembers
-the login, and plays everything with real VLC codecs — 1080p series, 4K HDR
-movies — through a clean, Facebook/Messenger-inspired UI with white and dark
-themes.
+the login (encrypted in the Android Keystore), and plays everything with real
+VLC codecs — 1080p series, 4K HDR movies — through a clean,
+Facebook/Messenger-inspired UI with white and dark themes.
 
-Package: `neel.nex.player` · Current version: **3.3** (Dec 2026, versionCode 27)
+Package: `neel.nex.player` · Current version: **3.5.5** (Dec 2026, versionCode 39)
 
 The Google TV version lives in the separate NexPlayerTV repo.
 
@@ -20,15 +22,20 @@ The Google TV version lives in the separate NexPlayerTV repo.
 
 - **SMB, the VLC way** — server discovery on the LAN, share/folder browsing with
   libVLC (`ParseNetwork | DoInteract`), the native VLC login dialog, credentials
-  stored in the libVLC keystore, and a *Prefer SMB 1* toggle (for older Samba
-  servers that only negotiate SMB1). Saved logins are reused silently; a guest folder that comes
+  stored encrypted (Android Keystore, AES256_GCM), and SMB2/3 by default
+  (up to SMB 3.1.1) with a *Prefer SMB 1* toggle kept as an escape hatch
+  for old SMB1-only servers. Saved logins are reused silently; a guest folder that comes
   back empty asks you to sign in by itself.
-- **Favorites** — star any folder to pin it on Home. The star pops with a toast
-  (`Added to favorites` / `Removed from favorites`); Home shows two equal cards
-  side by side: **Favorite** and **All videos**.
+- **Favorites** — star any folder to pin it on Home. Pinned folders sit in
+  a horizontal row under a "Favorite" heading, in the order you pinned
+  them (first added first); tapping the heading opens the full list.
+  All Videos lives in Browsing as one flat newest-first list with
+  search by name.
 - **Smart resume & next episode** — playback resumes at the exact second you
   stopped (unless you're in the last 3 minutes), and opening a folder lands on
-  the next unwatched episode.
+  the next unwatched episode. The history is capped at 1,000 entries (oldest
+  pruned on save) and backed up before every save, so one corrupt history can
+  no longer wipe every resume position.
 - **Resolution badges** — every video shows its resolution (4K / 1440p / 1080p /
   720p / SD) on the thumbnail, classified by the shorter side (1440×1080 is
   1080p). Badges come from the file's parsed video-track metadata — no playback
@@ -42,7 +49,20 @@ The Google TV version lives in the separate NexPlayerTV repo.
   off (foreground service).
 - **Copy & delete files** — delete files and folders, and copy them between
   Internal, SMB and OTG in every direction, with multi-select and Select all
-  (long-press to select).
+  (long-press to select). Copies run on the SMBJ engine (SMBJ 0.14.0,
+  multi-credit large requests, signing off): 63–66 MB/s stable both ways
+  on a Wi-Fi 5 link, measured against a Cudy router + USB SSD — past
+  CX File Explorer. Any SMBJ failure falls back to the jcifs engine,
+  so a failed setup can only cost speed, never the copy.
+- **Background transfers** — a copy keeps going with the screen off or
+  the app minimised (foreground service with wake + Wi-Fi locks). Its
+  notification shows the file name, a progress bar for the %, and
+  `done of total` in human-sized units (MB for movies), with a Cancel
+  action that stops the copy.
+- **Encrypted saved logins** — SMB passwords live in
+  `EncryptedSharedPreferences` (Keystore AES256_GCM master key), never
+  in plain prefs; pre-3.4 plaintext entries migrate lazily on first
+  read and the plain key is deleted.
 - **VLC-faithful decoding** — per-file hardware decoding, VLC's deblocking
   (`avcodec-skiploopfilter`), skip-frame/idct off, `audio-resampler soxr`,
   network caching tuned for SMB (5000 ms).
@@ -61,7 +81,10 @@ The Google TV version lives in the separate NexPlayerTV repo.
 - Engine: prebuilt libVLC **3.6.5** AAR (`org.videolan.android:libvlc-all:3.6.5`,
   VLC 3.0.22) — real VLC codecs, all formats kept.
 - SMB discovery: JCIFS-ng 2.1.10 (discovery/NetBIOS only); browsing is libVLC.
-- Language: Java · AGP 8.5.2 · compileSdk / targetSdk 34 · minSdk 21.
+  Copy engine: SMBJ 0.14.0 (multi-credit SMB2/3 reads and writes, signing
+  off) with a jcifs fallback. Saved logins: AndroidX Security
+  `EncryptedSharedPreferences` (Keystore AES256_GCM).
+- Language: Java · AGP 8.5.2 · compileSdk / targetSdk 34 · minSdk 23.
 
 ## Build
 
@@ -97,11 +120,13 @@ back. Nothing else is encoded — all source is plain text.
 
 ## Status & roadmap
 
-- **v3.3 (current):** favourites in pin order, real All Videos list with
-  search, faster delete/copy, no scan row in Local Network. Latest
-  published release is v2.5.6 (46.8 MB).
+- **v3.5.5 (current):** everything in 3.5.4, plus the watch history is
+  capped at 1,000 entries (oldest pruned on save) and backed up
+  (`history_json_bak`), so one corrupt history string can no longer
+  wipe every resume position. Latest published release is v3.5.4 —
+  the 3.5.5 source is on `main`, a 3.5.5 release is not published yet.
 - **TV:** the Google TV version lives in the separate NexPlayerTV repo
-  (v2.5.4 release there).
+  (v3.5.4 release there).
 - **Known limit:** SMB thumbnails are badges-only. VLC's proper thumbnail API
   is VLC 4-only and this engine is VLC 3.0.22; no background playback is used
   to fake them.

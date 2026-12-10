@@ -168,7 +168,7 @@ public class PlayerActivity extends AppCompatActivity {
     private ArrayList<String> subtitleUris;
     /** SMB1 (libdsm, --smb-force-v1) for this playback. From the
      *  browser's lastEngine when present, else Prefs.preferSmb1(). */
-    private boolean forceSmb1 = true;
+    private boolean forceSmb1 = false;
     /** One-retry-on-playback-error: the engine has already been rebuilt
      *  once with the OTHER SMB mode. */
     private boolean smbRetryDone = false;

@@ -1,5 +1,198 @@
 # NexPlayer changelog (phone)
 
+## Unreleased — merge of `feature` (security review 3.4) into 3.5.5
+- Saved SMB logins use the feature-branch store: JSON entries (a `|`
+  in a password no longer cuts it short) with each password sealed by
+  a Keystore AES-GCM key (`SecretStore`), in `nexplayer_logins.xml`,
+  excluded from backup and device transfer. Replaces the 3.4–3.5.5
+  EncryptedSharedPreferences store.
+- One-time import on first use: logins from the 3.4–3.5.5
+  EncryptedSharedPreferences file (`nexplayer_secure`), from the
+  pre-3.4 plain prefs, and from the unreleased feature-branch store are
+  carried over, then the old copies are deleted. `security-crypto` is
+  kept only to read the old file.
+- Also from the feature branch: copy path-traversal checks, no
+  plain-text SMB passwords, hashed password fingerprint in diagnostics,
+  `vlc.log` cleanup, private APK staging, no symlink following (see
+  `docs/SECURITY_REVIEW_3.4.md`). Version still 3.5.5 / code 39: bump before
+  the next release.
+
+## 3.5.5 — 10 Dec 2026 (versionCode 39)
+- Watch history can no longer grow forever, and one corrupt history
+  string can no longer wipe every resume position at once. Why: the
+  history was one unbounded JSON string (`history_json`) — every video
+  ever played added an entry, every save rewrote the whole string,
+  every load re-parsed it, and a single unreadable string made
+  `load()` reset everything to `{}`.
+- History cap (`HistoryStore`, MAX_ENTRIES 1,000): on every save the
+  oldest entries by "updated" timestamp are dropped until the history
+  is back under 1,000. How: `prune()` sorts the entries oldest-first
+  and removes only the overflow; the just-saved entry is always the
+  newest, so it is never pruned. An already-over-cap history trims
+  on the first save after the update. 1,000 entries is years of
+  watching and still a small string (~150 KB).
+- History backup (`history_json_bak`): on every save the last
+  known-good history is copied to the backup BEFORE the new one
+  overwrites the main. How: if the main ever comes back unreadable,
+  `load()` falls back to the backup and restores it as the new main —
+  a single bad write then loses at most the very last change, never
+  the whole history. If the backup is unreadable too, only then does
+  it reset to empty. Verified off-device: the shipped `load()` /
+  `save()` / `prune()` logic was run through five cases (normal
+  save+load, main corrupted, both corrupted, cap at 1,005 saves,
+  backup contents) and behaved as designed in all five.
+- The 3.5.4 delete hotfix is carried over unchanged (SmbjCopy share
+  mode READ+WRITE+DELETE, ThumbnailLoader closes in a finally).
+  Nothing else changed: resume, deletes and copy speeds work exactly
+  as before. The Room/SQLite split-out is the proper long-term fix
+  for history storage, not done yet.
+- APK: `nexplayer-3.5.5-phone-release.apk` — 50,059,103 bytes (47.7 MB),
+  versionCode 39, versionName 3.5.5,
+  SHA-256 `f0cf3cfd9a19a7cd82c927af3bec73306e3b5fbd301459433a8c7164a68d947e`.
+  (Code 38 was the cap-only 3.5.5 build, superseded by code 39 with
+  the backup added; same file name.)
+
+## 3.5.4 hotfix — 10 Dec 2026 (versionCode 36, version name still 3.5.4)
+- Deletes of SMB files could fail with "File is in use" (Samba
+  `NT_STATUS_SHARING_VIOLATION`) long after a copy or a thumbnail load.
+  Two causes, both in our own code. Why it matters: the file was not
+  open in any other app — our own handles were holding it on the server.
+- `SmbjCopy`: openRead/openWrite now share READ+WRITE+DELETE (was
+  READ-only / WRITE-only). How: the share mode is what tells Samba
+  what others may do while a handle is open; without DELETE in it,
+  any open copy handle blocked deleting that file. SMBJ's own code,
+  jcifs and Windows Explorer all open with all three — a file manager
+  must let the user delete a file even while a copy handle is open.
+- `ThumbnailLoader`: the head-chunk download's stream closes now live
+  in a `finally`. How: before, `out.close()`/`in.close()` sat after
+  the read loop — if a read or write threw, the JCIFS stream (and the
+  server-side handle) leaked until the app died, so the file stayed
+  undeletable. Nothing else changed: same copy engine, same speeds,
+  same delete flow.
+- APK: `nexplayer-3.5.4-phone-hotfix-release.apk` — 50,058,662 bytes (47.7 MB),
+  versionCode 36, versionName 3.5.4,
+  SHA-256 `bd9418a5cd59c94dc19f72ab797efeaa1a80a8df604c1d2cecc817ea3bcde70b`.
+  Installs over the 3.5.4/code 35 release (same key, higher code).
+
+## 3.5.4 — 10 Dec 2026
+- Uploads back to 16 workers x 512 KB — the same shape as downloads,
+  no upload special-case at all. Why: with SMBJ signing off, the old
+  worker-count data (measured with the signing tax) is worthless, and
+  more, smaller chunks balance better and keep more requests in
+  flight. Measured on the Cudy router, same 627 MB file: **63–66 MB/s
+  stable both ways** — past CX File Explorer, at the Wi-Fi 5 link's
+  real ceiling.
+- APK: `nexplayer-3.5.4-phone-release.apk` — 50,058,447 bytes (47.7 MB),
+  versionCode 35,
+  SHA-256 `e2fbe72981059f624d421683f8330a1aeb4a581bc988dfceb0f8d9453438119b`.
+
+## 3.5.3 — 10 Dec 2026
+- SMBJ signing OFF, dialects pinned to SMB 2.1. Why: SMBJ signed
+  every packet by default (signingEnabled=true) and the router's
+  Samba advertises signing, so 3.5–3.5.2 paid an HMAC-SHA256 over
+  every packet on BOTH the phone and the router's weak CPU — the
+  hidden tax behind the upload stalling at 33. Result: upload
+  33 → 39–41 stable (76 peak), download 44 → 69 stable.
+- APK: `nexplayer-3.5.3-phone-release.apk` — 50,058,368 bytes (47.7 MB),
+  versionCode 34,
+  SHA-256 `d14734d5acfe4a82d2d205ac6295bd7208e303ad73e5813836888c1f84f8c269`.
+
+## 3.5.2 — 10 Dec 2026
+- SMBJ uploads now 1 worker x 8 MB chunks — a single sequential
+  stream, the closest replica of CX's upload. Why: the router's USB
+  disk writes ~39 MB/s as one sequential stream but only ~32 when
+  streams write at scattered spots, so fewer, longer streams were
+  the next thing to try. Result on the same file: 17–19 MB/s — the
+  single *synchronous* stream was wrong too, which pointed at the
+  signing tax fixed in 3.5.3.
+- APK: `nexplayer-3.5.2-phone-release.apk` — 50,058,190 bytes (47.7 MB),
+  versionCode 33,
+  SHA-256 `1f0880f943e3d259344de5ceabaa1a385682dc635c5e589b43ece87342241413`.
+
+## 3.5.1 — 10 Dec 2026
+- SMBJ uploads now 4 workers x 2 MB chunks. Why: with the request-size
+  problem gone, the bottleneck had moved to the router's USB disk, so
+  fewer, longer streams were tried first. Result: 33 MB/s stable —
+  still short of CX's 39, so 3.5.2 tried one stream.
+- APK: `nexplayer-3.5.1-phone-release.apk` — 50,058,263 bytes (47.7 MB),
+  versionCode 32,
+  SHA-256 `08f24caf583d36a465dc28952ad169716d3bee922122690285cc990237ac04a8`.
+
+## 3.5 — 10 Dec 2026
+- New SMBJ copy engine (`com.hierynomus:smbj:0.14.0`, new
+  `SmbjCopy.java`). How: one SMBJ connection + session + tree
+  connect per share, random-access read/write handles; FileCopier
+  tries SMBJ first for every SMB side and falls back to the jcifs
+  engine on ANY SMBJ failure, so a failed SMBJ setup can only cost
+  speed, never the copy. Discovery, share listing, delete, APK
+  install and browse/playback are untouched (jcifs / libVLC).
+  Why: jcifs-ng caps at 64 KB per SMB request, so the upload topped
+  out at the router's ~460 small write requests/sec = 29 MB/s;
+  SMBJ negotiates multi-credit and sends up to the server's max
+  write size per request, so a 512 KB chunk is ONE request instead
+  of eight. Proved against a local Samba 4.19 share (SMB 3.1.1,
+  8 MB max write, 200 MB with matching checksum). Measured: download
+  39 → 43–44 stable, upload 29 → 31–32.5.
+- APK: `nexplayer-3.5-phone-release.apk` — 50,057,785 bytes (47.7 MB),
+  versionCode 31,
+  SHA-256 `dfa3097913470e8e993d9eaa76d90a35d371fae791d9312ca930bb6eefd77571`.
+
+## 3.4.2 — 10 Dec 2026
+- A revert, nothing else: 3.4.1's upload experiment is undone —
+  FileCopier is back to uniform 16 workers x 512 KB chunks for every
+  direction. Why: the upload numbers proved it backwards (4 workers
+  → 18.5, 8 → 28, 16 → 29), so the scatter theory was wrong; the
+  real ceiling is the router's ~460 small write requests/sec, and
+  jcifs physically cannot send bigger than 64 KB. Everything from
+  3.4.1 that was NOT the experiment is kept (TransferService,
+  isCancelled()).
+- APK: `nexplayer-3.4.2-phone-release.apk` — 49,743,124 bytes (47.4 MB),
+  versionCode 30,
+  SHA-256 `543328a7c1ca8d26fe91821abffd396597b2db835ebd5130a6f46969cee19bb3`.
+
+## 3.4.1 — 10 Dec 2026
+- Direction-aware copy (upload fix attempt): uploads now run 4 workers
+  x 2 MB chunks while downloads keep 16 x 512 KB. Why: 16 workers
+  helped a download (36 → 39 MB/s) but not an upload (28 → 29), and
+  the suspect was the write pattern — 16 workers writing 16 chunks
+  at scattered offsets at once, while CX writes one sequential
+  stream.
+- Background transfers (phone only): new foreground TransferService
+  (dataSync) holds a partial wake lock + Wi-Fi lock while bytes move,
+  with a notification showing the file name, a progress bar for the %,
+  and `done of total` in human-sized units (MB for movies), plus a
+  Cancel action that stops the copy, so a copy keeps
+  going with the screen off or the app minimised. Why: the copy ran
+  on a plain thread owned by BrowserActivity, and Doze / App Standby
+  suspended the process's network and CPU when the app went away.
+  TV does NOT get this.
+- APK: `nexplayer-3.4.1-phone-release.apk` — 49,743,307 bytes (47.4 MB),
+  versionCode 29,
+  SHA-256 `bed8b6995379e3e937bed7b3f15313c77998f6322d7536696844868e9ddd2360`.
+
+## 3.4 — 10 Dec 2026
+- Password encryption: saved SMB logins now live in
+  `EncryptedSharedPreferences` (AES256_GCM master key in the Android
+  Keystore), never in plain prefs, with lazy one-time migration of
+  pre-3.4 plaintext entries. Why: passwords were stored in plaintext
+  (and rode along in auto-backup), on a player that keeps a saved
+  login to the home server.
+- SMB1 OFF by default, SMB2/3 by default (JCIFS minVersion SMB202
+  when the toggle is off, max SMB311). Why: the Cudy router offers
+  every dialect up to SMB 3.1.1 — it is NOT SMB1-only, so the old
+  SMB1 default was an unmeasured inference. The "Prefer SMB 1"
+  toggle stays as an escape hatch for genuine SMB1-only servers.
+- 16 parallel copy workers (was 8) and jcifs signing off. Why:
+  signing cost router CPU on every 64 KB packet and the home Samba
+  does not require it.
+- minSdk 21 → 23 (Android 5 gone; encryption needs API 23+). The
+  first build was 94.9 MB because the minSdk bump flipped
+  extractNativeLibs off; repacked with extractNativeLibs=true, back
+  to 47.4 MB. Measured: download 36 → 39 MB/s; upload still 29.
+- APK: `nexplayer-3.4-phone-release.apk` — 49,737,696 bytes (47.4 MB),
+  versionCode 28,
+  SHA-256 `55fc2eda27307058dbae496a3dcdd4ac6e2539e05eb23f128abad09422c3396a`.
+
 ## 3.3 — 9 Dec 2026
 - Port of TV 3.0.1 + TV 3.3: All Videos header search/grid buttons
   no longer touch (8dp gap, same as the star button); "Scan network

@@ -14,6 +14,19 @@ import java.util.List;
 public class HistoryStore {
     private static final long FINISH_TAIL_MS = 3L * 60 * 1000;
 
+    /** v3.5.4 hotfix #2: the history is capped so it can never grow
+     *  forever. Before this, history_json was one unbounded JSON
+     *  string in SharedPreferences — every video ever played added
+     *  an entry, every save rewrote the whole string, every load
+     *  re-parsed it, and one corrupt string wiped every resume
+     *  position at once. 1,000 entries is years of watching and
+     *  still a small string (~150 KB); the oldest entries, by
+     *  "updated" timestamp, are dropped on save. The just-saved
+     *  entry is always the newest, so it is never pruned. This
+     *  also trims a history that is already over the cap the
+     *  first time anything is saved after the update. */
+    private static final int MAX_ENTRIES = 1000;
+
     private final Prefs prefs;
 
     /** v1.0 FINAL — in-memory cache of the history JSON. Before this,
@@ -44,16 +57,63 @@ public class HistoryStore {
         try {
             cachedHistory = new JSONObject(raw);
         } catch (Exception e) {
-            cachedHistory = new JSONObject();
+            // v3.5.5: the main history string is unreadable — fall
+            // back to the backup (the last known-good history)
+            // instead of wiping everything to {}. If the backup
+            // is unreadable too, only then reset to empty. The
+            // good backup is restored as the main, so the next
+            // save starts from it.
+            try {
+                String bak = prefs.historyJsonBak();
+                if (bak == null || bak.isEmpty()) throw new Exception("no backup");
+                cachedHistory = new JSONObject(bak);
+                raw = bak;
+                prefs.setHistoryJson(bak);
+            } catch (Exception e2) {
+                cachedHistory = new JSONObject();
+                raw = "{}";
+            }
         }
         cachedRaw = raw;
         return cachedHistory;
     }
 
     private void save(JSONObject o) {
+        prune(o);
+        String newRaw = o.toString();
+        // v3.5.5: back up the last known-good history BEFORE the
+        // new one overwrites the main, so a corrupt main can
+        // fall back to the previous good state. No backup on
+        // the very first save (nothing good exists yet).
+        if (cachedRaw != null && !cachedRaw.isEmpty()) {
+            prefs.setHistoryJsonBak(cachedRaw);
+        }
         cachedHistory = o;
-        cachedRaw = o.toString();
+        cachedRaw = newRaw;
         prefs.setHistoryJson(cachedRaw);
+    }
+
+    /** Drop the oldest entries (by "updated") until the history is
+     *  back under the cap. Entries with no timestamp count as
+     *  oldest (0) and go first. No-op when under the cap. */
+    private void prune(JSONObject all) {
+        try {
+            int over = all.length() - MAX_ENTRIES;
+            if (over <= 0) return;
+            java.util.Iterator<String> it = all.keys();
+            java.util.ArrayList<String> uris = new java.util.ArrayList<String>();
+            while (it.hasNext()) uris.add(it.next());
+            java.util.Collections.sort(uris, new java.util.Comparator<String>() {
+                @Override public int compare(String a, String b) {
+                    JSONObject ea = all.optJSONObject(a);
+                    JSONObject eb = all.optJSONObject(b);
+                    long ta = ea == null ? 0 : ea.optLong("updated", 0);
+                    long tb = eb == null ? 0 : eb.optLong("updated", 0);
+                    return Long.compare(ta, tb);
+                }
+            });
+            for (int i = 0; i < over && i < uris.size(); i++) all.remove(uris.get(i));
+        } catch (Exception ignored) {}
     }
 
     /** Save a playback position. Marks watched if inside the last 3 minutes. */
