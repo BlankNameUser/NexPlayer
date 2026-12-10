@@ -1,21 +1,81 @@
 # NexPlayer changelog (phone)
 
-## Unreleased — merge of `feature` (security review 3.4) into 3.5.5
-- Saved SMB logins use the feature-branch store: JSON entries (a `|`
-  in a password no longer cuts it short) with each password sealed by
-  a Keystore AES-GCM key (`SecretStore`), in `nexplayer_logins.xml`,
-  excluded from backup and device transfer. Replaces the 3.4–3.5.5
-  EncryptedSharedPreferences store.
-- One-time import on first use: logins from the 3.4–3.5.5
-  EncryptedSharedPreferences file (`nexplayer_secure`), from the
-  pre-3.4 plain prefs, and from the unreleased feature-branch store are
-  carried over, then the old copies are deleted. `security-crypto` is
-  kept only to read the old file.
-- Also from the feature branch: copy path-traversal checks, no
-  plain-text SMB passwords, hashed password fingerprint in diagnostics,
-  `vlc.log` cleanup, private APK staging, no symlink following (see
-  `docs/SECURITY_REVIEW_3.4.md`). Version still 3.5.5 / code 39: bump before
-  the next release.
+## 4.0.1 — 10 Dec 2026 (versionCode 41)
+
+APK: `nexplayer-4.0.1-phone-release.apk` — 50,067,205 bytes (47.7 MB),
+versionCode **41**,
+SHA-256 `ae558151ebb4785d6582112437a2390291e1f3219f3cc130014996d5ba4e21aa`.
+
+What: one fix on top of 4.0 — the saved-server migration. Nothing else
+changed.
+
+How: `Prefs` now reads the released 3.4–3.5.5 `EncryptedSharedPreferences`
+store FIRST, before trying the unreleased feature-branch plain-JSON
+format. If the stored `servers_json` is empty while the legacy file
+still exists, the empty store is dropped so the migration retries on
+the next launch, and an empty store is never committed while a legacy
+file exists.
+
+Why: 4.0's migration opened the legacy encrypted file as a plain prefs
+first (looking for the unreleased feature-branch JSON); the encrypted
+read that followed came back empty, so it committed an empty server
+list and the Local Network card showed no saved SMB servers. The login
+itself was never lost — libVLC's own keystore (a separate store from
+`Prefs`) still had it, which is why Add New Server showed files and
+played without re-entering the password. Neel tested 4.0.1: the Local
+Network card shows the saved server again after a manual re-save wrote
+it into the new store. 4.0.1 is final.
+
+## 4.0 — 10 Dec 2026 (versionCode 40)
+
+APK: `nexplayer-4.0.0-phone-release.apk` — 50,067,190 bytes (47.7 MB),
+versionCode **40**,
+SHA-256 `031a28c9026a3158cb105984111c2d85a18f8dc0c874c7b4cddd138738151e31`.
+
+What: a major version for a major internal change — the god activity is
+split, and [Chitrarthrai](https://github.com/chitrarthrai)'s work lands:
+his VideoIndex, SecretStore, NexLog, the JSON saved-server store with
+migration, the security-review fixes, and three new settings. What you
+see on screen is unchanged; everything that worked in 3.5.5 works the
+same way.
+
+How:
+- The split: `BrowserActivity` went from 2,581 lines to 1,369. Its
+  listing, selection, search and playback are now four own classes —
+  `ItemSource`, `SelectionManager`, `SearchFilter`, `PlaybackLauncher`.
+  The code was moved verbatim, no logic rewritten, so behaviour is
+  unchanged and another developer can work on one part without
+  breaking the rest. `Prefs`, `HistoryStore`, `SmbjCopy`,
+  `SecretStore`, `VideoIndex` and `NexLog` are byte-identical to the
+  pulled `main`.
+- Chitrarthrai's VideoIndex: local All Videos through the MediaStore
+  catalogue instead of a folder walk, so videos in deeper folders that
+  the walk never reached now show up.
+- Chitrarthrai's SecretStore: saved SMB passwords are sealed with a
+  Keystore AES-256-GCM key (his own rewrite of the 3.4–3.5.5
+  `EncryptedSharedPreferences` encryption). Servers are stored as JSON
+  entries in `nexplayer_logins.xml` (a `|` in a password no longer cuts
+  it short), excluded from backup and device transfer. Replaces the
+  3.4–3.5.5 store; one-time migration carries logins over from the
+  3.4–3.5.5 encrypted file, the pre-3.4 plain prefs, and the
+  unreleased feature-branch store, then deletes the old copies.
+  `security-crypto` is kept only to read the old file.
+- Chitrarthrai's NexLog: the app's own logging.
+- Three new settings (his): verbose / debug logs (writes `vlc.log`
+  to the app cache), playback history on/off, show videos in
+  `.nomedia` folders.
+- Chitrarthrai's security review (`docs/SECURITY_REVIEW_3.4.md`) and
+  its fixes: copy path-traversal checks, no plain-text SMB passwords,
+  hashed password fingerprint in diagnostics, `vlc.log` cleanup,
+  private APK staging, no symlink following.
+- 4.0.1 (above) fixed the one bug this merge shipped: the migration
+  wiped the saved-server list on first launch.
+
+Why: 4.0 is a major bump because the internals changed this much even
+though the screen looks the same — the split makes the code safe for
+another developer to touch, and the new login store is the one every
+screen now reads and writes through (`credsFor` / `saveServer` /
+`savedHosts`).
 
 ## 3.5.5 — 10 Dec 2026 (versionCode 39)
 - Watch history can no longer grow forever, and one corrupt history

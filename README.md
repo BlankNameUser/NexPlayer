@@ -14,7 +14,7 @@ the login (encrypted in the Android Keystore), and plays everything with real
 VLC codecs — 1080p series, 4K HDR movies — through a clean,
 Facebook/Messenger-inspired UI with white and dark themes.
 
-Package: `neel.nex.player` · Current version: **3.5.5** (Dec 2026, versionCode 39)
+Package: `neel.nex.player` · Current version: **4.0.1** (Dec 2026, versionCode 41) · Latest published release is v3.5.5 — the 4.0.1 source is on `main`, a 4.0.1 release is not published yet.
 
 The Google TV version lives in the separate NexPlayerTV repo.
 
@@ -59,10 +59,17 @@ The Google TV version lives in the separate NexPlayerTV repo.
   notification shows the file name, a progress bar for the %, and
   `done of total` in human-sized units (MB for movies), with a Cancel
   action that stops the copy.
-- **Encrypted saved logins** — SMB passwords live in
-  `EncryptedSharedPreferences` (Keystore AES256_GCM master key), never
-  in plain prefs; pre-3.4 plaintext entries migrate lazily on first
-  read and the plain key is deleted.
+- **Encrypted saved logins** — SMB passwords are sealed with a Keystore
+  AES-256-GCM key (`SecretStore`, by
+  [Chitrarthrai](https://github.com/chitrarthrai)), never in plain prefs.
+  Servers are stored as JSON entries in `nexplayer_logins.xml`, excluded
+  from backup and device transfer; a `|` in a password no longer cuts it
+  short. Logins migrate once from the old stores and the old copies are
+  deleted.
+- **All Videos, indexed** — the local All Videos list comes from the
+  MediaStore catalogue (`VideoIndex`, by
+  [Chitrarthrai](https://github.com/chitrarthrai)), so videos in deeper
+  folders that the old folder walk never reached now show up.
 - **VLC-faithful decoding** — per-file hardware decoding, VLC's deblocking
   (`avcodec-skiploopfilter`), skip-frame/idct off, `audio-resampler soxr`,
   network caching tuned for SMB (5000 ms).
@@ -70,7 +77,8 @@ The Google TV version lives in the separate NexPlayerTV repo.
   work and isn't needed.
 - **Full Settings** — hardware acceleration (Full by default), audio output,
   preferred audio/subtitle languages, network caching, subtitle size/bold,
-  custom libVLC options, dark theme.
+  custom libVLC options, dark theme — plus verbose / debug logs, playback
+  history on/off, and show videos in `.nomedia` folders.
 - **Seamless UI** — one merged surface in light and dark mode, matching status
   and navigation bars (never a black strip), and a subtle *precalculated*
   frosted header (static gradient, zero runtime blur cost). TV stays clean —
@@ -120,13 +128,23 @@ back. Nothing else is encoded — all source is plain text.
 
 ## Status & roadmap
 
-- **v3.5.5 (current):** everything in 3.5.4, plus the watch history is
-  capped at 1,000 entries (oldest pruned on save) and backed up
-  (`history_json_bak`), so one corrupt history string can no longer
-  wipe every resume position. Latest published release is v3.5.4 —
-  the 3.5.5 source is on `main`, a 3.5.5 release is not published yet.
+- **v4.0.1 (current):** everything in 4.0, plus the saved-server migration
+  fix — the migration now reads the released 3.4–3.5.5 encrypted logins
+  first, and never commits an empty server list while the old file still
+  exists, so the Local Network card shows the saved servers again. Latest
+  published release is v3.5.5 — the 4.0.1 source is on `main`, a 4.0.1
+  release is not published yet.
+- **v4.0:** the god activity split (`BrowserActivity` 2,581 → 1,369 lines,
+  listing / selection / search / playback in their own classes) and
+  [Chitrarthrai](https://github.com/chitrarthrai)'s work — VideoIndex
+  (MediaStore All Videos), SecretStore (Keystore AES-GCM login sealing,
+  JSON server store), NexLog, three new settings, and the security-review
+  fixes. Same screen, same behaviour.
+- **v3.5.5:** the watch history is capped at 1,000 entries (oldest pruned
+  on save) and backed up (`history_json_bak`), so one corrupt history
+  string can no longer wipe every resume position.
 - **TV:** the Google TV version lives in the separate NexPlayerTV repo
-  (v3.5.4 release there).
+  (v3.5.5 release there).
 - **Known limit:** SMB thumbnails are badges-only. VLC's proper thumbnail API
   is VLC 4-only and this engine is VLC 3.0.22; no background playback is used
   to fake them.
@@ -135,3 +153,31 @@ back. Nothing else is encoded — all source is plain text.
 
 Built on [VideoLAN](https://www.videolan.org/)'s libVLC and the VLC for Android
 open-source project. Licensed under the GNU General Public License v2 — see LICENSE.
+
+### Contributors
+
+- **[Chitrarthrai](https://github.com/chitrarthrai)** — collaborator since
+  Dec 2026. What he implemented:
+  - **VideoIndex** — local All Videos through the MediaStore catalogue, so
+    videos in deeper folders show up.
+  - **SecretStore** — saved SMB passwords sealed with a Keystore AES-256-GCM
+    key (his own rewrite of the earlier encrypted-prefs encryption), with
+    servers stored as JSON entries in `nexplayer_logins.xml`, excluded from
+    backup and device transfer.
+  - **NexLog** — the app's own logging.
+  - **Three new settings** — verbose / debug logs, playback history on/off,
+    show videos in `.nomedia` folders.
+  - **Security review** (`docs/SECURITY_REVIEW_3.4.md`) and its fixes — copy
+    path-traversal checks, no plain-text SMB passwords, hashed password
+    fingerprint in diagnostics, `vlc.log` cleanup, private APK staging, no
+    symlink following.
+  - **The JSON saved-server store + migration** — logins carried over from
+    the 3.4–3.5.5 encrypted file, the pre-3.4 plain prefs, and the
+    unreleased feature-branch store.
+
+  What we changed on top of his work (4.0 / 4.0.1): the god-activity split
+  (`BrowserActivity` 2,581 → 1,369 lines, with `ItemSource`,
+  `SelectionManager`, `SearchFilter` and `PlaybackLauncher` as own classes,
+  code moved verbatim, no logic rewritten), and the 4.0.1 migration fix that
+  reads the released encrypted logins first so the Local Network card shows
+  the saved servers again.
