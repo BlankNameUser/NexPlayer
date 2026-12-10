@@ -36,6 +36,12 @@ public class Prefs {
     // Same storage approach as history_json — no database. Keys are
     // the folder's own URI at runtime, never a hardcoded folder name.
     public static final String KEY_FOLDER_SUBS = "folder_subtitle_json";
+    // v4.0.3: per-folder audio track preference, JSON object folder
+    // URI -> track name (or "__disabled__" = audio off). The mirror
+    // of KEY_FOLDER_SUBS — same storage approach as history_json.
+    // Keys are the folder's own URI at runtime, never a hardcoded
+    // folder name.
+    public static final String KEY_FOLDER_AUDIO = "folder_audio_json";
     // v4.0.2: per-file audio + subtitle track preferences (see
     // TrackPrefs), JSON object file URI -> {"audio", "sub",
     // "updated"}. Keys are the file's credentials-stripped URI at
@@ -123,6 +129,12 @@ public class Prefs {
      *  KEY_FOLDER_SUBS). "{}" when nothing was ever picked. */
     public String folderSubtitleJson() { return sp.getString(KEY_FOLDER_SUBS, "{}"); }
     public void setFolderSubtitleJson(String json) { sp.edit().putString(KEY_FOLDER_SUBS, json).apply(); }
+
+    /** v4.0.3: per-folder audio preference JSON (see
+     *  KEY_FOLDER_AUDIO) — the mirror of folderSubtitleJson.
+     *  "{}" when nothing was ever picked. */
+    public String folderAudioJson() { return sp.getString(KEY_FOLDER_AUDIO, "{}"); }
+    public void setFolderAudioJson(String json) { sp.edit().putString(KEY_FOLDER_AUDIO, json).apply(); }
 
     /** v4.0.2: per-file audio + subtitle track preferences (see
      *  TrackPrefs) — one JSON object, file URI -> {"audio", "sub",

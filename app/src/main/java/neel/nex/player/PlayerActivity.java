@@ -152,6 +152,8 @@ public class PlayerActivity extends AppCompatActivity {
     private Prefs prefs;
     /** v1.3: per-folder subtitle track memory. */
     private FolderSubtitlePrefs folderSubs;
+    /** v4.0.3: per-folder audio track memory (mirror of folderSubs). */
+    private FolderAudioPrefs folderAudio;
     /** v4.0.2: per-file audio + subtitle track memory. */
     private TrackPrefs trackPrefs;
     /** v1.3: folder this video was opened from (EXTRA_FOLDER_URI). */
@@ -329,6 +331,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         history = new HistoryStore(this);
         folderSubs = new FolderSubtitlePrefs(this);
+        folderAudio = new FolderAudioPrefs(this);
         trackPrefs = new TrackPrefs(this);
 
         ((TextView) findViewById(R.id.tvPlayerTitle)).setText(title == null ? "" : title);
@@ -961,7 +964,11 @@ public class PlayerActivity extends AppCompatActivity {
      *  v4.0.2: a track the user picked for THIS file before wins over
      *  everything — the audio pick is what the old code was missing
      *  (it only ever had the global language default, so a manual
-     *  audio pick was forgotten on reopen). For subtitles the
+     *  audio pick was forgotten on reopen). v4.0.3: for audio the
+     *  per-file pick wins over the per-FOLDER pick (same as
+     *  subtitles), which wins over the global default — so an audio
+     *  track picked in one episode carries forward to the next
+     *  episodes in the same folder. For subtitles the
      *  per-file pick wins over the per-folder pick, which wins over
      *  the global default. A stored pick whose track is missing in
      *  this file falls through to the next level, exactly as before. */
@@ -969,7 +976,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (player == null) return;
         prefTracksApplied = true;
         try {
-            if (!applyFileAudioPref()) {
+            if (!applyFileAudioPref() && !applyFolderAudioPref()) {
                 String audioLang = prefs.prefAudioLang();
                 if ("none".equals(audioLang)) {
                     try { player.setAudioTrack(-1); } catch (Exception e) { NexLog.survived("turn audio off", e); }
@@ -1019,6 +1026,37 @@ public class PlayerActivity extends AppCompatActivity {
         if (pref == null) return false;
         try {
             if (TrackPrefs.VALUE_OFF.equals(pref)) {
+                player.setAudioTrack(-1);
+                return true;
+            }
+            int id = findTrackByName(player.getAudioTracks(), pref);
+            if (id < 0) return false;
+            trackSwitching = true;
+            player.setAudioTrack(id);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    /** v4.0.3: apply the audio track the user picked in
+     *  this folder before (see FolderAudioPrefs) — the mirror of
+     *  applyFolderSubtitlePref. Returns true when a stored
+     *  preference existed AND was applied — including VALUE_OFF
+     *  (audio stays off). Returns false when there is no
+     *  preference for this folder or when the stored track name
+     *  is missing in this episode — the caller then falls back to
+     *  the preferred-language default. Matches by exact track
+     *  NAME (case-insensitive, trimmed), never by index: track
+     *  order/count varies between episodes, so an index would
+     *  pick the wrong audio. */
+    private boolean applyFolderAudioPref() {
+        if (folderUri == null || folderUri.isEmpty()) return false;
+        if (folderAudio == null) return false;
+        String pref = folderAudio.get(folderUri);
+        if (pref == null) return false;
+        try {
+            if (FolderAudioPrefs.VALUE_OFF.equals(pref)) {
                 player.setAudioTrack(-1);
                 return true;
             }
@@ -1452,6 +1490,10 @@ public class PlayerActivity extends AppCompatActivity {
                     // v4.0.2: remember this pick for the file, so
                     // reopening it restores the same audio track.
                     saveFileAudioPick(id);
+                    // v4.0.3: also remember it for the folder, so
+                    // the next episodes in this folder inherit the
+                    // same audio track — exactly like subtitles.
+                    saveFolderAudioPick(id);
                     dialog.dismiss();
                     pokeControls();
                 }
@@ -1498,6 +1540,29 @@ public class PlayerActivity extends AppCompatActivity {
             if (name.isEmpty() || name.startsWith("Track ")) return;
             trackPrefs.setAudio(historyKey, name);
         } catch (Exception e) { NexLog.survived("remember file audio choice", e); }
+    }
+
+    /** v4.0.3: remember the audio track the user just picked, by
+     *  NAME, for this folder — the next episodes in this folder
+     *  will auto-select the same-named track. "Disable track" is
+     *  remembered as VALUE_OFF. A track with no real name is NOT
+     *  stored: the "Track N" fallback is really an index, and
+     *  track indices differ between episodes, so storing it would
+     *  mis-select later. The mirror of saveFolderSubtitlePick. */
+    private void saveFolderAudioPick(int trackId) {
+        if (folderUri == null || folderUri.isEmpty()) return;
+        if (folderAudio == null || player == null) return;
+        try {
+            if (trackId == -1) {
+                folderAudio.set(folderUri, FolderAudioPrefs.VALUE_OFF);
+                return;
+            }
+            String name = trackName(player.getAudioTracks(), trackId);
+            if (name == null) return;
+            name = name.trim();
+            if (name.isEmpty() || name.startsWith("Track ")) return;
+            folderAudio.set(folderUri, name);
+        } catch (Exception e) { NexLog.survived("remember folder audio choice", e); }
     }
 
     /** v4.0.2: remember the subtitle track the user just picked, by

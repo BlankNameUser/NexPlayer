@@ -21,18 +21,17 @@ android {
         // is below 23.
         minSdk 23
         targetSdk 34
-        // v4.0.2 (10 Dec 2026): audio + subtitle track memory, per
-        // file, by track NAME — the player remembered the subtitle
-        // pick but forgot the audio pick, so reopening a dual-audio
-        // file reverted to its default audio. New TrackPrefs store
-        // ("track_prefs_json" + "_bak" backup, like History): file
-        // URI -> {"audio", "sub", "updated"}; "Disable track" is
-        // remembered too; capped at 1,000 entries (oldest pruned).
-        // Restore precedence: per-file pick > per-folder subtitle
-        // pick > global preferred-language default; a stored name
-        // missing in the file falls through to the next level.
-        versionCode 42
-        versionName '4.0.2'
+        // v4.0.3 (10 Dec 2026): per-folder audio memory — audio now
+        // carries forward across the whole folder like subtitles
+        // already do (v1.3). New FolderAudioPrefs store
+        // ("folder_audio_json"): folder URI -> audio track name;
+        // picking an audio track saves it per-file (TrackPrefs,
+        // v4.0.2) AND per-folder. Restore precedence for audio:
+        // per-file pick > per-folder pick > global preferred-
+        // language default; a stored name missing in the file falls
+        // through to the next level.
+        versionCode 43
+        versionName '4.0.3'
         // libVLC AAR ships native libs for arm64-v8a, armeabi-v7a, x86, x86_64.
         // Ship only the two ARM ABIs to keep the APK lean on phones/TVs.
         ndk {
