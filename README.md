@@ -14,17 +14,16 @@ white and dark themes. It copies fast too: 63–66 MB/s stable both ways
 on a Wi-Fi 5 link, with transfers that keep going in the background
 even with the screen off.
 
-Package: `neel.nex.player` · Current version: **4.0.2** (Dec 2026,
-versionCode 42) · Latest release: [v4.0.1](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.0.1) (47.7 MB) — the 4.0.2 source is on `main`, a 4.0.2 release is not published yet.
+Package: `neel.nex.player` · Current version: **4.0.3** (Dec 2026,
+versionCode 43) · Latest release: [v4.0.2](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.0.2) (47.7 MB) — the 4.0.3 source is on `main`, a 4.0.3 release is not published yet.
 
 The Google TV version lives in the separate [NexPlayerTV](https://github.com/BlankNameUser/NexPlayerTV) repo.
 
-## What's new in 4.0.2
+## What's new in 4.0.3
 
-- Audio + subtitles both remembered, per file, by track name — so a
-  manual audio pick (and "Disable track") survives reopening, just like
-  the subtitle pick already did. Capped at 1,000 entries, backed up
-  like History.
+- Audio memory now carries forward across the whole folder, just like
+  subtitles already do — pick an audio track on one episode and the
+  next episodes in the same folder play it without picking again.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
@@ -41,7 +40,8 @@ Full history: [CHANGELOG.md](CHANGELOG.md).
 - **Audio & subtitle memory** — your audio and subtitle picks are
   remembered per file, by track name, so a manual pick (or "Disable
   track") survives reopening. Capped at 1,000 entries, backed up like
-  History.
+  History. Audio picks also carry forward across the whole folder, so
+  the next episode plays the same audio without picking again.
 - **Resolution badges** — 4K / 1440p / 1080p / 720p / SD by the shorter side,
   from parsed video-track metadata.
 - **Copy & delete** — delete files and folders, copy between Internal, SMB

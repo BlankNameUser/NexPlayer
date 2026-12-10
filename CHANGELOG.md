@@ -1,5 +1,31 @@
 # NexPlayer changelog (phone)
 
+## 4.0.3 — 10 Dec 2026 (versionCode 43)
+
+APK: `nexplayer-4.0.3-phone-release.apk` — 50,069,229 bytes (47.7 MB),
+versionCode **43**,
+SHA-256 `524cb8d686c8f06372c7cf03a39cc230a7fe1f5800787dadfd28a55b46eddf5d`.
+
+What: one real bug fix — audio memory now carries forward across the
+whole folder, exactly like subtitles already do. New
+`FolderAudioPrefs.java`, a direct mirror of `FolderSubtitlePrefs`.
+
+How: picking an audio track now saves it BOTH per-file (`TrackPrefs`,
+4.0.2) AND per-folder (`saveFolderAudioPick`). The folder pick is stored
+as one JSON object in `Prefs` (`folder_audio_json`), folder URI -> track
+name (or `__disabled__` for audio off), by track NAME, never index. On
+open, restore precedence for audio is per-file pick > per-folder pick >
+global preferred-language default; a stored name missing in the file
+falls through to the next level. A later episode whose tracks don't
+include the stored name falls back to the global default, same as
+subtitles. `FolderSubtitlePrefs` and the per-file `TrackPrefs` behaviour
+(1,000 cap + backup) are untouched.
+
+Why: subtitles carried forward across a whole folder, but audio memory
+was per-file only — the next episode in the same folder reverted to the
+global language default instead of keeping the audio pick. Tested on
+phone and TV — the fix works.
+
 ## 4.0.2 — 10 Dec 2026 (versionCode 42)
 
 APK: `nexplayer-4.0.2-phone-release.apk` — 50,068,782 bytes (47.7 MB),
