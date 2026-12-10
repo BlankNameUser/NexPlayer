@@ -1,5 +1,40 @@
 # NexPlayer changelog (phone)
 
+## 3.5.5 — 10 Dec 2026 (versionCode 39)
+- Watch history can no longer grow forever, and one corrupt history
+  string can no longer wipe every resume position at once. Why: the
+  history was one unbounded JSON string (`history_json`) — every video
+  ever played added an entry, every save rewrote the whole string,
+  every load re-parsed it, and a single unreadable string made
+  `load()` reset everything to `{}`.
+- History cap (`HistoryStore`, MAX_ENTRIES 1,000): on every save the
+  oldest entries by "updated" timestamp are dropped until the history
+  is back under 1,000. How: `prune()` sorts the entries oldest-first
+  and removes only the overflow; the just-saved entry is always the
+  newest, so it is never pruned. An already-over-cap history trims
+  on the first save after the update. 1,000 entries is years of
+  watching and still a small string (~150 KB).
+- History backup (`history_json_bak`): on every save the last
+  known-good history is copied to the backup BEFORE the new one
+  overwrites the main. How: if the main ever comes back unreadable,
+  `load()` falls back to the backup and restores it as the new main —
+  a single bad write then loses at most the very last change, never
+  the whole history. If the backup is unreadable too, only then does
+  it reset to empty. Verified off-device: the shipped `load()` /
+  `save()` / `prune()` logic was run through five cases (normal
+  save+load, main corrupted, both corrupted, cap at 1,005 saves,
+  backup contents) and behaved as designed in all five.
+- The 3.5.4 delete hotfix is carried over unchanged (SmbjCopy share
+  mode READ+WRITE+DELETE, ThumbnailLoader closes in a finally).
+  Nothing else changed: resume, deletes and copy speeds work exactly
+  as before. The Room/SQLite split-out is the proper long-term fix
+  for history storage, not done yet.
+- APK: `nexplayer-3.5.5-phone-release.apk` — 50,059,103 bytes (47.7 MB),
+  versionCode 39, versionName 3.5.5,
+  SHA-256 `f0cf3cfd9a19a7cd82c927af3bec73306e3b5fbd301459433a8c7164a68d947e`.
+  (Code 38 was the cap-only 3.5.5 build, superseded by code 39 with
+  the backup added; same file name.)
+
 ## 3.5.4 hotfix — 10 Dec 2026 (versionCode 36, version name still 3.5.4)
 - Deletes of SMB files could fail with "File is in use" (Samba
   `NT_STATUS_SHARING_VIOLATION`) long after a copy or a thumbnail load.
