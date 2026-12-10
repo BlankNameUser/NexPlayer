@@ -36,6 +36,13 @@ public class Prefs {
     // Same storage approach as history_json — no database. Keys are
     // the folder's own URI at runtime, never a hardcoded folder name.
     public static final String KEY_FOLDER_SUBS = "folder_subtitle_json";
+    // v4.0.2: per-file audio + subtitle track preferences (see
+    // TrackPrefs), JSON object file URI -> {"audio", "sub",
+    // "updated"}. Keys are the file's credentials-stripped URI at
+    // runtime, never a hardcoded file name. The _bak key holds the
+    // last known-good string, exactly like KEY_HISTORY_BAK.
+    public static final String KEY_TRACK_PREFS = "track_prefs_json";
+    public static final String KEY_TRACK_PREFS_BAK = "track_prefs_json_bak";
     public static final String KEY_FAVORITES = "favorites"; // v3.2: LEGACY unordered string set of "label|uri" entries — read ONCE by migrateFavoritesOnce() and then never again. Do not use as the source of truth.
     // v3.2: favourites in PIN ORDER (first pinned = first shown),
     // stored as a JSON array string of "label|uri" entries. A
@@ -116,6 +123,16 @@ public class Prefs {
      *  KEY_FOLDER_SUBS). "{}" when nothing was ever picked. */
     public String folderSubtitleJson() { return sp.getString(KEY_FOLDER_SUBS, "{}"); }
     public void setFolderSubtitleJson(String json) { sp.edit().putString(KEY_FOLDER_SUBS, json).apply(); }
+
+    /** v4.0.2: per-file audio + subtitle track preferences (see
+     *  TrackPrefs) — one JSON object, file URI -> {"audio", "sub",
+     *  "updated"}. "{}" when nothing was ever picked. The backup
+     *  holds the last known-good string, exactly like
+     *  KEY_HISTORY_BAK for history. */
+    public String trackPrefsJson() { return sp.getString(KEY_TRACK_PREFS, "{}"); }
+    public void setTrackPrefsJson(String json) { sp.edit().putString(KEY_TRACK_PREFS, json).apply(); }
+    public String trackPrefsJsonBak() { return sp.getString(KEY_TRACK_PREFS_BAK, "{}"); }
+    public void setTrackPrefsJsonBak(String json) { sp.edit().putString(KEY_TRACK_PREFS_BAK, json).apply(); }
 
     /** v3.2: favourites in PIN ORDER — first pinned = first
      *  shown, in the home row AND the picker (both read this
