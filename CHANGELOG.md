@@ -1,5 +1,41 @@
 # NexPlayer changelog (phone)
 
+## 4.0.2 — 10 Dec 2026 (versionCode 42)
+
+APK: `nexplayer-4.0.2-phone-release.apk` — 50,068,782 bytes (47.7 MB),
+versionCode **42**,
+SHA-256 `d8a777e483be747407bf26b87417d7307c740f94004079d22ee34735c387f5d6`.
+
+What: one real bug fix — the player remembered the subtitle pick but
+forgot the audio pick. New `TrackPrefs.java`: per-FILE audio + subtitle
+memory, by track NAME, capped at 1,000 entries with a backup, exactly
+like History.
+
+How: picks are stored as one JSON object in `Prefs`
+(`track_prefs_json`), keyed by the file's credentials-stripped URI (the
+same `historyKey` History uses, so the SMB password is never stored).
+Each entry is `{"audio": "<name>" | "__disabled__", "sub": "<name>" |
+"__disabled__", "updated": <ms>}`. On open, restore precedence is
+per-file pick > per-folder subtitle pick > global language default; a
+stored name missing in the file falls through; nameless "Track N"
+tracks are never stored (they're really indices). Picking audio in the
+"Audio & Subtitles" panel now saves the pick (`saveFileAudioPick`);
+picking a subtitle saves it per-file too (`saveFileSubPick`) in addition
+to the existing folder save, so later episodes in the same folder still
+inherit the folder pick. Cap: 1,000 entries, oldest by `updated` pruned
+on save. Backup: the previous known-good string is copied to
+`track_prefs_json_bak` before overwriting main; a corrupt main falls
+back to the backup and restores it.
+
+Why: Neel showed it on video — he disabled the subtitles and it
+remembered that, but he changed the audio track and it forgot: reopening
+a dual-audio file always re-applied the global preferred-language
+default. The player had subtitle memory (per-folder) but NO audio memory
+at all. `FolderSubtitlePrefs` is untouched. Nothing else changed: SMB,
+copy engine, history cap/backup, VideoIndex, SecretStore, the
+BrowserActivity split, the three new settings, external-vs-embedded
+subtitle behaviour. Neel has not yet tested 4.0.2 on-device.
+
 ## 4.0.1 — 10 Dec 2026 (versionCode 41)
 
 APK: `nexplayer-4.0.1-phone-release.apk` — 50,067,205 bytes (47.7 MB),

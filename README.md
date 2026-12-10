@@ -14,20 +14,17 @@ white and dark themes. It copies fast too: 63–66 MB/s stable both ways
 on a Wi-Fi 5 link, with transfers that keep going in the background
 even with the screen off.
 
-Package: `neel.nex.player` · Current version: **4.0.1** (Dec 2026,
-versionCode 41) · Latest release: [v4.0.1](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.0.1) (47.7 MB)
+Package: `neel.nex.player` · Current version: **4.0.2** (Dec 2026,
+versionCode 42) · Latest release: [v4.0.1](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.0.1) (47.7 MB) — the 4.0.2 source is on `main`, a 4.0.2 release is not published yet.
 
 The Google TV version lives in the separate [NexPlayerTV](https://github.com/BlankNameUser/NexPlayerTV) repo.
 
-## What's new in 4.0.1
+## What's new in 4.0.2
 
-- The god activity is split: `BrowserActivity` 2,581 → 1,369 lines, with
-  listing, selection, search and playback in their own classes.
-- [Chitrarthrai](https://github.com/chitrarthrai)'s VideoIndex (MediaStore
-  All Videos), SecretStore (Keystore AES-GCM login sealing, JSON server
-  store), NexLog, three new settings, and the security-review fixes.
-- The migration fix: saved servers carry over properly, so the Local
-  Network card shows them again.
+- Audio + subtitles both remembered, per file, by track name — so a
+  manual audio pick (and "Disable track") survives reopening, just like
+  the subtitle pick already did. Capped at 1,000 entries, backed up
+  like History.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
@@ -41,6 +38,10 @@ Full history: [CHANGELOG.md](CHANGELOG.md).
   the last 3 minutes), opens a folder on the next unwatched episode.
   History is capped at 1,000 entries and backed up, so one corrupt history
   can't wipe every resume position.
+- **Audio & subtitle memory** — your audio and subtitle picks are
+  remembered per file, by track name, so a manual pick (or "Disable
+  track") survives reopening. Capped at 1,000 entries, backed up like
+  History.
 - **Resolution badges** — 4K / 1440p / 1080p / 720p / SD by the shorter side,
   from parsed video-track metadata.
 - **Copy & delete** — delete files and folders, copy between Internal, SMB
