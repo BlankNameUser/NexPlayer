@@ -341,7 +341,19 @@ public class Prefs {
      *  Entries are merged one per host (newest store wins). The old
      *  copies are removed only after the new store is on disk. */
     private void migrateServersOnce() {
-        if (secure.contains(KEY_SERVERS_JSON)) return;
+        // v4.0.1: if a store already exists AND has entries, we are
+        // done. But if it exists yet is EMPTY while the legacy file
+        // is still there, the 4.0 migration wrote an empty store
+        // (its plain-first read came back empty) — drop the empty
+        // store and re-run the migration so the saved servers come
+        // back instead of the Local Network card staying empty.
+        if (secure.contains(KEY_SERVERS_JSON)) {
+            boolean legacyStillThere = new java.io.File(appCtx.getApplicationInfo().dataDir,
+                    "shared_prefs/" + LEGACY_SECURE_NAME + ".xml").exists();
+            if (!legacyStillThere) return;
+            if (!parseServersJson(secure.getString(KEY_SERVERS_JSON, "[]")).isEmpty()) return;
+            secure.edit().remove(KEY_SERVERS_JSON).commit();
+        }
         java.util.LinkedHashMap<String, SavedServer> byHost = new java.util.LinkedHashMap<>();
         for (SavedServer s : parseLegacyServers(sp.getStringSet(KEY_SERVERS, null))) {
             byHost.put(s.host, new SavedServer(s.host, s.share, s.user, SecretStore.seal(s.pass)));
@@ -349,17 +361,37 @@ public class Prefs {
         boolean hadLegacyFile = new java.io.File(appCtx.getApplicationInfo().dataDir,
                 "shared_prefs/" + LEGACY_SECURE_NAME + ".xml").exists();
         if (hadLegacyFile) {
-            SharedPreferences plainOld = appCtx.getSharedPreferences(LEGACY_SECURE_NAME, Context.MODE_PRIVATE);
-            String oldJson = plainOld.getString(KEY_SERVERS_JSON, null);
-            if (oldJson != null) {
-                for (SavedServer s : parseServersJson(oldJson)) {
-                    if (!s.user.isEmpty()) byHost.put(s.host, s); // pass already sealed
-                }
-            } else {
-                for (SavedServer s : parseLegacyServers(readEncryptedLegacyServers())) {
+            // v4.0.1: try the RELEASED 3.4-3.5.5 format first — the
+            // EncryptedSharedPreferences string set. The old code
+            // opened this file as a PLAIN prefs first to look for
+            // the unreleased feature-branch JSON; on a 3.5.5 install
+            // that plain open cached a plain instance for this file
+            // and the encrypted read that followed came back empty,
+            // so the Local Network card showed no saved servers.
+            // Only if the encrypted read finds nothing do we try
+            // the plain-JSON (unreleased feature-branch) format.
+            java.util.Set<String> encrypted = readEncryptedLegacyServers();
+            if (encrypted != null && !encrypted.isEmpty()) {
+                for (SavedServer s : parseLegacyServers(encrypted)) {
                     byHost.put(s.host, new SavedServer(s.host, s.share, s.user, SecretStore.seal(s.pass)));
                 }
+            } else {
+                SharedPreferences plainOld = appCtx.getSharedPreferences(LEGACY_SECURE_NAME, Context.MODE_PRIVATE);
+                String oldJson = plainOld.getString(KEY_SERVERS_JSON, null);
+                if (oldJson != null) {
+                    for (SavedServer s : parseServersJson(oldJson)) {
+                        if (!s.user.isEmpty()) byHost.put(s.host, s); // pass already sealed
+                    }
+                }
             }
+        }
+        // v4.0.1: never commit an empty store while a legacy file
+        // still exists — that would wipe the saved logins and leave
+        // the Local Network card empty with nothing to retry from.
+        // Leave the legacy file alone and try again next launch.
+        if (byHost.isEmpty() && hadLegacyFile) {
+            Log.w(TAG, "server migration found no logins but the legacy file exists; retrying next launch");
+            return;
         }
         // commit(), not apply(): the old copies must not be removed
         // before the new store is safely on disk.
