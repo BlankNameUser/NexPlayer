@@ -33,7 +33,9 @@ The Google TV version lives in the separate NexPlayerTV repo.
   search by name.
 - **Smart resume & next episode** — playback resumes at the exact second you
   stopped (unless you're in the last 3 minutes), and opening a folder lands on
-  the next unwatched episode.
+  the next unwatched episode. The history is capped at 1,000 entries (oldest
+  pruned on save) and backed up before every save, so one corrupt history can
+  no longer wipe every resume position.
 - **Resolution badges** — every video shows its resolution (4K / 1440p / 1080p /
   720p / SD) on the thumbnail, classified by the shorter side (1440×1080 is
   1080p). Badges come from the file's parsed video-track metadata — no playback
