@@ -65,6 +65,6 @@ public class FolderSubtitlePrefs {
             JSONObject all = load();
             all.put(folderUri, trackName);
             save(all);
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("save folder subtitle choice", e); }
     }
 }

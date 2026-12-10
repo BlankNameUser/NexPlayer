@@ -164,12 +164,14 @@ public class SmbClient {
 
     /** v1.5: the JCIFS config in effect, for the on-screen APK
      *  diagnostics — must match the properties set in the
-     *  constructor below. */
-    public static String jcifsConfigSummary() {
-        return "min SMB1, max SMB311, responseTimeout 3000ms, "
-                + "soTimeout 3000ms, signingPreferred true, "
+     *  constructor below. Takes the "Prefer SMB 1" flag because
+     *  the floor (SMB202 vs SMB1) depends on it; signing is off
+     *  since v3.4. */
+    public static String jcifsConfigSummary(boolean preferSmb1) {
+        return "min " + (preferSmb1 ? "SMB1" : "SMB202") + ", max SMB311, responseTimeout 3000ms, "
+                + "soTimeout 3000ms, signingPreferred false, "
                 + "ipcSigningEnforced false, useExtendedSecurity true, "
-                + "disablePlainTextPasswords false, laddr = device LAN IP, "
+                + "disablePlainTextPasswords true, laddr = device LAN IP, "
                 + "context built on a background thread";
     }
 
@@ -199,7 +201,10 @@ public class SmbClient {
      *  so BrowserActivity's EXTRA_SMB_DOMAIN handoff still compiles;
      *  PlayerActivity only adds --smb-domain when it is non-empty. */
     private volatile String lastDomain = "";
-    /** Prefer SMB1 (libdsm, --smb-force-v1), like stock VLC. Default true. */
+    /** Prefer SMB1 (libdsm, --smb-force-v1), like stock VLC. Default
+     *  false since v3.4 (SMB2/3 default); true is the escape hatch
+     *  for SMB1-only servers. Also decides the JCIFS minVersion
+     *  (SMB202 when false, SMB1 when true). */
     private final boolean preferSmb1;
 
     /** Live progress for SMB browsing. Posted from the
@@ -259,7 +264,7 @@ public class SmbClient {
     }
 
     private static boolean readPreferSmb1(Context ctx) {
-        try { return new Prefs(ctx).preferSmb1(); } catch (Exception e) { return true; }
+        try { return new Prefs(ctx).preferSmb1(); } catch (Exception e) { return false; }
     }
 
     /** v2.5.7: THE property set every JCIFS context in this app is
@@ -267,26 +272,42 @@ public class SmbClient {
      *  worker context (see newWorkerContext). One method so the two
      *  can never drift apart: same versions, same signing, same
      *  timeouts, same 65535 buffers. Returns a fresh Properties
-     *  each call (callers may add to it, never share it). */
-    private static Properties defaultProperties() {
+     *  each call (callers may add to it, never share it).
+     *  preferSmb1 is the "Prefer SMB 1" setting: true keeps the
+     *  old SMB1 floor (escape hatch for SMB1-only servers), false
+     *  (the v3.4 default) raises the floor to SMB202 — the server
+     *  still negotiates up to SMB3.11 either way. */
+    private static Properties defaultProperties(boolean preferSmb1) {
         Properties p = new Properties();
-        // v15: minVersion SMB1 (was SMB202). The the home router
-        // negotiates SMB1 — stock VLC needs --smb-force-v1 and shows
-        // "SMBv1 authentication required" — so a JCIFS client that
-        // refuses anything below SMB2.02 cannot even connect, and
-        // every SMB thumbnail (openFile) failed before reading a byte.
+        // v3.4: minVersion SMB202 by default (was SMB1 since v15).
+        // The v15 floor was set because the home router was
+        // believed to negotiate SMB1 only — nmap on 10 Dec 2026
+        // proved it offers every dialect up to SMB 3.1.1, so the
+        // SMB1 floor was never needed for it. SMB202 is the floor
+        // unless the user explicitly turns "Prefer SMB 1" back on,
+        // in which case minVersion is SMB1 again (old servers).
         // jcifs-ng 2.1.10 still ships the SMB1 transport
-        // (jcifs/internal/smb1/), so SMB1 is a valid minVersion here;
-        // the max stays SMB3.11, so a server that offers SMB2/3 still
-        // negotiates up.
-        p.setProperty("jcifs.smb.client.minVersion", "SMB1");
+        // (jcifs/internal/smb1/), so SMB1 is a valid minVersion
+        // here; the max stays SMB3.11, so a server that offers
+        // SMB2/3 still negotiates up.
+        p.setProperty("jcifs.smb.client.minVersion", preferSmb1 ? "SMB1" : "SMB202");
         p.setProperty("jcifs.smb.client.maxVersion", "SMB311");
-        // Let the server negotiate signing like stock VLC does; do not
-        // force it off, and do not require IPC$ signing for enumeration.
-        p.setProperty("jcifs.smb.client.signingPreferred", "true");
+        // v3.4: signing OFF (was signingPreferred true). Signing
+        // costs CPU on the server for every 64 KB packet, and the
+        // home router's Samba does not require it (server signing
+        // = default/auto, not mandatory). Turning it off removes
+        // several ms from every request's round-trip — part of
+        // the speed gap to other apps (28 vs 39 MB/s upload).
+        // Trade-off: no protection against tampering on the LAN;
+        // acceptable at home. If a server ever requires signing,
+        // the connection fails honestly and the user is told.
+        p.setProperty("jcifs.smb.client.signingPreferred", "false");
         p.setProperty("jcifs.smb.client.ipcSigningEnforced", "false");
         p.setProperty("jcifs.smb.client.useExtendedSecurity", "true");
-        p.setProperty("jcifs.smb.client.disablePlainTextPasswords", "false");
+        // v3.4: NEVER send a password in plain text, even if a
+        // server asks for it — a fake server on the Wi-Fi could ask
+        // just to collect it. Real servers use NTLM.
+        p.setProperty("jcifs.smb.client.disablePlainTextPasswords", "true");
         // v12: 5 s (was 10 s) — a LAN server that does not answer
         // negotiate in 5 s is not going to answer in 10 s either, and
         // every JCIFS domain retry multiplies the wait.
@@ -332,7 +353,7 @@ public class SmbClient {
 
     private SmbClient(boolean preferSmb1) {
         this.preferSmb1 = preferSmb1;
-        final Properties props = defaultProperties();
+        final Properties props = defaultProperties(preferSmb1);
         // v1.7: construction runs on a BACKGROUND thread — this is
         // the fix for the failure the v1.6 diagnostics video proved.
         // The constructor itself must do NO network work and return
@@ -349,7 +370,8 @@ public class SmbClient {
         // attempts failed identically on the TV while the same code
         // constructs fine on a desktop JVM (no such rule there).
         // Attempts, in order:
-        //   1. full property set (SMB1 min, timeouts, signing);
+        //   1. full property set (SMB202 min — or SMB1 min when the
+        //      "Prefer SMB 1" toggle is on — timeouts, no signing);
         //   2. minimal/default properties;
         //   3. jcifs-ng's standard default context.
         // Throwable is caught deliberately: JCIFS is a best-effort
@@ -476,7 +498,7 @@ public class SmbClient {
                     if (b != null && b.length == 4) return a.getHostAddress();
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("read network interfaces", e); }
         return null;
     }
 
@@ -684,7 +706,7 @@ public class SmbClient {
         try { pool.awaitTermination(12, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
 
         // 2) mDNS _smb._tcp (runs in parallel, ~4 s).
-        try { discoverMdns(ctx, found); } catch (Exception ignored) {}
+        try { discoverMdns(ctx, found); } catch (Exception e) { NexLog.survived("mDNS discovery", e); }
 
         // 3) NetBIOS browse supplement (names only).
         for (String name : listServers()) {
@@ -1031,7 +1053,7 @@ public class SmbClient {
                 jcifs.Address a = ctx.getNameServiceClient().getByName(name);
                 if (a != null) return a.getHostAddress();
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("resolve server name", e); }
         return null;
     }
 
@@ -1055,9 +1077,9 @@ public class SmbClient {
                                     String name = sanitizeHostName(s.getServiceName());
                                     if (ip != null) found.put(ip, new SmbServer(name != null ? name : ip, ip));
                                 }
-                            } catch (Exception ignored) {}
+                            } catch (Exception e) { NexLog.survived("resolve mDNS service", e); }
                         }
-                    }); } catch (Exception ignored) {}
+                    }); } catch (Exception e) { NexLog.survived("start mDNS resolve", e); }
                 }
                 @Override public void onServiceLost(NsdServiceInfo service) {}
             };
@@ -1068,7 +1090,7 @@ public class SmbClient {
             // not wait for them. Give pending resolves a moment to land
             // before scanServers() returns, or their names are lost.
             try { Thread.sleep(800); } catch (InterruptedException ignored) {}
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("mDNS discovery", e); }
     }
 
     // ------------------------------------------------------------- shares
@@ -1261,17 +1283,21 @@ public class SmbClient {
         return (d == null || d.isEmpty()) ? "" : " [error: " + d + "]";
     }
 
-    /** Masked password fingerprint for the diagnostics (v10): the LENGTH
-     *  plus the first and last characters ONLY — enough to prove the
-     *  password was not truncated or double-encoded on its way to the
-     *  server, without ever writing the password value anywhere. The
-     *  diagnostics are shown to the user himself (his own password), and
-     *  the middle stays hidden. */
+    /** Masked password fingerprint for the diagnostics: enough to
+     *  prove the password was not truncated or double-encoded on its
+     *  way to the server. v3.4: the LENGTH plus the first 4 hex
+     *  digits of its SHA-256 — it used to show the first and last
+     *  characters, and this text is shown on screen and can be
+     *  copied to the clipboard. */
     public static String fingerprint(String pass) {
         if (pass == null || pass.isEmpty()) return "no password";
-        int len = pass.length();
-        return "len=" + len + " first='" + pass.charAt(0)
-                + "' last='" + pass.charAt(len - 1) + "'";
+        String hash = "????";
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(pass.getBytes("UTF-8"));
+            hash = String.format(java.util.Locale.US, "%02x%02x", d[0] & 0xff, d[1] & 0xff);
+        } catch (Exception ignored) {}
+        return "len=" + pass.length() + " sha256=" + hash + "…";
     }
 
     // -------------------------------------------------------------- files
@@ -1555,8 +1581,13 @@ public class SmbClient {
                 if (b == '%' && i + 2 < bytes.length) {
                     int hi = Character.digit((char) bytes[i + 1], 16);
                     int lo = Character.digit((char) bytes[i + 2], 16);
-                    if (hi >= 0 && lo >= 0) {
-                        out.write((hi << 4) | lo);
+                    int v = (hi << 4) | lo;
+                    // v3.4: an encoded '/' or '\' stays encoded — SMB
+                    // names can never contain either, so decoding one
+                    // could only invent a path separator that is not
+                    // in the real path.
+                    if (hi >= 0 && lo >= 0 && v != '/' && v != '\\') {
+                        out.write(v);
                         i += 2;
                         continue;
                     }
@@ -1601,7 +1632,10 @@ public class SmbClient {
      *  the ceiling was the single connection, not the hardware.
      *
      *  Built from the SAME defaultProperties() as the shared
-     *  context, same three attempts as buildContextInBackground
+     *  context — same minVersion for this client's "Prefer SMB 1"
+     *  setting, same no-signing, same timeouts — so a worker never
+     *  negotiates a different dialect than the browser. Same three
+     *  attempts as buildContextInBackground
      *  (full properties, minimal properties, SingletonContext) —
      *  except the SingletonContext fallback is useless here (it
      *  would share the pool again), so it is skipped and null is
@@ -1611,11 +1645,13 @@ public class SmbClient {
      *  lookup when laddr is unset) — the copy workers are
      *  background threads. The caller MUST close the context with
      *  closeWorkerContext() when the transfer ends (it holds an
-     *  open TCP connection and session). */
-    public static CIFSContext newWorkerContext() {
+     *  open TCP connection and session). Instance method since
+     *  v3.4 (was static): the worker must use THIS client's
+     *  preferSmb1 flag, not a fresh default. */
+    public CIFSContext newWorkerContext() {
         CIFSContext c = null;
         try {
-            c = new BaseContext(new PropertyConfiguration(defaultProperties()));
+            c = new BaseContext(new PropertyConfiguration(defaultProperties(preferSmb1)));
         } catch (Throwable th) {
             Log.e(TAG, "Worker context start failed (full properties): " + th);
         }

@@ -66,6 +66,8 @@
     <string name="settings_orientation_landscape">Landscape</string>
     <string name="settings_history">Playback history</string>
     <string name="settings_history_note">Remember where you stopped and what you watched (resume / Up next)</string>
+    <string name="settings_show_nomedia">Show videos in hidden media folders</string>
+    <string name="settings_show_nomedia_note">All Videos also lists folders marked .nomedia (often app caches and private media). Slower to load.</string>
     <string name="settings_sub_size">Subtitle size</string>
     <string name="settings_sub_small">Small</string>
     <string name="settings_sub_medium">Medium</string>
@@ -187,6 +189,14 @@
     <!-- v2.3-phone: the audio foreground service's notification. -->
     <string name="audio_notif_channel">Now playing</string>
     <string name="audio_notif_channel_desc">Shows the track that is playing, with pause, next and stop controls</string>
+    <!-- v3.4.1-phone: the transfer foreground service's notification. -->
+    <string name="transfer_notif_channel">File transfers</string>
+    <string name="transfer_notif_channel_desc">Keeps file copies running while the app is in the background, with progress</string>
+    <string name="transfer_notif_copying">Copying %1$s</string>
+    <string name="transfer_notif_preparing">Preparing copy…</string>
+    <string name="transfer_notif_progress">%1$s of %2$s</string>
+    <string name="transfer_notif_progress_unknown">Copying…</string>
+    <string name="transfer_notif_cancel">Cancel</string>
     <string name="wizard_title">Permissions &amp; setup</string>
     <string name="wizard_grant_all_files">Grant all-files access</string>
     <string name="wizard_grant_media">Grant media access</string>

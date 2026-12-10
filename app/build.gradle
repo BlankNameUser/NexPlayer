@@ -14,33 +14,24 @@ android {
 
     defaultConfig {
         applicationId 'neel.nex.player'
-        minSdk 21
+        // v3.4 (10 Dec 2026): minSdk 21 -> 23. Android 5 (API 21/22)
+        // is gone for practical purposes (Neel: "it doesn't exist
+        // conventionally"), and Keystore AES-GCM keys (SecretStore,
+        // saved-login encryption) need API 23+. No device Neel uses
+        // is below 23.
+        minSdk 23
         targetSdk 34
-        // Phone-final v2.5.9 (9 Dec 2026: Favorite refinement —
-        // 12dp gaps between the favorite cards, no "Folder"
-        // subtitle on them, roundish nine-patch card + TV-style
-        // Favorites popup. v2.5.8 (9 Dec 2026) was the TWO home
-        // changes — the Favorite card becomes a clickable
-        // "Favorite" heading with a horizontal row of pinned
-        // folders, and the All videos card moves into the
-        // Browsing grid and opens a real flat, time-sorted,
-        // searchable All Videos list. v2.5.7 was the three-fix
-        // build (percent-encoded SMB paths, honest "file not
-        // found" errors, one JCIFS context per parallel-copy
-        // worker).
-        // version 3.3, versionCode 27. (v3.2 was 26; v3.1 was 25; v3.0 was 24; v2.5.9 was 23; v2.5.8 was
-        // 22; v2.5.7 was 21; v2.5.6 was 20; v2.5.5 was 19; v2.5.4
-        // was 18; v2.5.3 was 17; v2.5.2 was 16; v2.5.1 was 15;
-        // v2.5 was 14; v2.4 was 13; v2.3 was 12; v2.2 was 11;
-        // v2.1 was 10; the v1.0 phone-final was 8; the v1.0 phone
-        // release was 7. Same package, so 27 is an increase over
-        // all of them — an update installs over the phone-final
-        // 1.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.5.1, 2.5.2, 2.5.3,
-        // 2.5.4, 2.5.5, 2.5.6, 2.5.7, 2.5.8, 2.5.9, 3.0, 3.1 and 3.2 releases.
-        // The debug v17 (versionCode 1, debug-signed) still needs
-        // an uninstall first, because the signature changes.)
-        versionCode 27
-        versionName '3.3'
+        // v4.0.3 (10 Dec 2026): per-folder audio memory — audio now
+        // carries forward across the whole folder like subtitles
+        // already do (v1.3). New FolderAudioPrefs store
+        // ("folder_audio_json"): folder URI -> audio track name;
+        // picking an audio track saves it per-file (TrackPrefs,
+        // v4.0.2) AND per-folder. Restore precedence for audio:
+        // per-file pick > per-folder pick > global preferred-
+        // language default; a stored name missing in the file falls
+        // through to the next level.
+        versionCode 43
+        versionName '4.0.3'
         // libVLC AAR ships native libs for arm64-v8a, armeabi-v7a, x86, x86_64.
         // Ship only the two ARM ABIs to keep the APK lean on phones/TVs.
         ndk {
@@ -95,6 +86,13 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    // v3.4: plain JVM unit tests (app/src/test) for the logic that
+    // needs no device: saved-server storage, favourites, SMB path
+    // decoding, All Videos sorting/filtering. Run: ./gradlew test
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -113,6 +111,24 @@ dependencies {
     implementation 'org.videolan.android:libvlc-all:3.6.5'
     // SMB2/3 client for browsing the router share (JCIFS-ng).
     implementation 'eu.agno3.jcifs:jcifs-ng:2.1.10'
+
+    testImplementation 'junit:junit:4.13.2'
+    // android.jar's org.json is a stub off-device; the real library
+    // lets the JSON storage code run in unit tests.
+    testImplementation 'org.json:json:20240303'
+    // v3.5: SMBJ copy engine — multi-credit large SMB2/3 reads
+    // and writes for FileCopier only (jcifs caps at 64 KB per
+    // request, which caps the upload at the router's ~460
+    // requests/sec = 29 MB/s; SMBJ negotiates up to 8 MB per
+    // request). Discovery, delete, APK install and playback
+    // stay on jcifs / libVLC. Any SMBJ failure falls back to
+    // the jcifs copy engine, so this can only cost speed.
+    implementation 'com.hierynomus:smbj:0.14.0'
+    // Read-only: used once to import saved logins from the
+    // 3.4-3.5.5 EncryptedSharedPreferences store into the SecretStore
+    // JSON store (see Prefs.migrateServersOnce). Nothing is written
+    // with it any more.
+    implementation 'androidx.security:security-crypto:1.1.0-alpha06'
 }
 
 configurations.all {

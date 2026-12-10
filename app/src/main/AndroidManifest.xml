@@ -28,15 +28,29 @@
          already declared for the media notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- v3.4.1-phone: file copies keep running with the screen off /
+         app minimised — a foreground service of type dataSync, with
+         a partial wake lock + Wi-Fi lock (see TransferService).
+         Target SDK 34 needs the type-specific permission. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
+    <!-- v3.4: extractNativeLibs=true keeps the APK small (~49 MB).
+         minSdk 23 flipped the default to false, which stores the
+         .so files uncompressed in the APK (99 MB). True compresses
+         them again like 3.3; the phone extracts them at install
+         (more total device space, same runtime behaviour). No code
+         change — packaging only. (A comment must sit OUTSIDE the
+         tag — inside it breaks manifest parsing.) -->
     <application
         android:name=".NexPlayerApp"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.NexPlayer"
-        android:usesCleartextTraffic="true"
         android:requestLegacyExternalStorage="true">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
@@ -72,6 +86,13 @@
         <service android:name=".AudioPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- v3.4.1-phone: the transfer service — foreground, dataSync
+             type, so file copies keep running with the screen off
+             and the app minimised. PHONE ONLY; the TV tree does not
+             have this service and does not need it. -->
+        <service android:name=".TransferService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".AboutActivity" android:exported="false" />
         <activity android:name=".SetupWizardActivity" android:exported="false" />
