@@ -128,7 +128,7 @@ public class HistoryStore {
             e.put("updated", System.currentTimeMillis());
             all.put(uri, e);
             save(all);
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("save history entry", e); }
     }
 
     /** Resume position in ms, or -1 if none / finished. */
@@ -159,7 +159,7 @@ public class HistoryStore {
             JSONObject all = load();
             all.remove(uri);
             save(all);
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("remove history entry", e); }
     }
 
     /** v2.5-phone: drop several entries at once — one load, one save
@@ -175,7 +175,7 @@ public class HistoryStore {
                 if (uri != null) all.remove(uri);
             }
             save(all);
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("remove history entries", e); }
     }
 
     /**

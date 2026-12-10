@@ -961,12 +961,12 @@ public class PlayerActivity extends AppCompatActivity {
         try {
             String audioLang = prefs.prefAudioLang();
             if ("none".equals(audioLang)) {
-                try { player.setAudioTrack(-1); } catch (Exception ignored) {}
+                try { player.setAudioTrack(-1); } catch (Exception e) { NexLog.survived("turn audio off", e); }
             } else {
                 int id = findTrack(player.getAudioTracks(), audioLang);
                 if (id >= 0) {
                     trackSwitching = true;
-                    try { player.setAudioTrack(id); } catch (Exception ignored) {}
+                    try { player.setAudioTrack(id); } catch (Exception e) { NexLog.survived("switch to preferred audio track", e); }
                 }
             }
             // v1.3: a subtitle track the user picked in THIS
@@ -978,16 +978,16 @@ public class PlayerActivity extends AppCompatActivity {
             if (!applyFolderSubtitlePref()) {
                 String subLang = prefs.prefSubLang();
                 if ("none".equals(subLang)) {
-                    try { player.setSpuTrack(-1); } catch (Exception ignored) {}
+                    try { player.setSpuTrack(-1); } catch (Exception e) { NexLog.survived("turn subtitles off", e); }
                 } else {
                     int id = findTrack(player.getSpuTracks(), subLang);
                     if (id >= 0) {
                         trackSwitching = true;
-                        try { player.setSpuTrack(id); } catch (Exception ignored) {}
+                        try { player.setSpuTrack(id); } catch (Exception e) { NexLog.survived("switch to preferred subtitle track", e); }
                     }
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("apply preferred tracks", e); }
     }
 
     /** v1.3: apply the subtitle track the user picked in
@@ -1204,7 +1204,7 @@ public class PlayerActivity extends AppCompatActivity {
                         playbackRate = rates[which];
                         try {
                             if (player != null) player.setRate(playbackRate);
-                        } catch (Exception ignored) {}
+                        } catch (Exception e) { NexLog.survived("set playback speed", e); }
                         d.dismiss();
                         pokeControls();
                     }
@@ -1381,7 +1381,7 @@ public class PlayerActivity extends AppCompatActivity {
                     Integer id = (Integer) g.findViewById(checkedId).getTag();
                     if (id == null || player == null) return;
                     trackSwitching = true;
-                    try { player.setAudioTrack(id); } catch (Exception ignored) {}
+                    try { player.setAudioTrack(id); } catch (Exception e) { NexLog.survived("switch audio track", e); }
                     dialog.dismiss();
                     pokeControls();
                 }
@@ -1392,7 +1392,7 @@ public class PlayerActivity extends AppCompatActivity {
                     Integer id = (Integer) g.findViewById(checkedId).getTag();
                     if (id == null || player == null) return;
                     trackSwitching = true;
-                    try { player.setSpuTrack(id); } catch (Exception ignored) {}
+                    try { player.setSpuTrack(id); } catch (Exception e) { NexLog.survived("switch subtitle track", e); }
                     // v1.3: remember this pick for the folder.
                     saveFolderSubtitlePick(id);
                     dialog.dismiss();
@@ -1426,7 +1426,7 @@ public class PlayerActivity extends AppCompatActivity {
             name = name.trim();
             if (name.isEmpty() || name.startsWith("Track ")) return;
             folderSubs.set(folderUri, name);
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("remember folder subtitle choice", e); }
     }
 
     /** Fill one column of the Audio & Subtitles panel: "Disable track"
@@ -1617,7 +1617,7 @@ public class PlayerActivity extends AppCompatActivity {
             if (sub == null || sub.isEmpty()) continue;
             try {
                 media.addSlave(new IMedia.Slave(IMedia.Slave.Type.Subtitle, 2, sub));
-            } catch (Exception ignored) {}
+            } catch (Exception e) { NexLog.survived("attach external subtitle", e); }
         }
     }
 
@@ -1627,7 +1627,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (player != null && historyKey != null) {
             try {
                 history.savePosition(historyKey, player.getTime(), player.getLength());
-            } catch (Exception ignored) {}
+            } catch (Exception e) { NexLog.survived("save resume position", e); }
         }
     }
 

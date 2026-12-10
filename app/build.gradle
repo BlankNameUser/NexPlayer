@@ -16,55 +16,16 @@ android {
         applicationId 'neel.nex.player'
         // v3.4 (10 Dec 2026): minSdk 21 -> 23. Android 5 (API 21/22)
         // is gone for practical purposes (Neel: "it doesn't exist
-        // conventionally"), and EncryptedSharedPreferences (password
-        // encryption, this version) needs API 23+ for the Keystore
-        // AES256_GCM master key. No device Neel uses is below 23.
+        // conventionally"), and Keystore AES-GCM keys (SecretStore,
+        // saved-login encryption) need API 23+. No device Neel uses
+        // is below 23.
         minSdk 23
         targetSdk 34
-        // Phone-final v3.5.4 (10 Dec 2026: uploads back to
-        // uniform 16 workers x 512 KB, same as downloads — the
-        // signing fix changed the tradeoff, and the old worker
-        // data was measured with the signing tax). v3.5.3 was
-        // SMBJ signing OFF, dialects pinned to SMB 2.1, uploads
-        // at 4 workers x 2 MB. v3.5.2 was SMBJ uploads at 1
-        // worker x 8 MB chunks (failed: 17-19 MB/s). v3.5 was
-        // the SMBJ copy engine —
-        // multi-credit large SMB writes, replacing jcifs for the
-        // copy data path only; jcifs stays for discovery/delete/
-        // APK install and libVLC for browse/playback; any SMBJ
-        // failure falls back to the jcifs engine. v3.4.2 was
-        // the revert of the 3.4.1 upload experiment — 4 workers
-        // made the upload WORSE
-        // (18-19 MB/s vs 29 at 16), so uploads are back to 16 x
-        // 512 KB; keeps the TransferService foreground service
-        // from 3.4.1). v3.4.1 was the direction-aware copy engine
-        // plus the TransferService foreground service so copies
-        // keep running with the screen off / app minimised, phone
-        // only. v3.4 was password encryption via
-        // EncryptedSharedPreferences, SMB1 OFF by default (SMB2/3
-        // default, minVersion SMB202 when the toggle is off),
-        // 16 parallel copy workers, SMB signing off. v3.3 was the
-        // TV 3.0.1 + TV 3.3 port (All Videos header gap, scan row
-        // removal, server/share row gap).
-        // version 3.5.5, versionCode 39. History backup (history_json_bak)
-        // so one corrupt history string can no longer wipe every
-        // resume position — load() falls back to the last known-good
-        // copy. Plus the 3.5.5 history cap (1,000 entries) and the
-        // 3.5.4 delete hotfix (SmbjCopy share mode READ+WRITE+DELETE
-        // and the ThumbnailLoader stream closes in a finally).
-        // (v3.5.5/code 38 was the history-cap build; v3.5.4/code 35
-        // was the release; code 36 was the delete hotfix; code 37
-        // was the history-cap build under 3.5.4. v3.5.3 was 34; v3.5.2 was 33; v3.5.1 was 32; v3.5 was 31; v3.4.2 was 30; v3.4.1 was 29; v3.4 was 28; v3.3 was 27; v3.2 was 26; v3.1 was 25; v3.0 was 24; v2.5.9 was 23; v2.5.8 was
-        // 22; v2.5.7 was 21; v2.5.6 was 20; v2.5.5 was 19; v2.5.4
-        // was 18; v2.5.3 was 17; v2.5.2 was 16; v2.5.1 was 15;
-        // v2.5 was 14; v2.4 was 13; v2.3 was 12; v2.2 was 11;
-        // v2.1 was 10; the v1.0 phone-final was 8; the v1.0 phone
-        // release was 7. Same package, so 28 is an increase over
-        // all of them — an update installs over the phone-final
-        // 1.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.5.1, 2.5.2, 2.5.3,
-        // 2.5.4, 2.5.5, 2.5.6, 2.5.7, 2.5.8, 2.5.9, 3.0, 3.1, 3.2 and 3.3 releases.
-        // The debug v17 (versionCode 1, debug-signed) still needs
-        // an uninstall first, because the signature changes.)
+        // Version history (every versionCode) lives in CHANGELOG.md.
+        // versionCode must only ever go up: same package and key, so
+        // each release installs over the last one. (The old debug v17
+        // build was debug-signed: uninstall it before installing a
+        // release, because the signature differs.)
         versionCode 39
         versionName '3.5.5'
         // libVLC AAR ships native libs for arm64-v8a, armeabi-v7a, x86, x86_64.
@@ -121,6 +82,13 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+
+    // v3.4: plain JVM unit tests (app/src/test) for the logic that
+    // needs no device: saved-server storage, favourites, SMB path
+    // decoding, All Videos sorting/filtering. Run: ./gradlew test
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -139,6 +107,11 @@ dependencies {
     implementation 'org.videolan.android:libvlc-all:3.6.5'
     // SMB2/3 client for browsing the router share (JCIFS-ng).
     implementation 'eu.agno3.jcifs:jcifs-ng:2.1.10'
+
+    testImplementation 'junit:junit:4.13.2'
+    // android.jar's org.json is a stub off-device; the real library
+    // lets the JSON storage code run in unit tests.
+    testImplementation 'org.json:json:20240303'
     // v3.5: SMBJ copy engine — multi-credit large SMB2/3 reads
     // and writes for FileCopier only (jcifs caps at 64 KB per
     // request, which caps the upload at the router's ~460
@@ -147,9 +120,10 @@ dependencies {
     // stay on jcifs / libVLC. Any SMBJ failure falls back to
     // the jcifs copy engine, so this can only cost speed.
     implementation 'com.hierynomus:smbj:0.14.0'
-    // v3.4: password encryption — EncryptedSharedPreferences
-    // (AndroidX Security, Tink-backed, Keystore AES256_GCM master
-    // key) for the saved SMB server logins. Needs minSdk 23.
+    // Read-only: used once to import saved logins from the
+    // 3.4-3.5.5 EncryptedSharedPreferences store into the SecretStore
+    // JSON store (see Prefs.migrateServersOnce). Nothing is written
+    // with it any more.
     implementation 'androidx.security:security-crypto:1.1.0-alpha06'
 }
 

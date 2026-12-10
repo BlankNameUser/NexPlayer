@@ -1,5 +1,22 @@
 # NexPlayer changelog (phone)
 
+## Unreleased — merge of `feature` (security review 3.4) into 3.5.5
+- Saved SMB logins use the feature-branch store: JSON entries (a `|`
+  in a password no longer cuts it short) with each password sealed by
+  a Keystore AES-GCM key (`SecretStore`), in `nexplayer_logins.xml`,
+  excluded from backup and device transfer. Replaces the 3.4–3.5.5
+  EncryptedSharedPreferences store.
+- One-time import on first use: logins from the 3.4–3.5.5
+  EncryptedSharedPreferences file (`nexplayer_secure`), from the
+  pre-3.4 plain prefs, and from the unreleased feature-branch store are
+  carried over, then the old copies are deleted. `security-crypto` is
+  kept only to read the old file.
+- Also from the feature branch: copy path-traversal checks, no
+  plain-text SMB passwords, hashed password fingerprint in diagnostics,
+  `vlc.log` cleanup, private APK staging, no symlink following (see
+  `docs/SECURITY_REVIEW_3.4.md`). Version still 3.5.5 / code 39: bump before
+  the next release.
+
 ## 3.5.5 — 10 Dec 2026 (versionCode 39)
 - Watch history can no longer grow forever, and one corrupt history
   string can no longer wipe every resume position at once. Why: the

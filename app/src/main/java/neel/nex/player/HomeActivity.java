@@ -19,7 +19,6 @@ import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -47,6 +46,9 @@ public class HomeActivity extends AppCompatActivity {
     // v2.1-phone: live USB volumes for the USB storage card.
     private BroadcastReceiver usbReceiver;
     private List<UsbStorageMonitor.UsbVolume> usbVolumes = new ArrayList<>();
+
+    /** v3.4: the .nomedia setting the last count used (null = none yet). */
+    private Boolean countedWithNomedia = null;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -200,6 +202,11 @@ public class HomeActivity extends AppCompatActivity {
     @Override protected void onResume() {
         super.onResume();
         loadFavorites();
+        // v3.4: the "hidden media folders" setting changes what
+        // counts as a video — recount when it was flipped in Settings.
+        if (countedWithNomedia != null && countedWithNomedia != prefs.showNomediaVideos()) {
+            countVideos(false);
+        }
         // v2.1-phone: watch for USB drives being plugged in / unplugged
         // while Home is open (VLC ExternalMonitor pattern, same as
         // BrowserActivity) and refresh the card from the live state.
@@ -312,9 +319,8 @@ public class HomeActivity extends AppCompatActivity {
         favEntries.addAll(prefs.favorites());
         List<MediaItem> items = new ArrayList<>();
         for (String e : favEntries) {
-            String[] parts = e.split("\\|", 2);
-            String label = parts.length > 0 ? parts[0] : e;
-            String uri = parts.length > 1 ? parts[1] : "";
+            String label = Prefs.favoriteLabel(e);
+            String uri = e.equals(label) ? "" : Prefs.favoriteUri(e);
             items.add(new MediaItem(label, uri, true, uri.startsWith("smb://"), 0));
         }
         if (favAdapter != null) favAdapter.setItems(items);
@@ -370,7 +376,7 @@ public class HomeActivity extends AppCompatActivity {
             final int which = i;
             // v16: shortened names in the picker list too.
             String name = MediaItem.shortName(
-                    entries.get(i).split("\\|", 2)[0]);
+                    Prefs.favoriteLabel(entries.get(i)));
             TextView row = (TextView) inflater.inflate(
                     R.layout.dialog_favorite_row, favList, false);
             row.setText(name);
@@ -434,19 +440,15 @@ public class HomeActivity extends AppCompatActivity {
     /** Open one pinned favourite ("label|uri") in the browser,
      *  reusing the saved server login for SMB folders. */
     private void openFavorite(String entry) {
-        String[] parts = entry.split("\\|", 2);
-        String label = parts.length > 0 ? parts[0] : entry;
-        String uri = parts.length > 1 ? parts[1] : "";
+        String label = Prefs.favoriteLabel(entry);
+        String uri = entry.equals(label) ? "" : Prefs.favoriteUri(entry);
         Intent i = new Intent(this, BrowserActivity.class);
         if (uri.startsWith("smb://")) {
             i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_SMB);
-            String host = SmbClient.hostOf(uri);
-            for (String s : prefs.servers()) {
-                String[] p = s.split("\\|", -1);
-                if (p.length >= 4 && p[0].equals(host)) {
-                    i.putExtra(BrowserActivity.EXTRA_SMB_USER, p[2]);
-                    i.putExtra(BrowserActivity.EXTRA_SMB_PASS, p[3]);
-                }
+            String[] creds = prefs.credsFor(SmbClient.hostOf(uri));
+            if (creds != null) {
+                i.putExtra(BrowserActivity.EXTRA_SMB_USER, creds[0]);
+                i.putExtra(BrowserActivity.EXTRA_SMB_PASS, creds[1]);
             }
         } else {
             i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_INTERNAL);
@@ -456,36 +458,25 @@ public class HomeActivity extends AppCompatActivity {
         startActivity(i);
     }
 
-    /** Count videos under internal storage, capped so low-end devices stay smooth.
+    /** Count videos under internal storage (VideoIndex, v3.4).
      *  @param fromRefresh true when the user tapped refresh — on completion
      *  the spin stops and the status line is updated (v7). */
     private void countVideos(final boolean fromRefresh) {
+        countedWithNomedia = prefs.showNomediaVideos();
         new Thread(new Runnable() {
             @Override public void run() {
-                final int[] count = {0};
-                countRecursive(Environment.getExternalStorageDirectory(), count, 0);
+                // v3.4: the same source as the All Videos list
+                // (VideoIndex), so the two numbers always agree.
+                final int[] count = {VideoIndex.count(HomeActivity.this)};
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        // v3.4: Home may have closed while counting.
+                        if (isFinishing() || isDestroyed()) return;
                         allVideosCount.setText(count[0] + " videos");
                         if (fromRefresh) finishRefreshFeedback(count[0]);
                     }
                 });
             }
         }).start();
-    }
-
-    private void countRecursive(File dir, int[] count, int depth) {
-        if (dir == null || depth > 4 || count[0] > 2000) return;
-        File[] files = dir.listFiles();
-        if (files == null) return;
-        for (File f : files) {
-            if (count[0] > 2000) return;
-            if (f.isDirectory()) {
-                if (!f.getName().startsWith(".")) countRecursive(f, count, depth + 1);
-            } else {
-                MediaItem m = new MediaItem(f.getName(), f.getAbsolutePath(), false, false, 0);
-                if (m.isVideo()) count[0]++;
-            }
-        }
     }
 }

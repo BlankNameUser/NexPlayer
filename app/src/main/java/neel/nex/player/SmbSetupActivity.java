@@ -147,6 +147,8 @@ public class SmbSetupActivity extends AppCompatActivity {
             @Override public void onProgress(final String step) {
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        // v3.4: the screen may have closed while the work ran.
+                        if (isFinishing() || isDestroyed()) return;
                         if (showingShares && status != null) status.setText(step);
                     }
                 });
@@ -351,11 +353,7 @@ public class SmbSetupActivity extends AppCompatActivity {
 
     /** v12: refresh the "Saved login" markers on the server rows. */
     private void refreshSavedHosts() {
-        Set<String> hosts = new java.util.HashSet<>();
-        for (String e : new Prefs(this).servers()) {
-            String[] p = e.split("\\|", -1);
-            if (p.length > 0 && !p[0].isEmpty()) hosts.add(p[0]);
-        }
+        Set<String> hosts = new Prefs(this).savedHosts();
         if (adapter != null) {
             adapter.setSavedHosts(hosts);
             adapter.notifyDataSetChanged();
@@ -411,6 +409,8 @@ public class SmbSetupActivity extends AppCompatActivity {
                 final List<SmbClient.SmbServer> quick = smb.scanServersQuick(SmbSetupActivity.this);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        // v3.4: the screen may have closed while the work ran.
+                        if (isFinishing() || isDestroyed()) return;
                         // v11 fix 4: the user may have tapped a server
                         // and be mid-flow on the SHARES level by now —
                         // never yank the UI back to the server list.
@@ -428,9 +428,8 @@ public class SmbSetupActivity extends AppCompatActivity {
                     }
                 });
                 final List<SmbClient.SmbServer> found = smb.scanServers(SmbSetupActivity.this);
-                Set<String> saved = new Prefs(SmbSetupActivity.this).servers();
-                for (String s : saved) {
-                    String host = s.split("\\|", -1)[0];
+                Set<String> saved = new Prefs(SmbSetupActivity.this).savedHosts();
+                for (String host : saved) {
                     boolean known = false;
                     for (SmbClient.SmbServer f : found) {
                         if (f.address.equals(host) || f.name.equalsIgnoreCase(host)) { known = true; break; }
@@ -449,6 +448,8 @@ public class SmbSetupActivity extends AppCompatActivity {
                 SmbClient.cacheServers(SmbSetupActivity.this, found);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        // v3.4: the screen may have closed while the work ran.
+                        if (isFinishing() || isDestroyed()) return;
                         // v11 fix 4: same guard as phase 1 — if the user
                         // is on the shares level, update only the Prefs
                         // cache (done above), never the visible list.
@@ -563,6 +564,8 @@ public class SmbSetupActivity extends AppCompatActivity {
                 final String fDiag = diag;
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        // v3.4: the screen may have closed while the work ran.
+                        if (isFinishing() || isDestroyed()) return;
                         shareRows.clear();
                         shareRows.addAll(fShares);
                         shareAdapter.notifyDataSetChanged();

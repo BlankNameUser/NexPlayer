@@ -171,7 +171,7 @@ public class SmbClient {
         return "min " + (preferSmb1 ? "SMB1" : "SMB202") + ", max SMB311, responseTimeout 3000ms, "
                 + "soTimeout 3000ms, signingPreferred false, "
                 + "ipcSigningEnforced false, useExtendedSecurity true, "
-                + "disablePlainTextPasswords false, laddr = device LAN IP, "
+                + "disablePlainTextPasswords true, laddr = device LAN IP, "
                 + "context built on a background thread";
     }
 
@@ -304,7 +304,10 @@ public class SmbClient {
         p.setProperty("jcifs.smb.client.signingPreferred", "false");
         p.setProperty("jcifs.smb.client.ipcSigningEnforced", "false");
         p.setProperty("jcifs.smb.client.useExtendedSecurity", "true");
-        p.setProperty("jcifs.smb.client.disablePlainTextPasswords", "false");
+        // v3.4: NEVER send a password in plain text, even if a
+        // server asks for it — a fake server on the Wi-Fi could ask
+        // just to collect it. Real servers use NTLM.
+        p.setProperty("jcifs.smb.client.disablePlainTextPasswords", "true");
         // v12: 5 s (was 10 s) — a LAN server that does not answer
         // negotiate in 5 s is not going to answer in 10 s either, and
         // every JCIFS domain retry multiplies the wait.
@@ -495,7 +498,7 @@ public class SmbClient {
                     if (b != null && b.length == 4) return a.getHostAddress();
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("read network interfaces", e); }
         return null;
     }
 
@@ -703,7 +706,7 @@ public class SmbClient {
         try { pool.awaitTermination(12, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
 
         // 2) mDNS _smb._tcp (runs in parallel, ~4 s).
-        try { discoverMdns(ctx, found); } catch (Exception ignored) {}
+        try { discoverMdns(ctx, found); } catch (Exception e) { NexLog.survived("mDNS discovery", e); }
 
         // 3) NetBIOS browse supplement (names only).
         for (String name : listServers()) {
@@ -1050,7 +1053,7 @@ public class SmbClient {
                 jcifs.Address a = ctx.getNameServiceClient().getByName(name);
                 if (a != null) return a.getHostAddress();
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("resolve server name", e); }
         return null;
     }
 
@@ -1074,9 +1077,9 @@ public class SmbClient {
                                     String name = sanitizeHostName(s.getServiceName());
                                     if (ip != null) found.put(ip, new SmbServer(name != null ? name : ip, ip));
                                 }
-                            } catch (Exception ignored) {}
+                            } catch (Exception e) { NexLog.survived("resolve mDNS service", e); }
                         }
-                    }); } catch (Exception ignored) {}
+                    }); } catch (Exception e) { NexLog.survived("start mDNS resolve", e); }
                 }
                 @Override public void onServiceLost(NsdServiceInfo service) {}
             };
@@ -1087,7 +1090,7 @@ public class SmbClient {
             // not wait for them. Give pending resolves a moment to land
             // before scanServers() returns, or their names are lost.
             try { Thread.sleep(800); } catch (InterruptedException ignored) {}
-        } catch (Exception ignored) {}
+        } catch (Exception e) { NexLog.survived("mDNS discovery", e); }
     }
 
     // ------------------------------------------------------------- shares
@@ -1280,17 +1283,21 @@ public class SmbClient {
         return (d == null || d.isEmpty()) ? "" : " [error: " + d + "]";
     }
 
-    /** Masked password fingerprint for the diagnostics (v10): the LENGTH
-     *  plus the first and last characters ONLY — enough to prove the
-     *  password was not truncated or double-encoded on its way to the
-     *  server, without ever writing the password value anywhere. The
-     *  diagnostics are shown to the user himself (his own password), and
-     *  the middle stays hidden. */
+    /** Masked password fingerprint for the diagnostics: enough to
+     *  prove the password was not truncated or double-encoded on its
+     *  way to the server. v3.4: the LENGTH plus the first 4 hex
+     *  digits of its SHA-256 — it used to show the first and last
+     *  characters, and this text is shown on screen and can be
+     *  copied to the clipboard. */
     public static String fingerprint(String pass) {
         if (pass == null || pass.isEmpty()) return "no password";
-        int len = pass.length();
-        return "len=" + len + " first='" + pass.charAt(0)
-                + "' last='" + pass.charAt(len - 1) + "'";
+        String hash = "????";
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(pass.getBytes("UTF-8"));
+            hash = String.format(java.util.Locale.US, "%02x%02x", d[0] & 0xff, d[1] & 0xff);
+        } catch (Exception ignored) {}
+        return "len=" + pass.length() + " sha256=" + hash + "…";
     }
 
     // -------------------------------------------------------------- files
@@ -1574,8 +1581,13 @@ public class SmbClient {
                 if (b == '%' && i + 2 < bytes.length) {
                     int hi = Character.digit((char) bytes[i + 1], 16);
                     int lo = Character.digit((char) bytes[i + 2], 16);
-                    if (hi >= 0 && lo >= 0) {
-                        out.write((hi << 4) | lo);
+                    int v = (hi << 4) | lo;
+                    // v3.4: an encoded '/' or '\' stays encoded — SMB
+                    // names can never contain either, so decoding one
+                    // could only invent a path separator that is not
+                    // in the real path.
+                    if (hi >= 0 && lo >= 0 && v != '/' && v != '\\') {
+                        out.write(v);
                         i += 2;
                         continue;
                     }

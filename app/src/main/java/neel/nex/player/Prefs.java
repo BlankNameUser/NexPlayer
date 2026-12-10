@@ -19,11 +19,6 @@ import java.util.Set;
 public class Prefs {
     private static final String TAG = "NexPlayerPrefs";
     private static final String NAME = "nexplayer";
-    // v3.4: the saved SMB logins live in this SEPARATE encrypted
-    // prefs file, not in the plain "nexplayer" file (see servers()
-    // below). The file name is fixed; the key lives in the Android
-    // Keystore and never travels with the file (see secureSp()).
-    private static final String SECURE_NAME = "nexplayer_secure";
     public static final String KEY_FIRST_RUN = "first_run_done";
     public static final String KEY_THEME = "theme"; // "white" (default) or "dark"
     public static final String KEY_HW = "hw";       // "full" (default), "decoding", "auto", "disabled"
@@ -49,7 +44,21 @@ public class Prefs {
     // the wrong fix (Neel wants first-added-first). Same storage
     // approach as history_json / folder_subtitle_json.
     public static final String KEY_FAVORITES_JSON = "favorites_json";
-    public static final String KEY_SERVERS = "servers";     // entries "host|share|user|pass"
+    // LEGACY (pre-3.4): plain-text "host|share|user|pass" entries.
+    // Read ONCE by migrateServersOnce() and then deleted.
+    static final String KEY_SERVERS = "servers";
+    // Saved logins live in their own file, excluded from backup:
+    // JSON array of {"host","share","user","pass"}, pass sealed by
+    // SecretStore.
+    static final String LOGINS_NAME = "nexplayer_logins";
+    static final String KEY_SERVERS_JSON = "servers_json";
+    // LEGACY (3.4-3.5.5): the older login file. Two formats were
+    // written under this name: the released 3.4-3.5.5 builds used
+    // EncryptedSharedPreferences ("servers" string set, encrypted),
+    // the unreleased feature-branch 3.4 used a plain prefs file with
+    // the same JSON as LOGINS_NAME. Read ONCE by migrateServersOnce()
+    // and then deleted.
+    static final String LEGACY_SECURE_NAME = "nexplayer_secure";
     // v8 settings.
     public static final String KEY_PREFER_SMB1 = "prefer_smb1"; // default false since v3.4 (SMB2/3 default); true = force SMB1, escape hatch for old servers
     public static final String KEY_NET_CACHING = "net_caching_ms"; // default 1500, like VLC
@@ -57,6 +66,7 @@ public class Prefs {
     public static final String KEY_SUB_LANG = "sub_lang";     // "en" default, "none" = off
     public static final String KEY_ORIENTATION = "orientation"; // "landscape" default, "automatic", "portrait"
     public static final String KEY_HISTORY_ENABLED = "history_enabled"; // default true
+    public static final String KEY_SHOW_NOMEDIA = "show_nomedia_videos"; // v3.4, default false
     public static final String KEY_SUB_SIZE = "sub_size"; // "small"/"medium"/"large", default medium
     public static final String KEY_SUB_BOLD = "sub_bold"; // default false
     public static final String KEY_CUSTOM_VLC = "custom_vlc"; // free-text libVLC options, one per line
@@ -69,59 +79,12 @@ public class Prefs {
 
     private final SharedPreferences sp;
     private final Context appCtx;
-    // v3.4: lazily created encrypted prefs (see secureSp()). Null
-    // means "not tried yet"; secureFailed sticks once creation has
-    // failed, so every call does not retry the Keystore forever.
-    private SharedPreferences secureSp;
-    private boolean secureFailed;
+    private final SharedPreferences secure;
 
     public Prefs(Context ctx) {
         appCtx = ctx.getApplicationContext();
         sp = appCtx.getSharedPreferences(NAME, Context.MODE_PRIVATE);
-    }
-
-    /** v3.4: the encrypted store for saved SMB logins, or null when
-     *  encryption is unavailable on this device. Created lazily on
-     *  first use (MasterKey + EncryptedSharedPreferences touch the
-     *  Keystore and disk, so they must never run in a field
-     *  initializer — same rule as the v1.6 JCIFS lesson). The key
-     *  is AES256_GCM in the Android Keystore (API 23+, minSdk 23
-     *  since v3.4); the encrypted file is useless without it.
-     *  Two failure modes, both handled, never a crash:
-     *  - the file exists but cannot be decrypted (e.g. restored
-     *    from an auto-backup onto another device, where the key
-     *    does not travel): the corrupt file is deleted and a
-     *    fresh store is created — the user signs in again once,
-     *    exactly like a fresh install.
-     *  - the Keystore itself cannot be used: null is returned
-     *    and callers fall back to the plain prefs (the pre-v3.4
-     *    behaviour) so the app keeps working. */
-    private synchronized SharedPreferences secureSp() {
-        if (secureSp != null) return secureSp;
-        if (secureFailed) return null;
-        try {
-            MasterKey key = new MasterKey.Builder(appCtx)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
-            secureSp = EncryptedSharedPreferences.create(appCtx, SECURE_NAME, key,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
-            return secureSp;
-        } catch (Exception e) {
-            Log.w(TAG, "Encrypted prefs unusable, deleting and retrying once: " + e);
-            try {
-                appCtx.deleteSharedPreferences(SECURE_NAME);
-                MasterKey key = new MasterKey.Builder(appCtx)
-                        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
-                secureSp = EncryptedSharedPreferences.create(appCtx, SECURE_NAME, key,
-                        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
-                return secureSp;
-            } catch (Exception e2) {
-                Log.e(TAG, "Encrypted prefs unavailable, falling back to plain prefs", e2);
-                secureFailed = true;
-                return null;
-            }
-        }
+        secure = appCtx.getSharedPreferences(LOGINS_NAME, Context.MODE_PRIVATE);
     }
 
     public boolean isFirstRunDone() { return sp.getBoolean(KEY_FIRST_RUN, false); }
@@ -210,6 +173,50 @@ public class Prefs {
         return entry != null && favorites().contains(entry);
     }
 
+    /** v3.4: a folder is pinned if ANY favourite points at its URI,
+     *  whatever title it was pinned under. Matching on "title|uri"
+     *  let the same folder be pinned twice when it was opened under
+     *  a different title. */
+    public boolean isFavoriteUri(String uri) {
+        if (uri == null) return false;
+        for (String e : favorites()) if (uri.equals(favoriteUri(e))) return true;
+        return false;
+    }
+
+    /** v3.4: unpin every favourite that points at this URI. */
+    public void removeFavoriteUri(String uri) {
+        if (uri == null) return;
+        List<String> favs = favorites();
+        boolean changed = false;
+        for (java.util.Iterator<String> it = favs.iterator(); it.hasNext(); ) {
+            if (uri.equals(favoriteUri(it.next()))) { it.remove(); changed = true; }
+        }
+        if (changed) setFavorites(favs);
+    }
+
+    /** The URI part of a "label|uri" favourite. A folder name may
+     *  itself contain '|', so the separator is the '|' that starts
+     *  the URI ("|smb://" or "|/"); plain lastIndexOf/first-split
+     *  is only the fallback for anything else. */
+    static String favoriteUri(String entry) {
+        int bar = favoriteSeparator(entry);
+        return bar < 0 ? entry : entry.substring(bar + 1);
+    }
+
+    /** The label part of a "label|uri" favourite. */
+    static String favoriteLabel(String entry) {
+        int bar = favoriteSeparator(entry);
+        return bar < 0 ? entry : entry.substring(0, bar);
+    }
+
+    private static int favoriteSeparator(String entry) {
+        if (entry == null) return -1;
+        int bar = entry.indexOf("|smb://");
+        if (bar < 0) bar = entry.indexOf("|/");
+        if (bar < 0) bar = entry.indexOf('|');
+        return bar;
+    }
+
     /** One-time migration from the old unordered string set
      *  (KEY_FAVORITES) to the ordered JSON array. Runs lazily
      *  on the first favorites() read after the update, and
@@ -236,93 +243,211 @@ public class Prefs {
         setFavorites(ordered);
     }
 
-    /** v3.4: saved servers ("host|share|user|pass") are stored
-     *  ENCRYPTED in the secure prefs (see secureSp()), never in
-     *  the plain prefs. The one exception is the migration below:
-     *  a pre-v3.4 install has the set in the plain prefs, and it
-     *  is carried over lazily on the first read — then the plain
-     *  key is deleted, so the password stops existing in
-     *  plaintext anywhere on disk. If encryption is unavailable
-     *  (secureSp() null), the plain prefs are used exactly as
-     *  before v3.4, so the app keeps working. Callers see no
-     *  difference: same entries, same format, same methods. */
-    public Set<String> servers() {
-        SharedPreferences secure = secureSp();
-        if (secure == null) return new HashSet<>(sp.getStringSet(KEY_SERVERS, new HashSet<>()));
-        migrateServersOnce(secure);
-        return new HashSet<>(secure.getStringSet(KEY_SERVERS, new HashSet<>()));
-    }
+    // ---- v3.4 saved server logins ----
+    //
+    // Stored in their OWN preferences file (LOGINS_NAME), which is
+    // excluded from cloud backup and device transfer
+    // (res/xml/backup_rules.xml, res/xml/data_extraction_rules.xml).
+    // Format: a JSON array of {"host","share","user","pass"} objects,
+    // so a '|' in any field round-trips intact (the old
+    // "host|share|user|pass" string cut a password like "ab|cd" to
+    // "ab"). The password is encrypted with a device-only Keystore
+    // key (SecretStore).
 
-    public void setServers(Set<String> v) {
-        SharedPreferences secure = secureSp();
-        if (secure == null) {
-            sp.edit().putStringSet(KEY_SERVERS, v).apply();
-            return;
+    /** One saved login. pass is the plain password. */
+    public static final class SavedServer {
+        public final String host, share, user, pass;
+        public SavedServer(String host, String share, String user, String pass) {
+            this.host = host == null ? "" : host;
+            this.share = share == null ? "" : share;
+            this.user = user == null ? "" : user;
+            this.pass = pass == null ? "" : pass;
         }
-        migrateServersOnce(secure);
-        secure.edit().putStringSet(KEY_SERVERS, v).apply();
     }
 
-    /** One-time migration of the pre-v3.4 plaintext servers set
-     *  into the encrypted store. Runs lazily on the first
-     *  servers()/setServers() call after the update, and only
-     *  when the encrypted store has no servers key yet:
-     *  - plain set present: every entry is carried over, none
-     *    lost, then the plain key is deleted.
-     *  - plain set absent: nothing to carry — the encrypted
-     *    store stays empty and this runs again harmlessly (two
-     *    contains() checks) until the first server is saved.
-     *  Idempotent: two Prefs instances migrating at once write
-     *  the same set and delete the same key. */
-    private void migrateServersOnce(SharedPreferences secure) {
-        if (secure.contains(KEY_SERVERS)) return;
-        Set<String> old = sp.getStringSet(KEY_SERVERS, null);
-        if (old == null || old.isEmpty()) return;
-        secure.edit().putStringSet(KEY_SERVERS, new HashSet<>(old)).apply();
-        sp.edit().remove(KEY_SERVERS).apply();
+    /** Every saved login, one per host, passwords decrypted. */
+    public List<SavedServer> savedServers() {
+        migrateServersOnce();
+        List<SavedServer> out = new ArrayList<>();
+        for (SavedServer s : parseServersJson(secure.getString(KEY_SERVERS_JSON, "[]"))) {
+            out.add(new SavedServer(s.host, s.share, s.user, SecretStore.reveal(s.pass)));
+        }
+        return out;
     }
 
-    /** Save (or replace) one server entry, keyed by host — one entry per
-     *  host, so a stale empty/guest entry can never shadow real creds.
-     *  Entries are "host|share|user|pass". Empty-user entries are NOT
-     *  saved as credentials: guest is not a saved login. */
+    /** Hosts that have a saved login (names only). */
+    public Set<String> savedHosts() {
+        Set<String> out = new HashSet<>();
+        for (SavedServer s : parseServersJson(storedServersJson())) {
+            if (!s.host.isEmpty()) out.add(s.host);
+        }
+        return out;
+    }
+
+    /** Save (or replace) one server login, keyed by host — one entry
+     *  per host, so a stale guest entry can never shadow real creds.
+     *  Empty-user logins are NOT saved: guest is not a saved login. */
     public void saveServer(String host, String share, String user, String pass) {
         if (host == null || host.isEmpty()) return;
-        Set<String> all = servers();
-        Set<String> kept = new HashSet<>();
-        for (String e : all) {
-            String[] p = e.split("\\|", -1);
-            if (p.length > 0 && !p[0].equals(host)) kept.add(e);
+        List<SavedServer> kept = new ArrayList<>();
+        for (SavedServer s : parseServersJson(storedServersJson())) {
+            if (!s.host.equals(host)) kept.add(s);
         }
         if (user != null && !user.isEmpty()) {
-            kept.add(host + "|" + (share == null ? "" : share) + "|" + user + "|" + (pass == null ? "" : pass));
+            kept.add(new SavedServer(host, share, user, SecretStore.seal(pass)));
         }
-        setServers(kept);
+        writeServers(kept);
     }
 
-    /** Remove every saved entry for a host (used when its creds fail). */
+    /** Remove the saved login for a host (used when its creds fail). */
     public void removeServer(String host) {
         if (host == null) return;
-        Set<String> kept = new HashSet<>();
-        for (String e : servers()) {
-            String[] p = e.split("\\|", -1);
-            if (p.length > 0 && !p[0].equals(host)) kept.add(e);
+        List<SavedServer> kept = new ArrayList<>();
+        for (SavedServer s : parseServersJson(storedServersJson())) {
+            if (!s.host.equals(host)) kept.add(s);
         }
-        setServers(kept);
+        writeServers(kept);
     }
 
     /** [user, pass] saved for a host, or null. Guest/empty-user entries
      *  never count as saved credentials — the user must be asked. */
     public String[] credsFor(String host) {
         if (host == null) return null;
-        String[] best = null;
-        for (String e : servers()) {
-            String[] p = e.split("\\|", -1);
-            if (p.length >= 4 && p[0].equals(host) && p[2] != null && !p[2].isEmpty()) {
-                if (best == null) best = new String[]{p[2], p[3]};
+        for (SavedServer s : parseServersJson(storedServersJson())) {
+            if (s.host.equals(host) && !s.user.isEmpty()) {
+                return new String[]{s.user, SecretStore.reveal(s.pass)};
             }
         }
-        return best;
+        return null;
+    }
+
+    private String storedServersJson() {
+        migrateServersOnce();
+        return secure.getString(KEY_SERVERS_JSON, "[]");
+    }
+
+    /** Entries already carry their stored (sealed) password. */
+    private void writeServers(List<SavedServer> stored) {
+        secure.edit().putString(KEY_SERVERS_JSON, serversToJson(stored)).apply();
+    }
+
+    /** One-time move of every older login store into this one:
+     *  - pre-3.4: "host|share|user|pass" string set in the plain,
+     *    backed-up main prefs file;
+     *  - 3.4-3.5.5 releases: the same string set inside the
+     *    EncryptedSharedPreferences file LEGACY_SECURE_NAME;
+     *  - unreleased feature-branch 3.4: this JSON format, already
+     *    sealed, in a plain prefs file named LEGACY_SECURE_NAME.
+     *  Entries are merged one per host (newest store wins). The old
+     *  copies are removed only after the new store is on disk. */
+    private void migrateServersOnce() {
+        if (secure.contains(KEY_SERVERS_JSON)) return;
+        java.util.LinkedHashMap<String, SavedServer> byHost = new java.util.LinkedHashMap<>();
+        for (SavedServer s : parseLegacyServers(sp.getStringSet(KEY_SERVERS, null))) {
+            byHost.put(s.host, new SavedServer(s.host, s.share, s.user, SecretStore.seal(s.pass)));
+        }
+        boolean hadLegacyFile = new java.io.File(appCtx.getApplicationInfo().dataDir,
+                "shared_prefs/" + LEGACY_SECURE_NAME + ".xml").exists();
+        if (hadLegacyFile) {
+            SharedPreferences plainOld = appCtx.getSharedPreferences(LEGACY_SECURE_NAME, Context.MODE_PRIVATE);
+            String oldJson = plainOld.getString(KEY_SERVERS_JSON, null);
+            if (oldJson != null) {
+                for (SavedServer s : parseServersJson(oldJson)) {
+                    if (!s.user.isEmpty()) byHost.put(s.host, s); // pass already sealed
+                }
+            } else {
+                for (SavedServer s : parseLegacyServers(readEncryptedLegacyServers())) {
+                    byHost.put(s.host, new SavedServer(s.host, s.share, s.user, SecretStore.seal(s.pass)));
+                }
+            }
+        }
+        // commit(), not apply(): the old copies must not be removed
+        // before the new store is safely on disk.
+        if (secure.edit().putString(KEY_SERVERS_JSON,
+                serversToJson(new ArrayList<>(byHost.values()))).commit()) {
+            sp.edit().remove(KEY_SERVERS).apply();
+            if (hadLegacyFile) {
+                appCtx.getSharedPreferences(LEGACY_SECURE_NAME, Context.MODE_PRIVATE)
+                        .edit().clear().commit();
+                new java.io.File(appCtx.getApplicationInfo().dataDir,
+                        "shared_prefs/" + LEGACY_SECURE_NAME + ".xml").delete();
+            }
+        }
+    }
+
+    /** The "servers" set from the 3.4-3.5.5 EncryptedSharedPreferences
+     *  file, or null if it cannot be opened (e.g. the Keystore key is
+     *  gone): then those logins are simply asked for again. */
+    private Set<String> readEncryptedLegacyServers() {
+        try {
+            MasterKey key = new MasterKey.Builder(appCtx)
+                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
+            SharedPreferences old = EncryptedSharedPreferences.create(appCtx, LEGACY_SECURE_NAME, key,
+                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+            return old.getStringSet(KEY_SERVERS, null);
+        } catch (Exception e) {
+            Log.w(TAG, "3.4-3.5.5 encrypted logins unreadable; user signs in again: " + e);
+            return null;
+        }
+    }
+
+    /** Parse the pre-3.4 string set. Only the first three '|' are
+     *  separators: everything after the third belongs to the
+     *  password, so a saved "ab|cd" password is recovered in full.
+     *  Guest (empty-user) and host-less entries are dropped, the
+     *  same rule saveServer always applied; saveServer also kept
+     *  one entry per host, so the first one seen is kept. */
+    static List<SavedServer> parseLegacyServers(Set<String> legacy) {
+        List<SavedServer> out = new ArrayList<>();
+        if (legacy == null) return out;
+        Set<String> seen = new HashSet<>();
+        for (String e : legacy) {
+            if (e == null) continue;
+            String[] p = e.split("\\|", 4);
+            if (p.length < 3 || p[0].isEmpty() || p[2].isEmpty()) continue;
+            if (!seen.add(p[0])) continue;
+            out.add(new SavedServer(p[0], p[1], p[2], p.length > 3 ? p[3] : ""));
+        }
+        return out;
+    }
+
+    /** Parse the JSON store. Bad JSON or bad entries are skipped,
+     *  never a crash — the user is simply asked to sign in again. */
+    static List<SavedServer> parseServersJson(String json) {
+        List<SavedServer> out = new ArrayList<>();
+        if (json == null || json.isEmpty()) return out;
+        try {
+            JSONArray a = new JSONArray(json);
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.optJSONObject(i);
+                if (o == null) continue;
+                String host = o.optString("host", "");
+                if (host.isEmpty()) continue;
+                out.add(new SavedServer(host, o.optString("share", ""),
+                        o.optString("user", ""), o.optString("pass", "")));
+            }
+        } catch (JSONException ignored) {
+            // Corrupt store — treat as no saved logins.
+        }
+        return out;
+    }
+
+    static String serversToJson(List<SavedServer> servers) {
+        JSONArray a = new JSONArray();
+        try {
+            for (SavedServer s : servers) {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("host", s.host);
+                o.put("share", s.share);
+                o.put("user", s.user);
+                o.put("pass", s.pass);
+                a.put(o);
+            }
+        } catch (JSONException ignored) {
+            // put() only throws for NaN numbers; strings never do.
+        }
+        return a.toString();
     }
 
     // ---- v8 settings ----
@@ -363,6 +488,13 @@ public class Prefs {
     public boolean historyEnabled() { return sp.getBoolean(KEY_HISTORY_ENABLED, true); }
     public void setHistoryEnabled(boolean v) { sp.edit().putBoolean(KEY_HISTORY_ENABLED, v).apply(); }
 
+    /** v3.4: All Videos also lists videos inside folders that hold a
+     *  .nomedia file (Android's media catalogue skips them). Default
+     *  false — those folders are usually app caches, stickers and
+     *  private media people do not want in a video list. */
+    public boolean showNomediaVideos() { return sp.getBoolean(KEY_SHOW_NOMEDIA, false); }
+    public void setShowNomediaVideos(boolean v) { sp.edit().putBoolean(KEY_SHOW_NOMEDIA, v).apply(); }
+
     /** Subtitle size: "small"/"medium"/"large". Default "medium". */
     public String subSize() { return sp.getString(KEY_SUB_SIZE, "medium"); }
     public void setSubSize(String v) { sp.edit().putString(KEY_SUB_SIZE, v == null ? "medium" : v).apply(); }
@@ -378,6 +510,14 @@ public class Prefs {
     /** Verbose/debug libVLC logs to a file in the cache dir. Default false. */
     public boolean verboseLogs() { return sp.getBoolean(KEY_VERBOSE, false); }
     public void setVerboseLogs(boolean v) { sp.edit().putBoolean(KEY_VERBOSE, v).apply(); }
+
+    /** v3.4: delete the verbose libVLC log (cache/vlc.log, written by
+     *  PlayerActivity). It can contain play URIs with the SMB login
+     *  embedded, so it must not outlive the verbose setting. */
+    public static void deleteVlcLog(Context ctx) {
+        try { new java.io.File(ctx.getCacheDir(), "vlc.log").delete(); }
+        catch (Exception e) { NexLog.survived("delete vlc.log", e); }
+    }
 
     // ---- v10 fast discovery ----
 

@@ -37,7 +37,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Folder browser — internal storage, Local Network (SMB servers/shares) and
@@ -306,6 +305,8 @@ public class BrowserActivity extends AppCompatActivity {
             @Override public void onProgress(final String step) {
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        // v3.4: the screen may have closed while the work ran.
+                        if (isFinishing() || isDestroyed()) return;
                         if (loading && emptyView != null) {
                             emptyView.setVisibility(View.VISIBLE);
                             emptyView.setText(step);
@@ -600,8 +601,10 @@ public class BrowserActivity extends AppCompatActivity {
         // APPENDS at the end (first pinned = first shown),
         // unpinning removes just that entry and keeps the
         // rest in place.
-        if (prefs.isFavorite(entry)) {
-            prefs.removeFavorite(entry);
+        // v3.4: matched on the URI alone, so the same folder opened
+        // under a different title is still recognised as pinned.
+        if (prefs.isFavoriteUri(currentUri)) {
+            prefs.removeFavoriteUri(currentUri);
             added = false;
         } else {
             prefs.addFavorite(entry);
@@ -634,8 +637,7 @@ public class BrowserActivity extends AppCompatActivity {
     private void updatePinButton() {
         android.widget.ImageButton star = findViewById(R.id.btnPin);
         if (star == null || currentUri == null) return;
-        String title = ((TextView) findViewById(R.id.tvTitle)).getText().toString();
-        boolean pinned = new Prefs(this).isFavorite(title + "|" + currentUri);
+        boolean pinned = new Prefs(this).isFavoriteUri(currentUri);
         star.setImageResource(pinned ? R.drawable.ic_star : R.drawable.ic_star_outline);
         star.setContentDescription(pinned ? "Remove from favorites" : "Pin to home");
     }
@@ -1544,6 +1546,31 @@ public class BrowserActivity extends AppCompatActivity {
                 if (parent != null) folderUri = parent.getAbsolutePath();
             }
             i.putExtra(PlayerActivity.EXTRA_FOLDER_URI, folderUri);
+            if (mode == MODE_ALL_VIDEOS && !item.isSmb && item.uri != null) {
+                // v3.4: All Videos has no folder listing to search, so
+                // the video's folder is read from disk — on a
+                // background thread, never the UI thread (a big folder
+                // or slow storage used to stutter the tap).
+                final Intent fi = i;
+                final MediaItem video = item;
+                final ArrayList<String> listed = collectSubtitles(item); // UI thread: reads the adapter
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        final ArrayList<String> subs = new ArrayList<>(listed);
+                        for (String u : siblingSubtitles(video)) {
+                            if (!subs.contains(u)) subs.add(u);
+                        }
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (isFinishing() || isDestroyed()) return;
+                                fi.putStringArrayListExtra(PlayerActivity.EXTRA_SUBTITLES, subs);
+                                startActivity(fi);
+                            }
+                        });
+                    }
+                }, "nex-subs").start();
+                return;
+            }
             startActivity(i);
         }
     }
@@ -1591,26 +1618,28 @@ public class BrowserActivity extends AppCompatActivity {
                 if (!it.name.startsWith(base)) continue;
                 out.add(it.isSmb ? SmbClient.playUri(it.uri, smbUser, smbPass) : it.uri);
             }
-            // v2.5.8-phone: All Videos mode has no folder listing in
-            // the adapter (the list is flat, from many folders), so
-            // the loop above finds nothing and external subtitles
-            // would silently stop attaching. Scan the video's own
-            // folder on disk instead — local videos only.
-            if (mode == MODE_ALL_VIDEOS && !video.isSmb && video.uri != null) {
-                File parent = new File(video.uri).getParentFile();
-                if (parent != null) {
-                    File[] sibs = parent.listFiles();
-                    if (sibs != null) {
-                        for (File s : sibs) {
-                            if (s.isDirectory() || !isSubtitle(s.getName())) continue;
-                            if (!s.getName().startsWith(base)) continue;
-                            String u = s.getAbsolutePath();
-                            if (!out.contains(u)) out.add(u);
-                        }
-                    }
-                }
-            }
         } catch (Exception ignored) {}
+        return out;
+    }
+
+    /** v2.5.8-phone: All Videos mode has no folder listing in the
+     *  adapter (the list is flat, from many folders), so subtitles
+     *  are found by reading the video's own folder on disk — local
+     *  videos only. Disk I/O: call it off the UI thread (v3.4). */
+    private static ArrayList<String> siblingSubtitles(MediaItem video) {
+        ArrayList<String> out = new ArrayList<>();
+        if (video.isSmb || video.uri == null) return out;
+        String base = video.name;
+        int dot = base.lastIndexOf('.');
+        if (dot > 0) base = base.substring(0, dot);
+        File parent = new File(video.uri).getParentFile();
+        File[] sibs = parent == null ? null : parent.listFiles();
+        if (sibs == null) return out;
+        for (File s : sibs) {
+            if (s.isDirectory() || !isSubtitle(s.getName())) continue;
+            if (!s.getName().startsWith(base)) continue;
+            out.add(s.getAbsolutePath());
+        }
         return out;
     }
 
@@ -1645,6 +1674,8 @@ public class BrowserActivity extends AppCompatActivity {
                 final String fDiag = diag;
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        // v3.4: the screen may have closed while the work ran.
+                        if (isFinishing() || isDestroyed()) return;
                         loading = false;
                         // v2.5.8-phone: All Videos shows the live
                         // search filter, not the raw scan — the full
@@ -2293,6 +2324,8 @@ public class BrowserActivity extends AppCompatActivity {
                 }
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
+                        // v3.4: the screen may have closed while the work ran.
+                        if (isFinishing() || isDestroyed()) return;
                         loading = false;
                         adapter.setItems(items);
                         updateLastPlayedChip(); // shares are folders — hides the chip
@@ -2407,10 +2440,7 @@ public class BrowserActivity extends AppCompatActivity {
             // card on Home already opens SmbSetupActivity, which
             // scans and saves the server. This list is now just the
             // saved servers. Scan discovery itself is untouched.
-            Set<String> servers = new Prefs(this).servers();
-            for (String s : servers) {
-                String[] p = s.split("\\|", -1);
-                String host = p[0];
+            for (String host : new Prefs(this).savedHosts()) {
                 // v3: show the hostname the server emits (a Windows PC /
                 // the home router), not a bare IP, when one is known.
                 String label = SmbClient.displayNameFor(host);
@@ -2424,9 +2454,10 @@ public class BrowserActivity extends AppCompatActivity {
             // A server-root URI (smb://host/) returns its shares here.
             out.addAll(smb.listFiles(BrowserActivity.this, currentUri, smbUser, smbPass));
         } else if (mode == MODE_ALL_VIDEOS) {
-            // v2.5.8-phone: the flat All Videos list (see
-            // scanAllVideos) — one list, most recent first.
-            out.addAll(scanAllVideos());
+            // v2.5.8-phone: the flat All Videos list — one list,
+            // most recent first. v3.4: read from Android's media
+            // catalogue (VideoIndex) instead of a depth-4 walk.
+            out.addAll(VideoIndex.allVideos(BrowserActivity.this));
         } else {
             File dir = new File(currentUri == null ? "/" : currentUri);
             File[] files = dir.listFiles();
@@ -2450,53 +2481,12 @@ public class BrowserActivity extends AppCompatActivity {
         return out;
     }
 
-    /** v2.5.8-phone: All Videos — ONE flat list of every video
-     *  under internal storage, most recent first. The walk is the
-     *  SAME as HomeActivity's count (depth ≤ 4, cap 2000, dot-dirs
-     *  skipped, same isVideo() predicate), so the home card's
-     *  "229 videos" count and this list always agree. Scope is
-     *  LOCAL internal storage only — the count never covered SMB,
-     *  and neither does this list. Runs on the load() worker
-     *  thread, never the UI thread. Sorted by last-modified, newest
-     *  first (ties: natural name order). */
-    private List<MediaItem> scanAllVideos() {
-        List<File> found = new ArrayList<>();
-        collectVideosRecursive(Environment.getExternalStorageDirectory(), found, 0);
-        Collections.sort(found, new Comparator<File>() {
-            @Override public int compare(File a, File b) {
-                int c = Long.compare(b.lastModified(), a.lastModified());
-                if (c != 0) return c;
-                return naturalCompare(a.getName(), b.getName());
-            }
-        });
-        List<MediaItem> out = new ArrayList<>();
-        for (File f : found) {
-            out.add(new MediaItem(f.getName(), f.getAbsolutePath(), false, false, f.length()));
-        }
-        return out;
-    }
-
-    private void collectVideosRecursive(File dir, List<File> out, int depth) {
-        if (dir == null || depth > 4 || out.size() > 2000) return;
-        File[] files = dir.listFiles();
-        if (files == null) return;
-        for (File f : files) {
-            if (out.size() > 2000) return;
-            if (f.isDirectory()) {
-                if (!f.getName().startsWith(".")) collectVideosRecursive(f, out, depth + 1);
-            } else {
-                MediaItem m = new MediaItem(f.getName(), f.getAbsolutePath(), false, false, 0);
-                if (m.isVideo()) out.add(f);
-            }
-        }
-    }
-
     /** v2.5.8-phone: All Videos search — filter the full list by
      *  filename, live. Matches the raw name and the humanized
      *  display name (dots/underscores become spaces there), so
      *  "bleach s04" finds "Bleach.S04E10.mkv" too. Empty query
      *  returns the whole list. */
-    private static List<MediaItem> filterVideos(List<MediaItem> src, String query) {
+    static List<MediaItem> filterVideos(List<MediaItem> src, String query) {
         if (src == null) return new ArrayList<>();
         if (query == null || query.trim().isEmpty()) return new ArrayList<>(src);
         String q = query.trim().toLowerCase(java.util.Locale.US);
