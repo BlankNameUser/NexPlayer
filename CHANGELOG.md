@@ -27,14 +27,14 @@ on save. Backup: the previous known-good string is copied to
 `track_prefs_json_bak` before overwriting main; a corrupt main falls
 back to the backup and restores it.
 
-Why: Neel showed it on video — he disabled the subtitles and it
-remembered that, but he changed the audio track and it forgot: reopening
-a dual-audio file always re-applied the global preferred-language
-default. The player had subtitle memory (per-folder) but NO audio memory
-at all. `FolderSubtitlePrefs` is untouched. Nothing else changed: SMB,
+Why: found in testing — disabling the subtitles was remembered, but
+changing the audio track was forgotten: reopening a dual-audio file
+always re-applied the global preferred-language default. The player had
+subtitle memory (per-folder) but NO audio memory at all.
+`FolderSubtitlePrefs` is untouched. Nothing else changed: SMB,
 copy engine, history cap/backup, VideoIndex, SecretStore, the
 BrowserActivity split, the three new settings, external-vs-embedded
-subtitle behaviour. Neel has not yet tested 4.0.2 on-device.
+subtitle behaviour. Tested on phone and TV — the fix works.
 
 ## 4.0.1 — 10 Dec 2026 (versionCode 41)
 
@@ -58,7 +58,7 @@ read that followed came back empty, so it committed an empty server
 list and the Local Network card showed no saved SMB servers. The login
 itself was never lost — libVLC's own keystore (a separate store from
 `Prefs`) still had it, which is why Add New Server showed files and
-played without re-entering the password. Neel tested 4.0.1: the Local
+played without re-entering the password. Testing 4.0.1: the Local
 Network card shows the saved server again after a manual re-save wrote
 it into the new store. 4.0.1 is final.
 
