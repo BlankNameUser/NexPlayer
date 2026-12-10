@@ -29,6 +29,13 @@ public class Prefs {
     public static final String KEY_HW = "hw";       // "full" (default), "decoding", "auto", "disabled"
     public static final String KEY_AUDIO = "audio"; // "audiotrack" (default, v7) or "opensles"
     public static final String KEY_HISTORY = "history_json";
+    /** v3.5.5: backup of the last known-good history_json. On every
+     *  save the previous good string is copied here BEFORE the new
+     *  one overwrites the main, so if the main ever comes back
+     *  unreadable, HistoryStore.load() falls back to this instead
+     *  of wiping the whole history to {}. A single bad write then
+     *  loses at most the very last change, not everything. */
+    public static final String KEY_HISTORY_BAK = "history_json_bak";
     // v1.3 (TV only): per-folder subtitle track preference, JSON object
     // folder URI -> track name (or "__disabled__" = subtitles off).
     // Same storage approach as history_json — no database. Keys are
@@ -136,6 +143,11 @@ public class Prefs {
 
     public String historyJson() { return sp.getString(KEY_HISTORY, "{}"); }
     public void setHistoryJson(String json) { sp.edit().putString(KEY_HISTORY, json).apply(); }
+
+    /** v3.5.5: the backup history string (last known-good). "{}"
+     *  when nothing was ever backed up. */
+    public String historyJsonBak() { return sp.getString(KEY_HISTORY_BAK, "{}"); }
+    public void setHistoryJsonBak(String json) { sp.edit().putString(KEY_HISTORY_BAK, json).apply(); }
 
     /** v1.3 (TV only): per-folder subtitle preference JSON (see
      *  KEY_FOLDER_SUBS). "{}" when nothing was ever picked. */
