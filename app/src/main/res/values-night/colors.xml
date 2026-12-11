@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Dark theme — same Facebook/Messenger inspiration, dark variant. -->
-    <color name="nex_blue">#0084FF</color>
-    <color name="nex_blue_dark">#4DA3FF</color>
-    <color name="nex_blue_light">#1B2A3D</color>
+    <!-- 4.1: Dark theme, exactly the design's Dark page. -->
     <color name="nex_bg">#18191A</color>
     <color name="nex_card">#242526</color>
     <color name="nex_text">#E4E6EB</color>
     <color name="nex_text_secondary">#B0B3B8</color>
     <color name="nex_divider">#3A3B3C</color>
-    <!-- v2.5.1-phone: pale-red fill for the solid DELETE pill
-         (pill_bg_red), dark variant. -->
+    <color name="nex_blue">#0084FF</color>
+    <color name="nex_accent_fg">#4DA3FF</color>
+    <color name="nex_blue_dark">#4DA3FF</color>
+    <color name="nex_blue_light">#1B2A3D</color>
+    <color name="nex_on_accent">#FFFFFF</color>
     <color name="nex_red_light">#3A2320</color>
+    <color name="nex_muted">#3A3B3C</color>
+    <color name="nex_off">#B0B3B8</color>
 </resources>

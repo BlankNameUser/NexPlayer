@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: dialog surface, nexCard with 24dp corners, 24dp side inset. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:insetLeft="24dp" android:insetRight="24dp"
+    android:insetTop="24dp" android:insetBottom="24dp">
+    <shape android:shape="rectangle">
+        <corners android:radius="24dp"/>
+        <solid android:color="?attr/nexCard"/>
+    </shape>
+</inset>

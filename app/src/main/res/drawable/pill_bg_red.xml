@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- v2.5.1-phone: solid pill background for the selection-bar DELETE
-     button — the red twin of pill_bg. Solid pale-red fill, true capsule,
-     NO stroke, so the corners stay clean and solid instead of grainy.
-     Night-aware via @color/nex_red_light (#FDECEA light / #3A2320 dark). -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <corners android:radius="18dp"/>
-    <solid android:color="@color/nex_red_light"/>
-</shape>

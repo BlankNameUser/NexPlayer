@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Light blue thumbnail tile — the background behind list/grid thumbs
-     and fallback icons. Replaces the old dark navy thumb_placeholder,
-     which rendered as an empty black rectangle whenever a frame could
-     not be extracted. -->
+<!-- 4.1 design token shape: folder / fallback thumbnail tile, 10dp. -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <corners android:radius="12dp"/>
-    <solid android:color="#E7F3FF"/>
+    <corners android:radius="10dp"/>
+    <solid android:color="?attr/nexAccentSoft"/>
 </shape>
