@@ -18,12 +18,13 @@ import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.PopupMenu;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -143,6 +144,13 @@ public class PlayerActivity extends AppCompatActivity {
      *  Passed by BrowserActivity (currentUri); null when the player
      *  was opened without a folder (then no preference applies). */
     public static final String EXTRA_FOLDER_URI = "folder_uri";
+    /** 4.1: ⋮ › Play from start — ignore the saved resume position
+     *  for this open (history is then overwritten as it plays). */
+    public static final String EXTRA_FROM_START = "from_start";
+    /** 4.1: line under the title ("Severance · 1080p"). */
+    public static final String EXTRA_SUB_LINE = "sub_line";
+    /** 4.1: label of the next video in the folder; shows the pill. */
+    public static final String EXTRA_NEXT_TITLE = "next_title";
 
     private LibVLC libVLC;
     private MediaPlayer player;
@@ -204,7 +212,10 @@ public class PlayerActivity extends AppCompatActivity {
     private TextView tvAspectLabel;
     private TextView tvCenterChip;
     private ImageButton btnPlayPause;
-    private ImageButton btnAspect;
+    private View btnAspect;
+    /** 4.1: tools-row Speed / Sleep labels, centre row, Next episode. */
+    private TextView btnSpeed, btnSleep;
+    private View centerControls;
     private ImageButton btnLock;
     private View topBar;
     private View controlsBar;
@@ -215,6 +226,16 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean controlsVisible = true;
     /** True while the user pressed pause themselves (not a track switch). */
     private boolean userPaused = false;
+    /** 4.1: skip forward / back step from Settings (default 10 s). */
+    private long seekStepMs = 10_000L;
+    /** 4.1: while paused, where the last skip went — libVLC's
+     *  getTime() can lag behind a paused seek, so repeated taps add up
+     *  from here instead. -1 = none (playing). */
+    private long pausedSeekTarget = -1;
+    /** 4.1: a muted 0.2 s play to make libVLC draw the new frame after
+     *  a seek while paused; ends paused again (endSeekPreview). */
+    private boolean seekPreview = false;
+    private int previewVolume = 100;
     /** True while the player was auto-paused by an interruption
      *  (onPause) — onResume resumes it. Never set for a deliberate
      *  user pause (see userPaused). */
@@ -258,7 +279,8 @@ public class PlayerActivity extends AppCompatActivity {
                     seekBar.setMax((int) len);
                     seekBar.setProgress((int) t);
                     tvTimeCurrent.setText(fmt(t));
-                    tvTimeTotal.setText(fmt(len));
+                    // 4.1: time LEFT, like the design ("-16:52").
+                    tvTimeTotal.setText("-" + fmt(Math.max(0, len - t)));
                 }
             }
             handler.postDelayed(this, 500);
@@ -297,7 +319,7 @@ public class PlayerActivity extends AppCompatActivity {
         // draws — so the user never sees the portrait box. The cover
         // lifts when the window actually turns landscape (see
         // onConfigurationChanged / maybeStartPlayback).
-        if (portraitCover != null && "landscape".equals(prefs.videoOrientation())
+        if (portraitCover != null && "landscape".equals(videoOrientation())
                 && getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) {
             portraitCover.setVisibility(View.VISIBLE);
         }
@@ -317,6 +339,8 @@ public class PlayerActivity extends AppCompatActivity {
         // v1.3: folder for the per-folder subtitle memory.
         folderUri = getIntent().getStringExtra(EXTRA_FOLDER_URI);
         if (folderUri == null) folderUri = "";
+        // 4.1: Play from start — skip the one resume seek.
+        if (getIntent().getBooleanExtra(EXTRA_FROM_START, false)) seekedToResume = true;
         // v9: history is keyed by the credential-stripped URI (see
         // historyKey) — the play URI itself now carries the encoded
         // userinfo (VLC's method), which must never be stored.
@@ -338,14 +362,43 @@ public class PlayerActivity extends AppCompatActivity {
         seekBar = findViewById(R.id.seekBar);
         tvTimeCurrent = findViewById(R.id.tvTimeCurrent);
         tvTimeTotal = findViewById(R.id.tvTimeTotal);
-        tvAspectLabel = findViewById(R.id.tvAspectLabel);
+        tvAspectLabel = findViewById(R.id.btnAspect);
         tvCenterChip = findViewById(R.id.tvCenterChip);
         btnPlayPause = findViewById(R.id.btnPlayPause);
         btnAspect = findViewById(R.id.btnAspect);
         btnLock = findViewById(R.id.btnLock);
         topBar = findViewById(R.id.topBar);
         controlsBar = findViewById(R.id.controls);
+        centerControls = findViewById(R.id.centerControls);
+        btnSpeed = findViewById(R.id.btnSpeed);
+        btnSleep = findViewById(R.id.btnSleep);
+        // 4.1: "Severance · 1080p" under the title, when the folder
+        // screen knows it.
+        String sub = getIntent().getStringExtra(EXTRA_SUB_LINE);
+        TextView tvSub = findViewById(R.id.tvPlayerSub);
+        if (sub != null && !sub.isEmpty()) { tvSub.setText(sub); tvSub.setVisibility(View.VISIBLE); }
+        // 4.1: Next episode pill — only when the folder has a next video.
+        final String nextTitle = getIntent().getStringExtra(EXTRA_NEXT_TITLE);
+        View btnNext = findViewById(R.id.btnNextEpisode);
+        if (nextTitle != null && !nextTitle.isEmpty()) {
+            btnNext.setVisibility(View.VISIBLE);
+            btnNext.setContentDescription("Next episode: " + nextTitle);
+            btnNext.setOnClickListener(v -> {
+                savePosition();
+                PlaybackLauncher.playNextRequested = true;
+                finish();
+            });
+        }
         tapOverlay = findViewById(R.id.tapOverlay);
+        // 4.1: keep the top bar and the bottom controls clear of the
+        // camera cutout and of system bars while they show, and fit
+        // the tools row to a portrait screen.
+        ViewCompat.setOnApplyWindowInsetsListener(playerRoot, (v, insets) -> {
+            lastInsets = insets;
+            layoutForScreen();
+            return insets;
+        });
+        layoutForScreen();
         videoLayout = findViewById(R.id.videoLayout);
 
         // v13: start playback only once the window is landscape
@@ -372,20 +425,24 @@ public class PlayerActivity extends AppCompatActivity {
                 pokeControls();
             }
         });
+        // One top-bar button for Audio & Subtitles: it opens the
+        // two-column panel that holds both track lists.
         findViewById(R.id.btnSubtitles).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showAudioSubtitlesPanel(); pokeControls(); }
-        });
-        // AUDIO is on the main bar (speaker icon next to the CC icon) —
-        // it opens the same two-column Audio & Subtitles panel.
-        findViewById(R.id.btnAudio).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showAudioSubtitlesPanel(); pokeControls(); }
         });
         btnAspect.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { cycleAspect(); pokeControls(); }
         });
-        findViewById(R.id.btnFullscreen).setOnClickListener(new View.OnClickListener() {
+        findViewById(R.id.btnPlayerBack).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finish(); }
         });
+        applySeekStep();
+        findViewById(R.id.btnRewind10).setOnClickListener(v -> { seekBy(-seekStepMs); pokeControls(); });
+        findViewById(R.id.btnForward10).setOnClickListener(v -> { seekBy(seekStepMs); pokeControls(); });
+        findViewById(R.id.btnLockTool).setOnClickListener(v -> lock());
+        btnSpeed.setOnClickListener(v -> { showSpeedDialog(); pokeControls(); });
+        btnSleep.setOnClickListener(v -> { showSleepTimerDialog(); pokeControls(); });
+        findViewById(R.id.btnRotate).setOnClickListener(v -> { toggleRotation(); pokeControls(); });
         findViewById(R.id.btnMore).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showMoreMenu(v); pokeControls(); }
         });
@@ -401,8 +458,9 @@ public class PlayerActivity extends AppCompatActivity {
                     if (hasFocus) pokeControls();
                 }
             };
-            for (int id : new int[]{R.id.btnSubtitles, R.id.btnAudio, R.id.btnAspect,
-                    R.id.btnPlayPause, R.id.btnFullscreen, R.id.btnMore}) {
+            for (int id : new int[]{R.id.btnPlayerBack, R.id.btnSubtitles, R.id.btnMore,
+                    R.id.btnRewind10, R.id.btnPlayPause, R.id.btnForward10,
+                    R.id.btnLockTool, R.id.btnAspect, R.id.btnSpeed, R.id.btnSleep, R.id.btnRotate, R.id.btnNextEpisode}) {
                 View c = findViewById(id);
                 if (c != null) c.setOnFocusChangeListener(keepAlive);
             }
@@ -438,8 +496,8 @@ public class PlayerActivity extends AppCompatActivity {
                         if (tapOverlay == null) return true;
                         float x = e.getX();
                         int w = tapOverlay.getWidth();
-                        if (x < w / 3f) seekBy(-10000);
-                        else if (x > 2f * w / 3f) seekBy(10000);
+                        if (x < w / 3f) seekBy(-seekStepMs);
+                        else if (x > 2f * w / 3f) seekBy(seekStepMs);
                         else togglePlayPause();
                         pokeControls();
                         return true;
@@ -713,6 +771,10 @@ public class PlayerActivity extends AppCompatActivity {
             @Override public void onEvent(MediaPlayer.Event event) {
                 switch (event.type) {
                     case MediaPlayer.Event.Playing:
+                        // 4.1: the paused-seek preview plays for 0.2 s —
+                        // keep showing Play, and keep the seek target.
+                        if (seekPreview) break;
+                        pausedSeekTarget = -1;
                         setPlayIcon(true);
                         // v8: preferred audio/subtitle languages, once per
                         // playback, before any resume seek (tracks only
@@ -827,15 +889,84 @@ public class PlayerActivity extends AppCompatActivity {
         return true;
     }
 
+    // ------------------------------------------------------------ 4.1 screen fit
+
+    private WindowInsetsCompat lastInsets;
+
+    /** Pad the top bar and the bottom controls by the cutout / visible
+     *  system bars, and in portrait tighten the tools row so all of it
+     *  fits: smaller side padding, Next episode as an icon-only pill. */
+    private void layoutForScreen() {
+        if (topBar == null || controlsBar == null) return;
+        boolean portrait = getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_PORTRAIT && !landscapeFallbackApplied;
+        int l = 0, t = 0, r = 0, b = 0;
+        if (lastInsets != null && !landscapeFallbackApplied) {
+            Insets cut = lastInsets.getInsets(WindowInsetsCompat.Type.displayCutout());
+            Insets bars = lastInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+            l = Math.max(cut.left, bars.left);
+            t = Math.max(cut.top, bars.top);
+            r = Math.max(cut.right, bars.right);
+            b = Math.max(cut.bottom, bars.bottom);
+        }
+        int side = dpx(portrait ? 8 : 16);
+        topBar.setPadding(side + l, dpx(12) + t, side + r, topBar.getPaddingBottom());
+        int cSide = dpx(portrait ? 12 : 24);
+        controlsBar.setPadding(cSide + l, controlsBar.getPaddingTop(), cSide + r, dpx(14) + b);
+        int toolPad = dpx(portrait ? 6 : 9);
+        for (int id : new int[]{R.id.btnLockTool, R.id.btnAspect, R.id.btnSpeed, R.id.btnSleep, R.id.btnRotate}) {
+            View tool = findViewById(id);
+            if (tool != null) tool.setPadding(toolPad, tool.getPaddingTop(), toolPad, tool.getPaddingBottom());
+        }
+        TextView next = findViewById(R.id.btnNextEpisode);
+        if (next != null) {
+            next.setText(portrait ? "" : "Next episode");
+            next.setCompoundDrawablePadding(portrait ? 0 : dpx(6));
+            next.setPadding(dpx(portrait ? 10 : 12), 0, dpx(portrait ? 10 : 14), 0);
+        }
+    }
+
+    private int dpx(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
     // ------------------------------------------------------------ v8 orientation
 
     /** Apply the Settings video orientation: "landscape" = force landscape
      *  (default, current behaviour), "automatic" = sensor, "portrait" =
      *  force portrait. Called in onCreate AND onResume. */
+    /** 4.1: the Rotate button's choice for this video only
+     *  ("landscape" / "portrait"); null = follow Settings. */
+    private String orientationOverride = null;
+
+    /** The orientation in force: the Rotate button's, else Settings'. */
+    private String videoOrientation() {
+        if (orientationOverride != null) return orientationOverride;
+        return prefs == null ? "landscape" : prefs.videoOrientation();
+    }
+
+    /** 4.1: Rotate (tools row) — flip between landscape and portrait
+     *  for this video. Settings stay as they are. */
+    private void toggleRotation() {
+        // The in-app landscape fallback (system ignored the request)
+        // looks landscape too, though the window is portrait.
+        boolean nowLandscape = landscapeFallbackApplied
+                || getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        orientationOverride = nowLandscape ? "portrait" : "landscape";
+        // Either way, undo the in-app rotation: portrait wants none, and
+        // landscape is asked of the system again (the fallback can re-run).
+        clearLandscapeFallback();
+        applyOrientation();
+        showCenterChip(nowLandscape ? "Portrait" : "Landscape", 0, 1000);
+        // Rotation lock / OEM quirk: if the system doesn't turn to
+        // landscape, rotate in-app (checkLandscapeFallback re-checks).
+        if (!nowLandscape) handler.postDelayed(this::checkLandscapeFallback, 1500);
+    }
+
     private void applyOrientation() {
         if (prefs == null) return;
         try {
-            String o = prefs.videoOrientation();
+            String o = videoOrientation();
             if ("automatic".equals(o)) {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
             } else if ("portrait".equals(o)) {
@@ -867,7 +998,7 @@ public class PlayerActivity extends AppCompatActivity {
     private void maybeStartPlayback() {
         if (playbackStarted) return;
         handler.removeCallbacks(deferredPlaybackStart);
-        boolean landscapeRequired = prefs != null && "landscape".equals(prefs.videoOrientation());
+        boolean landscapeRequired = prefs != null && "landscape".equals(videoOrientation());
         boolean isLandscape = getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE;
         if (landscapeRequired && !isLandscape) {
@@ -909,9 +1040,10 @@ public class PlayerActivity extends AppCompatActivity {
      *  per playback (guarded by landscapeFallbackApplied). */
     private void checkLandscapeFallback() {
         if (landscapeFallbackApplied || prefs == null || playerRoot == null) return;
-        if (!"landscape".equals(prefs.videoOrientation())) return;
+        if (!"landscape".equals(videoOrientation())) return;
         if (getResources().getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT) return;
         landscapeFallbackApplied = true;
+        layoutForScreen();
         playerRoot.post(new Runnable() {
             @Override public void run() {
                 try {
@@ -951,6 +1083,7 @@ public class PlayerActivity extends AppCompatActivity {
             lp.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT;
             playerRoot.setLayoutParams(lp);
         } catch (Exception ignored) {}
+        layoutForScreen();
     }
 
     // ------------------------------------------------------------ v8 preferred tracks
@@ -1173,6 +1306,12 @@ public class PlayerActivity extends AppCompatActivity {
      *  undo a deliberate pause. */
     private void togglePlayPause() {
         if (player == null) return;
+        if (seekPreview) {
+            userPaused = false;
+            autoPaused = false;
+            endSeekPreviewPlaying();
+            return;
+        }
         if (player.isPlaying()) {
             userPaused = true;
             player.pause();
@@ -1188,15 +1327,88 @@ public class PlayerActivity extends AppCompatActivity {
      *  VLC: "-10s (16:14)" / "+3m (5:50)". */
     private void seekBy(long deltaMs) {
         if (player == null) return;
+        boolean paused = !player.isPlaying() || seekPreview;
         long len = player.getLength();
-        long t = player.getTime() + deltaMs;
+        long base = paused && pausedSeekTarget >= 0 ? pausedSeekTarget : player.getTime();
+        long t = base + deltaMs;
         if (t < 0) t = 0;
         if (len > 0 && t > len) t = len;
         player.setTime(t);
+        // 4.1: move the bar and the times now — the updater only runs
+        // while playing, so a paused seek used to leave them behind.
+        if (len > 0) {
+            seekBar.setMax((int) len);
+            seekBar.setProgress((int) t);
+            tvTimeCurrent.setText(fmt(t));
+            tvTimeTotal.setText("-" + fmt(Math.max(0, len - t)));
+        }
+        if (paused) {
+            pausedSeekTarget = t;
+            refreshPausedFrame();
+        }
         long abs = Math.abs(deltaMs);
         String step = abs >= 60000 ? (abs / 60000) + "m" : (abs / 1000) + "s";
         String label = (deltaMs > 0 ? "+" : "-") + step + " (" + fmt(t) + ")";
         showCenterChip(label, deltaMs > 0 ? R.drawable.ic_forward : R.drawable.ic_rewind, 1200);
+    }
+
+    /** 4.1: read the skip step from Settings and show it on the centre
+     *  buttons ("10" inside the arrows) and in their descriptions. */
+    private void applySeekStep() {
+        int sec = prefs == null ? 10 : prefs.seekStepSec();
+        seekStepMs = sec * 1000L;
+        TextView back = findViewById(R.id.tvRewindSec), fwd = findViewById(R.id.tvForwardSec);
+        if (back != null) back.setText(String.valueOf(sec));
+        if (fwd != null) fwd.setText(String.valueOf(sec));
+        View b = findViewById(R.id.btnRewind10), f = findViewById(R.id.btnForward10);
+        if (b != null) b.setContentDescription("Back " + sec + " seconds");
+        if (f != null) f.setContentDescription("Forward " + sec + " seconds");
+    }
+
+    /** 4.1: after a seek while paused libVLC doesn't always draw the new
+     *  frame. Play muted for 0.2 s, then pause again on the exact spot.
+     *  Taps in a row keep extending the same preview. */
+    private void refreshPausedFrame() {
+        if (player == null) return;
+        handler.removeCallbacks(endSeekPreview);
+        if (!seekPreview) {
+            try {
+                int v = player.getVolume();
+                previewVolume = v >= 0 ? v : 100;
+                player.setVolume(0);
+                seekPreview = true;
+                player.play();
+            } catch (Exception e) {
+                seekPreview = false;
+                return;
+            }
+        }
+        handler.postDelayed(endSeekPreview, 200);
+    }
+
+    private final Runnable endSeekPreview = new Runnable() {
+        @Override public void run() {
+            if (!seekPreview) return;
+            seekPreview = false;
+            if (player == null) return;
+            try {
+                player.pause();
+                if (pausedSeekTarget >= 0) player.setTime(pausedSeekTarget);
+                player.setVolume(previewVolume);
+            } catch (Exception ignored) {}
+            setPlayIcon(false);
+        }
+    };
+
+    /** Play pressed during a paused-seek preview: just keep playing. */
+    private boolean endSeekPreviewPlaying() {
+        if (!seekPreview) return false;
+        handler.removeCallbacks(endSeekPreview);
+        seekPreview = false;
+        pausedSeekTarget = -1;
+        try { player.setVolume(previewVolume); } catch (Exception ignored) {}
+        setPlayIcon(true);
+        return true;
     }
 
     /** Briefly show the small centre feedback chip ("-10s (16:14)",
@@ -1254,13 +1466,9 @@ public class PlayerActivity extends AppCompatActivity {
     private void showMoreMenu(View anchor) {
         PopupMenu menu = new PopupMenu(
                 new ContextThemeWrapper(this, R.style.ThemeOverlay_NexPlayer_Popup), anchor);
-        menu.getMenu().add(0, 1, 0, "Playback speed" + (playbackRate != 1.0f ? " (" + rateLabel(playbackRate) + ")" : ""));
-        menu.getMenu().add(0, 2, 0, "Jump to Time");
-        menu.getMenu().add(0, 3, 0, "Audio track");
-        menu.getMenu().add(0, 4, 0, "Subtitles");
-        menu.getMenu().add(0, 5, 0, "Aspect: " + ASPECT_LABELS[aspectIndex]);
-        menu.getMenu().add(0, 6, 0, "Lock");
-        menu.getMenu().add(0, 7, 0, "Sleep timer");
+        // 4.1: speed, aspect, lock, sleep timer and the track panel
+        // are on screen now (tools row / top bar); the menu keeps the rest.
+        menu.getMenu().add(0, 2, 0, "Jump to time");
         menu.getMenu().add(0, 8, 0, "Video information");
         menu.getMenu().add(0, 9, 0, "Repeat mode: " + (repeatOne ? "Repeat one" : "Off"));
         menu.getMenu().add(0, 10, 0, "Close player");
@@ -1287,6 +1495,14 @@ public class PlayerActivity extends AppCompatActivity {
         menu.show();
     }
 
+    /** 4.1: tools row shows the speed as the design does: "1.0×". */
+    private void updateSpeedLabel() {
+        if (btnSpeed != null) {
+            btnSpeed.setText(String.format(java.util.Locale.US, "%.2f", playbackRate)
+                    .replaceAll("0$", "") + "\u00D7");
+        }
+    }
+
     private static String rateLabel(float rate) {
         if (rate == (int) rate) return ((int) rate) + "x";
         return rate + "x";
@@ -1310,6 +1526,7 @@ public class PlayerActivity extends AppCompatActivity {
                         try {
                             if (player != null) player.setRate(playbackRate);
                         } catch (Exception e) { NexLog.survived("set playback speed", e); }
+                        updateSpeedLabel();
                         d.dismiss();
                         pokeControls();
                     }
@@ -1368,6 +1585,8 @@ public class PlayerActivity extends AppCompatActivity {
                     @Override public void onClick(DialogInterface d, int which) {
                         if (sleepRunnable != null) handler.removeCallbacks(sleepRunnable);
                         sleepRunnable = null;
+                        // 4.1: the tools row shows the timer while it's set.
+                        if (btnSleep != null) btnSleep.setText(which < minutes.length ? minutes[which] + " min" : "");
                         if (which < minutes.length) {
                             final int mins = minutes[which];
                             sleepRunnable = new Runnable() {
@@ -1377,6 +1596,7 @@ public class PlayerActivity extends AppCompatActivity {
                                         player.pause();
                                         savePosition();
                                     }
+                                    if (btnSleep != null) btnSleep.setText("");
                                     showControls();
                                 }
                             };
@@ -1436,88 +1656,114 @@ public class PlayerActivity extends AppCompatActivity {
     private void showAudioSubtitlesPanel() {
         if (player == null) return;
         try {
-            MediaPlayer.TrackDescription[] audioTracks = player.getAudioTracks();
-            MediaPlayer.TrackDescription[] spuTracks = player.getSpuTracks();
-            int currentAudio = player.getAudioTrack();
-            int currentSpu = player.getSpuTrack();
+            final MediaPlayer.TrackDescription[] audioTracks = player.getAudioTracks();
+            final MediaPlayer.TrackDescription[] spuTracks = player.getSpuTracks();
+            final int currentAudio = player.getAudioTrack();
+            final int currentSpu = player.getSpuTrack();
 
-            LinearLayout root = new LinearLayout(this);
-            root.setOrientation(LinearLayout.HORIZONTAL);
-            root.setPadding(24, 16, 24, 16);
+            // 4.1: the design's right-hand panel (§4.16) instead of a
+            // two-column AlertDialog. Same behaviour: a tap applies the
+            // track at once, remembers it (file + folder), and closes.
+            final android.app.Dialog dialog = new android.app.Dialog(this, R.style.NexPlayerPanel);
+            View root = getLayoutInflater().inflate(R.layout.dialog_tracks, null);
+            dialog.setContentView(root);
+            if (dialog.getWindow() != null) {
+                dialog.getWindow().setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT);
+            }
+            root.findViewById(R.id.tracksScrim).setOnClickListener(v -> dialog.dismiss());
+            // Narrow screens: the panel never gets wider than 90% of the window.
+            View panel = root.findViewById(R.id.tracksPanel);
+            int maxW = (int) (getResources().getDisplayMetrics().widthPixels * 0.9f);
+            if (panel.getLayoutParams().width > maxW) panel.getLayoutParams().width = maxW;
 
-            LinearLayout audioCol = new LinearLayout(this);
-            audioCol.setOrientation(LinearLayout.VERTICAL);
-            audioCol.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView audioTitle = new TextView(this);
-            audioTitle.setText("Audio");
-            audioTitle.setTextSize(16);
-            audioTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-            audioCol.addView(audioTitle);
-            final RadioGroup audioGroup = new RadioGroup(this);
-            addTrackOptions(audioGroup, audioTracks, currentAudio, true);
-            audioCol.addView(audioGroup);
-
-            LinearLayout spuCol = new LinearLayout(this);
-            spuCol.setOrientation(LinearLayout.VERTICAL);
-            spuCol.setLayoutParams(new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            TextView spuTitle = new TextView(this);
-            spuTitle.setText("Subtitles");
-            spuTitle.setTextSize(16);
-            spuTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-            spuCol.addView(spuTitle);
-            final RadioGroup spuGroup = new RadioGroup(this);
-            addTrackOptions(spuGroup, spuTracks, currentSpu, false);
-            spuCol.addView(spuGroup);
-
-            root.addView(audioCol);
-            root.addView(spuCol);
-
-            final AlertDialog dialog = new AlertDialog.Builder(this)
-                    .setTitle("Audio & Subtitles")
-                    .setView(root)
-                    .setNegativeButton("Close", null)
-                    .create();
-            // Apply immediately on tap, then dismiss — like VLC.
-            audioGroup.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
-                @Override public void onCheckedChanged(RadioGroup g, int checkedId) {
-                    if (checkedId == View.NO_ID) return;
-                    Integer id = (Integer) g.findViewById(checkedId).getTag();
-                    if (id == null || player == null) return;
-                    trackSwitching = true;
-                    try { player.setAudioTrack(id); } catch (Exception e) { NexLog.survived("switch audio track", e); }
-                    // v4.0.2: remember this pick for the file, so
-                    // reopening it restores the same audio track.
-                    saveFileAudioPick(id);
-                    // v4.0.3: also remember it for the folder, so
-                    // the next episodes in this folder inherit the
-                    // same audio track — exactly like subtitles.
-                    saveFolderAudioPick(id);
-                    dialog.dismiss();
-                    pokeControls();
+            LinearLayout audioCol = root.findViewById(R.id.tracksAudio);
+            LinearLayout subCol = root.findViewById(R.id.tracksSubs);
+            boolean anyAudio = false;
+            if (audioTracks != null) {
+                for (MediaPlayer.TrackDescription t : audioTracks) {
+                    if (t == null || t.id == -1) continue;
+                    final int id = t.id;
+                    addTrackRow(audioCol, trackLabel(t), id == currentAudio, () -> {
+                        pickAudio(id);
+                        dialog.dismiss();
+                    });
+                    anyAudio = true;
                 }
+            }
+            if (!anyAudio) addTrackNote(audioCol, "No audio tracks");
+            addTrackRow(audioCol, "Disable track", currentAudio == -1, () -> {
+                pickAudio(-1);
+                dialog.dismiss();
             });
-            spuGroup.setOnCheckedChangeListener(new RadioGroup.OnCheckedChangeListener() {
-                @Override public void onCheckedChanged(RadioGroup g, int checkedId) {
-                    if (checkedId == View.NO_ID) return;
-                    Integer id = (Integer) g.findViewById(checkedId).getTag();
-                    if (id == null || player == null) return;
-                    trackSwitching = true;
-                    try { player.setSpuTrack(id); } catch (Exception e) { NexLog.survived("switch subtitle track", e); }
-                    // v1.3: remember this pick for the folder.
-                    saveFolderSubtitlePick(id);
-                    // v4.0.2: also remember it for this file, so
-                    // reopening it restores the same subtitle track.
-                    saveFileSubPick(id);
-                    dialog.dismiss();
-                    pokeControls();
+            boolean anySub = false;
+            if (spuTracks != null) {
+                for (MediaPlayer.TrackDescription t : spuTracks) {
+                    if (t == null || t.id == -1) continue;
+                    final int id = t.id;
+                    addTrackRow(subCol, trackLabel(t), id == currentSpu, () -> {
+                        pickSub(id);
+                        dialog.dismiss();
+                    });
+                    anySub = true;
                 }
+            }
+            if (!anySub) addTrackNote(subCol, "No subtitles in this video");
+            addTrackRow(subCol, "Off", currentSpu == -1, () -> {
+                pickSub(-1);
+                dialog.dismiss();
             });
+            dialog.setOnShowListener(d -> hideSystemUi());
             dialog.show();
         } catch (Exception e) {
             showErrorDialog("Could not list tracks");
         }
+    }
+
+    private static String trackLabel(MediaPlayer.TrackDescription t) {
+        return (t.name == null || t.name.isEmpty()) ? "Track " + t.id : t.name;
+    }
+
+    private void addTrackRow(LinearLayout col, String name, boolean selected, final Runnable onPick) {
+        View row = getLayoutInflater().inflate(R.layout.item_track_row, col, false);
+        TextView n = row.findViewById(R.id.trackName);
+        n.setText(name);
+        ((TextView) row.findViewById(R.id.trackCheck)).setText(selected ? "\u2713" : "");
+        row.setActivated(selected);
+        if (selected) n.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.player_track_on_fg));
+        row.setContentDescription(name + (selected ? ", selected" : ""));
+        row.setOnClickListener(v -> onPick.run());
+        col.addView(row);
+    }
+
+    private void addTrackNote(LinearLayout col, String text) {
+        TextView none = new TextView(this);
+        none.setText(text);
+        none.setTextSize(13);
+        none.setTextColor(0xFFAAAAAA);
+        int p = Math.round(10 * getResources().getDisplayMetrics().density);
+        none.setPadding(p, p / 2, p, p);
+        col.addView(none);
+    }
+
+    private void pickAudio(int id) {
+        if (player == null) return;
+        trackSwitching = true;
+        try { player.setAudioTrack(id); } catch (Exception e) { NexLog.survived("switch audio track", e); }
+        // v4.0.2: remember for the file; v4.0.3: and for the folder.
+        saveFileAudioPick(id);
+        saveFolderAudioPick(id);
+        pokeControls();
+    }
+
+    private void pickSub(int id) {
+        if (player == null) return;
+        trackSwitching = true;
+        try { player.setSpuTrack(id); } catch (Exception e) { NexLog.survived("switch subtitle track", e); }
+        // v1.3: remember for the folder; v4.0.2: and for the file.
+        saveFolderSubtitlePick(id);
+        saveFileSubPick(id);
+        pokeControls();
     }
 
     /** v4.0.2: remember the audio track the user just picked, by
@@ -1610,38 +1856,6 @@ public class PlayerActivity extends AppCompatActivity {
         } catch (Exception e) { NexLog.survived("remember folder subtitle choice", e); }
     }
 
-    /** Fill one column of the Audio & Subtitles panel: "Disable track"
-     *  first (id -1), then the tracks with their names, current one
-     *  checked. A column with no tracks shows a "No … tracks" line. */
-    private void addTrackOptions(RadioGroup group, MediaPlayer.TrackDescription[] tracks,
-                                 int current, boolean audio) {
-        RadioButton off = new RadioButton(this);
-        off.setText("Disable track");
-        off.setTag(-1);
-        if (current == -1) off.setChecked(true);
-        group.addView(off);
-        boolean any = false;
-        if (tracks != null) {
-            for (MediaPlayer.TrackDescription t : tracks) {
-                if (t == null) continue;
-                if (!audio && t.id == -1) continue; // already listed as Off
-                RadioButton rb = new RadioButton(this);
-                String n = (t.name == null || t.name.isEmpty()) ? "Track " + t.id : t.name;
-                rb.setText(n);
-                rb.setTag(t.id);
-                if (t.id == current) rb.setChecked(true);
-                group.addView(rb);
-                any = true;
-            }
-        }
-        if (!any && current != -1) {
-            TextView none = new TextView(this);
-            none.setText(audio ? "No audio tracks" : "No subtitle tracks");
-            none.setTextColor(0xFFAAAAAA);
-            group.addView(none);
-        }
-    }
-
     private void showErrorDialog(String message) {
         try {
             new AlertDialog.Builder(this)
@@ -1675,6 +1889,7 @@ public class PlayerActivity extends AppCompatActivity {
         controlsVisible = true;
         if (controlsBar != null) controlsBar.setVisibility(View.VISIBLE);
         if (topBar != null) topBar.setVisibility(View.VISIBLE);
+        if (centerControls != null) centerControls.setVisibility(View.VISIBLE);
         hideSystemUi(); // system bars stay hidden even with controls up
         pokeControls();
         // TV: when the controls appear, focus must land somewhere — if no
@@ -1689,6 +1904,7 @@ public class PlayerActivity extends AppCompatActivity {
         handler.removeCallbacks(hideControlsRunnable);
         if (controlsBar != null) controlsBar.setVisibility(View.GONE);
         if (topBar != null) topBar.setVisibility(View.GONE);
+        if (centerControls != null) centerControls.setVisibility(View.GONE);
         hideSystemUi();
     }
 
@@ -1732,12 +1948,12 @@ public class PlayerActivity extends AppCompatActivity {
                     case KeyEvent.KEYCODE_DPAD_LEFT:
                     case KeyEvent.KEYCODE_MEDIA_REWIND:
                         if (locked) unlock();
-                        seekBy(-10000);
+                        seekBy(-seekStepMs);
                         return true;
                     case KeyEvent.KEYCODE_DPAD_RIGHT:
                     case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
                         if (locked) unlock();
-                        seekBy(10000);
+                        seekBy(seekStepMs);
                         return true;
                     case KeyEvent.KEYCODE_DPAD_UP:
                     case KeyEvent.KEYCODE_DPAD_DOWN:
@@ -1820,6 +2036,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        applySeekStep();
         // v8: re-assert the Settings orientation every time the player
         // comes back, so the player genuinely stays landscape fullscreen.
         applyOrientation();
@@ -1841,13 +2058,15 @@ public class PlayerActivity extends AppCompatActivity {
 
     @Override public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        layoutForScreen();
+        if (playerRoot != null) ViewCompat.requestApplyInsets(playerRoot);
         if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             // System finally went landscape — undo any in-app rotation.
             clearLandscapeFallback();
             // v13: the window is landscape now — start playback if it
             // was deferred waiting for exactly this.
             maybeStartPlayback();
-        } else if (prefs != null && !"automatic".equals(prefs.videoOrientation())) {
+        } else if (prefs != null && !"automatic".equals(videoOrientation())) {
             // Setting is landscape/portrait and the system left it:
             // re-assert the request.
             applyOrientation();
@@ -1867,12 +2086,49 @@ public class PlayerActivity extends AppCompatActivity {
         }
     }
 
+    /** 4.1: true while the video views are detached (app in the
+     *  background). Android destroys the SurfaceView's surface in
+     *  onStop; libVLC kept drawing to the dead one, so coming back
+     *  showed black while the audio/position carried on. */
+    private boolean viewsDetached = false;
+
+    @Override protected void onStop() {
+        super.onStop();
+        if (player != null && !viewsDetached) {
+            try { player.detachViews(); viewsDetached = true; }
+            catch (Exception e) { NexLog.survived("detach video views", e); }
+        }
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (player != null && viewsDetached && videoLayout != null) {
+            viewsDetached = false;
+            try {
+                player.attachViews(videoLayout, null, true, false);
+                // Restart the video output on the new surface: turn the
+                // current video track off and on again.
+                int vt = player.getVideoTrack();
+                if (vt != -1) {
+                    player.setVideoTrack(-1);
+                    player.setVideoTrack(vt);
+                }
+                // Paused on purpose: redraw the current frame so the
+                // screen isn't black until Play is pressed.
+                if (userPaused) player.setTime(player.getTime());
+            } catch (Exception e) {
+                NexLog.survived("reattach video views", e);
+            }
+        }
+    }
+
     @Override protected void onDestroy() {
         super.onDestroy();
         trackSwitching = false;
         autoPaused = false;
         if (sleepRunnable != null) handler.removeCallbacks(sleepRunnable);
         handler.removeCallbacks(updater);
+        handler.removeCallbacks(endSeekPreview);
         handler.removeCallbacks(autoSaveRunnable);
         handler.removeCallbacks(hideControlsRunnable);
         handler.removeCallbacks(hideChipRunnable);
