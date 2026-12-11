@@ -127,6 +127,20 @@ final class SelectionManager {
      *  (the whole selection) — one file still takes the v2.4
      *  single-file path there, anything else takes the batch path. */
     void startCopyFlow(List<MediaItem> items) {
+        startTransferFlow(items, false);
+    }
+
+    /** 4.1: Move = the same picker and the same batch copy, then the
+     *  originals are deleted — but ONLY when every item copied with no
+     *  failure, skip or cancel. Anything less and nothing is deleted. */
+    boolean pendingIsMove = false;
+
+    void startMoveFlow(List<MediaItem> items) {
+        startTransferFlow(items, true);
+    }
+
+    private void startTransferFlow(List<MediaItem> items, boolean move) {
+        pendingIsMove = move;
         pendingCopyItems = new ArrayList<>(items);
         pendingCopyItem = null;
         pendingCopySrcUser = activity.smbUser;
@@ -143,7 +157,16 @@ final class SelectionManager {
         i.putExtra(BrowserActivity.EXTRA_PICK_MODE, true);
         i.putExtra(BrowserActivity.EXTRA_URI, BrowserActivity.PICK_ROOT_URI);
         i.putExtra(BrowserActivity.EXTRA_TITLE,
-                activity.getString(R.string.copy_pick_title));
+                activity.getString(move ? R.string.move_pick_title : R.string.copy_pick_title));
+        // 4.1 Phase 4: the picker's header line, "3 items · 6.0 GB"
+        // (folder sizes are not known yet, so only files count).
+        long bytes = 0;
+        for (MediaItem it : items) if (!it.isDirectory && it.size > 0) bytes += it.size;
+        String summary = activity.getResources().getQuantityString(R.plurals.n_items,
+                items.size(), items.size());
+        if (bytes > 0) summary += " \u00B7 " + MediaItem.formatSize(bytes);
+        i.putExtra(BrowserActivity.EXTRA_PICK_SUMMARY, summary);
+        i.putExtra(BrowserActivity.EXTRA_PICK_MOVE, move);
         activity.startActivityForResult(i, BrowserActivity.REQ_PICK_DEST);
     }
 
@@ -156,7 +179,8 @@ final class SelectionManager {
                 pendingCopySrcUser, pendingCopySrcPass,
                 pendingCopyDestUri, pendingCopyDestIsSmb,
                 pendingCopyDestUser, pendingCopyDestPass,
-                pendingCopyDestTitle, activity.smb, allowSignInAsk, batchCopyListener());
+                pendingCopyDestTitle, activity.smb, allowSignInAsk, pendingIsMove,
+                batchCopyListener());
     }
 
     /** v2.5-phone: the batch copy callbacks. Success: toast naming
@@ -171,6 +195,7 @@ final class SelectionManager {
             @Override public void onFinished(int copied, List<String> failures,
                                              List<String> skipped) {
                 restoreSourceCreds();
+                if (pendingIsMove) { finishMove(copied, failures, skipped); return; }
                 final int total = pendingCopyItems == null ? copied : pendingCopyItems.size();
                 final String destTitle = pendingCopyDestTitle;
                 pendingCopyItems = null;
@@ -219,10 +244,97 @@ final class SelectionManager {
                 restoreSourceCreds();
                 pendingCopyItems = null;
                 pendingCopyBatchNeedsSignIn = false;
+                pendingIsMove = false;
                 Toast.makeText(activity,
                         R.string.copy_cancelled, Toast.LENGTH_SHORT).show();
             }
         };
+    }
+
+    /** 4.1: is the picked destination valid for a Move of the
+     *  pending items? Not the folder they are already in, and not
+     *  inside a folder being moved. Null when fine, else why not. */
+    String moveDestProblem(String destUri) {
+        if (!pendingIsMove || pendingCopyItems == null || destUri == null) return null;
+        String dest = KeyMigrator.norm(destUri);
+        for (MediaItem it : pendingCopyItems) {
+            if (KeyMigrator.norm(FileOps.parentOf(it)).equals(dest)) {
+                return activity.getString(R.string.move_same_folder);
+            }
+            if (it.isDirectory) {
+                String src = KeyMigrator.norm(it.uri);
+                if (dest.equals(src) || dest.startsWith(src + "/")) {
+                    return activity.getString(R.string.move_into_itself);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** 4.1: the copy half of a Move is done. Everything copied →
+     *  move the remembered positions / track picks / favourites to the
+     *  new location, then delete the originals. Anything less → keep
+     *  every original and say exactly what happened. */
+    private void finishMove(int copied, List<String> failures, List<String> skipped) {
+        final List<MediaItem> items = pendingCopyItems == null
+                ? new ArrayList<MediaItem>() : new ArrayList<>(pendingCopyItems);
+        final String destUri = pendingCopyDestUri;
+        final boolean destIsSmb = pendingCopyDestIsSmb;
+        final String destTitle = pendingCopyDestTitle;
+        pendingCopyItems = null;
+        pendingCopyBatchNeedsSignIn = false;
+        pendingIsMove = false;
+        exitSelectionMode();
+        if (!failures.isEmpty() || !skipped.isEmpty() || copied < items.size()) {
+            StringBuilder why = new StringBuilder();
+            why.append(activity.getString(R.string.sel_copy_partial_title, copied, items.size()));
+            for (String s : skipped) why.append("\n• Skipped: ").append(s);
+            for (String f : failures) why.append("\n• ").append(f);
+            new AlertDialog.Builder(activity)
+                    .setTitle(R.string.move_kept_title)
+                    .setMessage(activity.getString(R.string.move_kept_msg, why.toString()))
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show();
+            activity.load();
+            return;
+        }
+        for (MediaItem it : items) {
+            KeyMigrator.move(activity, it.uri,
+                    FileOps.childUri(destUri, it.name, destIsSmb, it.isDirectory), it.isDirectory);
+        }
+        showBatchDeleteProgress();
+        boolean started = FileDeleter.deleteItems(activity, items, activity.currentUri,
+                activity.smb, activity.smbUser, activity.smbPass, false,
+                new FileDeleter.BatchListener() {
+                    @Override public void onFinished(int deleted, List<String> fails) {
+                        dismissBatchDeleteProgress();
+                        activity.load();
+                        if (fails.isEmpty()) {
+                            Toast.makeText(activity, activity.getString(R.string.move_done,
+                                    items.size(), destTitle), Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        StringBuilder msg = new StringBuilder(
+                                activity.getString(R.string.move_delete_failed, destTitle));
+                        for (String f : fails) msg.append("\n• ").append(f);
+                        new AlertDialog.Builder(activity)
+                                .setTitle(R.string.move_kept_title)
+                                .setMessage(msg.toString())
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show();
+                    }
+                    @Override public void onNeedsSignIn() {
+                        dismissBatchDeleteProgress();
+                        activity.load();
+                        new AlertDialog.Builder(activity)
+                                .setTitle(R.string.move_kept_title)
+                                .setMessage(activity.getString(R.string.move_delete_failed, destTitle)
+                                        + "\n• Sign-in needed for the source server.")
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show();
+                    }
+                });
+        if (!started) dismissBatchDeleteProgress();
     }
 
     /** v2.5-phone: run a batch DELETE (the whole selection) with
@@ -383,10 +495,27 @@ final class SelectionManager {
 
     /** v2.5-phone: refresh the bar (count + Select-all label) for
      *  the current selection. */
+    /** 4.1: rows hide their ⋮ while selecting — redraw them all
+     *  when selection mode starts or ends. */
+    private boolean barShownFor = false;
+
     private void updateSelectionBar() {
+        if (barShownFor != selectionMode && activity.adapter != null) {
+            barShownFor = selectionMode;
+            activity.adapter.setSelectionActive(selectionMode);
+            activity.adapter.notifyDataSetChanged();
+        }
         View bar = activity.findViewById(R.id.selectionBar);
         if (bar == null) return;
         bar.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
+        // 4.1: multi-select replaces the folder header with the
+        // selection header and adds the bottom action bar (design §4.8).
+        setVisible(R.id.headerBar, !selectionMode);
+        setVisible(R.id.selectionActions, selectionMode);
+        View nav = activity.findViewById(R.id.bottomNav);
+        if (nav != null && activity.getIntent().getIntExtra(BrowserActivity.EXTRA_TAB, -1) >= 0) {
+            nav.setVisibility(selectionMode ? View.GONE : View.VISIBLE);
+        }
         if (!selectionMode) return;
         TextView count = activity.findViewById(R.id.tvSelCount);
         if (count != null) count.setText(
@@ -396,6 +525,11 @@ final class SelectionManager {
             all.setText(allEligibleSelected()
                     ? R.string.sel_deselect_all : R.string.sel_select_all);
         }
+    }
+
+    private void setVisible(int id, boolean on) {
+        View v = activity.findViewById(id);
+        if (v != null) v.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
     /** v2.5-phone: after a reload, drop selected URIs that are no
@@ -434,21 +568,34 @@ final class SelectionManager {
                 items.size(), files, folders);
         if (folders > 0) msg += "\n" + activity.getString(R.string.sel_delete_confirm_folders);
         final List<MediaItem> batch = items;
-        new AlertDialog.Builder(activity)
-                .setTitle(activity.getString(R.string.sel_delete_confirm_title, items.size()))
-                .setMessage(msg)
-                .setPositiveButton(R.string.delete_button,
-                        new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        deleteItemsNow(batch, true);
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        // 4.1: the design's delete confirm (red icon, stacked buttons).
+        ItemMenu.showDeleteConfirm(activity,
+                activity.getString(R.string.sel_delete_confirm_title, items.size()), msg,
+                () -> deleteItemsNow(batch, true));
     }
 
     /** v2.5-phone: Copy the whole selection — the destination
      *  picker once, then the batch copy into it. */
+    void moveSelection() {
+        List<MediaItem> items = selectedItems();
+        if (items.isEmpty()) return;
+        startMoveFlow(items);
+    }
+
+    /** 4.1: Watched — marks the selected videos watched; if they all
+     *  already are, marks them unwatched instead (a toggle). */
+    void watchedSelection() {
+        List<MediaItem> items = selectedItems();
+        boolean allWatched = true, anyVideo = false;
+        for (MediaItem it : items) {
+            if (it.isDirectory || !it.isVideo()) continue;
+            anyVideo = true;
+            if (!activity.history.isWatched(it.uri)) allWatched = false;
+        }
+        exitSelectionMode();
+        activity.itemMenu.markWatched(items, !(anyVideo && allWatched));
+    }
+
     void copySelection() {
         List<MediaItem> items = selectedItems();
         if (items.isEmpty()) return;

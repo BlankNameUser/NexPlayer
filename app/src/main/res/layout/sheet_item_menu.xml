@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: ⋮ bottom sheet (docs/DESIGN_SPEC.md §4.6): handle, header
+     (56x32 thumb, name, meta), then the action list ItemMenu fills. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:background="@drawable/sheet_bg"
+    android:paddingTop="8dp" android:paddingBottom="20dp">
+    <View android:layout_width="36dp" android:layout_height="4dp"
+        android:layout_gravity="center_horizontal" android:layout_marginBottom="10dp"
+        android:background="@drawable/sheet_handle"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:background="@drawable/header_divider_bottom"
+        android:paddingStart="20dp" android:paddingEnd="20dp"
+        android:paddingTop="4dp" android:paddingBottom="12dp">
+        <FrameLayout android:layout_width="56dp" android:layout_height="32dp"
+            android:background="@drawable/thumb_clip_8" android:clipToOutline="true">
+            <ImageView android:id="@+id/sheetThumb"
+                android:layout_width="match_parent" android:layout_height="match_parent"
+                android:scaleType="centerCrop" android:importantForAccessibility="no"/>
+        </FrameLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="12dp"
+            android:orientation="vertical">
+            <TextView android:id="@+id/sheetName" style="@style/NexText.RowTitle"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:maxLines="1" android:ellipsize="end"/>
+            <TextView android:id="@+id/sheetMeta" style="@style/NexText.Caption"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="2dp" android:maxLines="1" android:ellipsize="end"/>
+        </LinearLayout>
+    </LinearLayout>
+    <ScrollView android:layout_width="match_parent" android:layout_height="wrap_content">
+        <LinearLayout android:id="@+id/sheetActions"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingTop="6dp"/>
+    </ScrollView>
+</LinearLayout>

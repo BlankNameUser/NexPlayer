@@ -1,0 +1,376 @@
+package neel.nex.player;
+
+import android.app.Dialog;
+import android.content.Intent;
+import android.net.Uri;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+import androidx.core.widget.ImageViewCompat;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * 4.1: the ⋮ menu on every video, folder and audio row (design §4.6)
+ * and the actions behind it: Play / Resume / Play from start, Play all,
+ * Mark as watched / unwatched, Favorites, Copy to, Move to, Rename,
+ * Share, Details, Delete.
+ *
+ * Copy, Move and Delete reuse SelectionManager's flows (the same
+ * picker, sign-in, permission and conflict handling as multi-select).
+ * Share is for files on this phone only — on a network file it is
+ * shown, greyed, with the reason.
+ */
+final class ItemMenu {
+    private final BrowserActivity a;
+
+    ItemMenu(BrowserActivity activity) { a = activity; }
+
+    /** Should this row show a ⋮ button at all? */
+    boolean hasMenu(MediaItem item) {
+        if (a.pickMode || item == null || item.uri == null) return false;
+        if (!(item.isDirectory || item.isVideo() || item.isAudio())) return false;
+        return a.selection.isSelectable(item);
+    }
+
+    // ------------------------------------------------------------ sheet
+
+    void show(final MediaItem item) {
+        final Dialog d = new Dialog(a, R.style.NexSheet);
+        View root = LayoutInflater.from(d.getContext()).inflate(R.layout.sheet_item_menu, null);
+        d.setContentView(root);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+        }
+        bindHeader(root, item);
+        LinearLayout list = root.findViewById(R.id.sheetActions);
+        boolean video = !item.isDirectory && item.isVideo();
+        if (item.isDirectory) {
+            add(d, list, R.drawable.ic_folder, a.getString(R.string.menu_open), false, () -> a.playback.onItemClick(item));
+            add(d, list, R.drawable.ic_play, a.getString(R.string.menu_play_all), false, () -> a.playback.playAll(item));
+            final boolean fav = new Prefs(a).isFavoriteUri(item.uri);
+            add(d, list, fav ? R.drawable.ic_star : R.drawable.ic_star_outline,
+                    a.getString(fav ? R.string.menu_fav_remove : R.string.menu_fav_add), false,
+                    () -> toggleFavorite(item));
+        } else {
+            long resume = video ? a.history.resumePosition(item.uri) : -1;
+            add(d, list, R.drawable.ic_play, resume > 0
+                    ? a.getString(R.string.menu_resume_from, clock(resume))
+                    : a.getString(R.string.menu_play), false, () -> a.playback.onItemClick(item));
+            if (video) {
+                add(d, list, R.drawable.ic_replay, a.getString(R.string.menu_play_start), false,
+                        () -> a.playback.playFromStart(item));
+                final boolean watched = a.history.isWatched(item.uri);
+                add(d, list, R.drawable.ic_done, a.getString(watched
+                        ? R.string.menu_mark_unwatched : R.string.menu_mark_watched), false,
+                        () -> markWatched(Collections.singletonList(item), !watched));
+            }
+        }
+        add(d, list, R.drawable.ic_copy, a.getString(R.string.menu_copy), true,
+                () -> a.selection.startCopyFlow(Collections.singletonList(item)));
+        add(d, list, R.drawable.ic_move, a.getString(R.string.menu_move), false,
+                () -> a.selection.startMoveFlow(Collections.singletonList(item)));
+        add(d, list, R.drawable.ic_edit, a.getString(R.string.menu_rename), false, () -> rename(item));
+        View share = add(d, list, R.drawable.ic_share, a.getString(R.string.menu_share), false, () -> share(item));
+        if (item.isSmb) disable(share, a.getString(R.string.menu_share_smb_note));
+        add(d, list, R.drawable.ic_info, a.getString(R.string.menu_details), false, () -> details(item));
+        View del = add(d, list, R.drawable.ic_delete, a.getString(R.string.menu_delete), true, () -> confirmDelete(item));
+        int red = ContextCompat.getColor(a, R.color.nex_red);
+        ((TextView) del.findViewById(R.id.actionLabel)).setTextColor(red);
+        ImageViewCompat.setImageTintList(del.findViewById(R.id.actionIcon),
+                android.content.res.ColorStateList.valueOf(red));
+        d.show();
+    }
+
+    private void bindHeader(View root, MediaItem item) {
+        ((TextView) root.findViewById(R.id.sheetName)).setText(item.displayName());
+        ((TextView) root.findViewById(R.id.sheetMeta)).setText(metaFor(item));
+        ImageView thumb = root.findViewById(R.id.sheetThumb);
+        if (!item.isDirectory && item.isVideo()) {
+            thumb.setBackgroundColor(ContextCompat.getColor(a, R.color.nex_thumb));
+            a.thumbs.load(item, thumb, a.smbUser, a.smbPass);
+        } else {
+            thumb.setBackgroundColor(Themes.color(a, R.attr.nexAccentSoft));
+            thumb.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            int pad = Math.round(6 * a.getResources().getDisplayMetrics().density);
+            thumb.setPadding(pad, pad, pad, pad);
+            thumb.setImageResource(item.isDirectory ? R.drawable.ic_folder : R.drawable.ic_audio);
+            ImageViewCompat.setImageTintList(thumb,
+                    android.content.res.ColorStateList.valueOf(Themes.color(a, R.attr.nexAccentFg)));
+        }
+    }
+
+    /** "1080p · 17 min left · 1.8 GB" (video), "Folder", "Audio · 8 MB". */
+    private String metaFor(MediaItem item) {
+        List<String> parts = new ArrayList<>();
+        if (item.isDirectory) {
+            parts.add("Folder");
+        } else if (item.isVideo()) {
+            String res = a.thumbs.resolutionFor(item.uri);
+            if (res != null) parts.add(res);
+            long dur = a.history.durationMs(item.uri), pos = a.history.resumePosition(item.uri);
+            if (dur > 0 && pos > 0) parts.add(minutes(dur - pos) + " left");
+            else if (dur > 0) parts.add(minutes(dur));
+        } else {
+            parts.add("Audio");
+        }
+        if (item.size > 0) parts.add(MediaItem.formatSize(item.size));
+        return android.text.TextUtils.join(" · ", parts);
+    }
+
+    private View add(final Dialog d, LinearLayout list, int icon, String label, boolean ruleBefore,
+                     final Runnable action) {
+        if (ruleBefore && list.getChildCount() > 0) {
+            View rule = new View(a);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+            lp.setMargins(dp(20), dp(6), dp(20), dp(6));
+            rule.setBackgroundColor(Themes.color(a, R.attr.nexDivider));
+            list.addView(rule, lp);
+        }
+        View row = LayoutInflater.from(d.getContext()).inflate(R.layout.item_sheet_action, list, false);
+        ((ImageView) row.findViewById(R.id.actionIcon)).setImageResource(icon);
+        ((TextView) row.findViewById(R.id.actionLabel)).setText(label);
+        row.setOnClickListener(v -> {
+            d.dismiss();
+            action.run();
+        });
+        list.addView(row);
+        return row;
+    }
+
+    private void disable(View row, String note) {
+        row.setEnabled(false);
+        row.setClickable(false);
+        row.setAlpha(0.45f);
+        TextView n = row.findViewById(R.id.actionNote);
+        n.setText(note);
+        n.setVisibility(View.VISIBLE);
+        row.setContentDescription(((TextView) row.findViewById(R.id.actionLabel)).getText()
+                + ", unavailable. " + note);
+    }
+
+    // ---------------------------------------------------------- actions
+
+    /** Mark videos watched / unwatched (the selection bar uses it too). */
+    void markWatched(List<MediaItem> items, boolean watched) {
+        List<String> uris = new ArrayList<>();
+        for (MediaItem it : items) if (!it.isDirectory && it.isVideo()) uris.add(it.uri);
+        if (uris.isEmpty()) {
+            Toast.makeText(a, R.string.menu_watched_none, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        a.history.setWatched(uris, watched);
+        String msg = uris.size() == 1
+                ? a.getString(watched ? R.string.menu_marked_watched : R.string.menu_marked_unwatched)
+                : a.getString(watched ? R.string.menu_marked_n_watched : R.string.menu_marked_n_unwatched, uris.size());
+        Toast.makeText(a, msg, Toast.LENGTH_SHORT).show();
+        a.load();
+    }
+
+    private void toggleFavorite(MediaItem item) {
+        Prefs p = new Prefs(a);
+        if (p.isFavoriteUri(item.uri)) {
+            p.removeFavoriteUri(item.uri);
+            Toast.makeText(a, "Removed from favorites", Toast.LENGTH_SHORT).show();
+        } else {
+            p.addFavorite(item.name + "|" + item.uri);
+            Toast.makeText(a, "Added to favorites", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void details(MediaItem item) {
+        Intent i = new Intent(a, DetailsActivity.class);
+        i.putExtra(DetailsActivity.EXTRA_NAME, item.name);
+        i.putExtra(DetailsActivity.EXTRA_URI, item.uri);
+        i.putExtra(DetailsActivity.EXTRA_IS_DIR, item.isDirectory);
+        i.putExtra(DetailsActivity.EXTRA_IS_SMB, item.isSmb);
+        i.putExtra(DetailsActivity.EXTRA_SIZE, item.size);
+        i.putExtra(DetailsActivity.EXTRA_RES, a.thumbs.resolutionFor(item.uri));
+        i.putExtra(DetailsActivity.EXTRA_SMB_USER, a.smbUser);
+        i.putExtra(DetailsActivity.EXTRA_SMB_PASS, a.smbPass);
+        a.startActivityForResult(i, DetailsActivity.REQ_DETAILS);
+    }
+
+    // ----------------------------------------------------------- rename
+
+    void rename(final MediaItem item) {
+        final String[] parts = FileOps.splitExtension(item);
+        View v = LayoutInflater.from(a).inflate(R.layout.dialog_rename, null);
+        ((TextView) v.findViewById(R.id.renameLabel)).setText(
+                item.isDirectory ? R.string.rename_label_folder : R.string.rename_label_file);
+        ((TextView) v.findViewById(R.id.renameHelp)).setText(
+                item.isDirectory ? R.string.rename_help_folder : R.string.rename_help_file);
+        TextView suffix = v.findViewById(R.id.renameSuffix);
+        suffix.setText(parts[1]);
+        suffix.setVisibility(parts[1].isEmpty() ? View.GONE : View.VISIBLE);
+        final EditText et = v.findViewById(R.id.renameInput);
+        final TextView err = v.findViewById(R.id.renameError);
+        et.setText(parts[0]);
+        et.setSelection(parts[0].length());
+        final AlertDialog dlg = new AlertDialog.Builder(a).setView(v).create();
+        final View ok = v.findViewById(R.id.renameOk);
+        v.findViewById(R.id.renameCancel).setOnClickListener(x -> dlg.dismiss());
+        final Runnable submit = () -> {
+            String base = et.getText().toString().trim();
+            String name = base + parts[1];
+            String bad = FileOps.validateName(base.isEmpty() ? "" : name);
+            if (bad != null) { err.setText(bad); err.setVisibility(View.VISIBLE); return; }
+            if (name.equals(item.name)) { dlg.dismiss(); return; }
+            ok.setEnabled(false);
+            FileOps.rename(a, item, name, a.smb, a.smbUser, a.smbPass, new FileOps.RenameListener() {
+                @Override public void onRenamed(String newUri) {
+                    dlg.dismiss();
+                    Toast.makeText(a, R.string.rename_done, Toast.LENGTH_SHORT).show();
+                    a.load();
+                }
+                @Override public void onFailed(String reason) {
+                    ok.setEnabled(true);
+                    err.setText(reason);
+                    err.setVisibility(View.VISIBLE);
+                }
+                @Override public void onNeedsSignIn() {
+                    dlg.dismiss();
+                    a.askCredentialsForServer(SmbClient.hostOf(item.uri));
+                }
+            });
+        };
+        ok.setOnClickListener(x -> submit.run());
+        et.setOnEditorActionListener((tv, id, e) -> {
+            if (id == EditorInfo.IME_ACTION_DONE) { submit.run(); return true; }
+            return false;
+        });
+        et.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                err.setVisibility(View.GONE);
+                ok.setEnabled(s.toString().trim().length() > 0);
+            }
+        });
+        dlg.setOnShowListener(x -> {
+            et.requestFocus();
+            if (dlg.getWindow() != null) {
+                dlg.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            }
+        });
+        dlg.show();
+    }
+
+    // ------------------------------------------------------------ share
+
+    /** Files on this phone only: a video/audio file, or a folder's
+     *  videos (that folder only, not subfolders), through Android's
+     *  share sheet. Read access is granted per file for that share. */
+    private void share(MediaItem item) {
+        if (item.isSmb) return;
+        try {
+            ArrayList<Uri> uris = new ArrayList<>();
+            String mime;
+            if (item.isDirectory) {
+                File[] kids = new File(item.uri).listFiles();
+                if (kids != null) {
+                    java.util.Arrays.sort(kids);
+                    for (File f : kids) {
+                        if (f.isFile() && new MediaItem(f.getName(), f.getAbsolutePath(), false, false, 0).isVideo()) {
+                            uris.add(provide(f));
+                        }
+                    }
+                }
+                if (uris.isEmpty()) {
+                    Toast.makeText(a, R.string.share_no_videos, Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                mime = "video/*";
+            } else {
+                uris.add(provide(new File(item.uri)));
+                mime = item.isAudio() ? "audio/*" : "video/*";
+            }
+            Intent send;
+            if (uris.size() == 1) {
+                send = new Intent(Intent.ACTION_SEND);
+                send.putExtra(Intent.EXTRA_STREAM, uris.get(0));
+            } else {
+                send = new Intent(Intent.ACTION_SEND_MULTIPLE);
+                send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
+            }
+            send.setType(mime);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            a.startActivity(Intent.createChooser(send, a.getString(R.string.share_title)));
+        } catch (Exception e) {
+            NexLog.survived("share", e);
+            Toast.makeText(a, R.string.share_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private Uri provide(File f) {
+        return FileProvider.getUriForFile(a, ApkInstaller.PROVIDER_AUTHORITY, f);
+    }
+
+    // ----------------------------------------------------------- delete
+
+    /** The design's delete confirm (§4.12). Folders take the same
+     *  recursive delete as multi-select. */
+    void confirmDelete(final MediaItem item) {
+        String size = item.size > 0 ? " (" + MediaItem.formatSize(item.size) + ")" : "";
+        String where = item.isSmb ? SmbClient.hostOf(item.uri) : "this phone";
+        String body = a.getString(item.isDirectory ? R.string.delete_body_folder : R.string.delete_body_file,
+                item.name, size, where);
+        showDeleteConfirm(a, a.getString(item.isDirectory ? R.string.delete_this_folder
+                : R.string.delete_this_file), body,
+                // Same path as multi-select: asks for storage access or
+                // a sign-in first when needed, and resumes after.
+                () -> a.selection.deleteItemsNow(Collections.singletonList(item), true));
+    }
+
+    /** Shared delete-confirm dialog: red icon circle, title, body,
+     *  stacked Delete (red) and Cancel buttons. */
+    static void showDeleteConfirm(android.app.Activity act, String title, String body, final Runnable onDelete) {
+        View v = LayoutInflater.from(act).inflate(R.layout.dialog_delete, null);
+        ((TextView) v.findViewById(R.id.deleteTitle)).setText(title);
+        ((TextView) v.findViewById(R.id.deleteBody)).setText(body);
+        final AlertDialog dlg = new AlertDialog.Builder(act).setView(v).create();
+        v.findViewById(R.id.deleteCancel).setOnClickListener(x -> dlg.dismiss());
+        v.findViewById(R.id.deleteOk).setOnClickListener(x -> {
+            dlg.dismiss();
+            onDelete.run();
+        });
+        dlg.show();
+    }
+
+    // ---------------------------------------------------------- helpers
+
+    private int dp(int v) { return Math.round(v * a.getResources().getDisplayMetrics().density); }
+
+    static String clock(long ms) {
+        long s = ms / 1000;
+        long h = s / 3600, m = (s % 3600) / 60, sec = s % 60;
+        return h > 0 ? String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, sec)
+                : String.format(java.util.Locale.US, "%d:%02d", m, sec);
+    }
+
+    static String minutes(long ms) {
+        long min = Math.max(1, Math.round(ms / 60000.0));
+        return min >= 60 ? (min / 60) + " h " + (min % 60) + " min" : min + " min";
+    }
+}

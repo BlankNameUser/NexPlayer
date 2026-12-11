@@ -59,6 +59,30 @@ final class PlaybackLauncher {
         if (lastPlayedChip != null) lastPlayedChip.setVisibility(View.GONE);
     }
 
+    /** 4.1: set by the player's "Next episode" pill just before it
+     *  closes — the folder then plays the next video straight away
+     *  instead of offering it. */
+    static boolean playNextRequested = false;
+
+    /** 4.1: one-shot flags for the ⋮ menu — the next video opened
+     *  starts at 0:00 / the next folder opened plays its next video. */
+    private boolean fromStartOnce = false, autoplayOnce = false;
+
+    /** 4.1: ⋮ › Play from start. */
+    void playFromStart(MediaItem item) {
+        fromStartOnce = true;
+        onItemClick(item);
+        fromStartOnce = false;
+    }
+
+    /** 4.1: ⋮ › Play all (folder) — open it and play its next video
+     *  (Up next then carries on through the folder in order). */
+    void playAll(MediaItem folder) {
+        autoplayOnce = true;
+        onItemClick(folder);
+        autoplayOnce = false;
+    }
+
     void onItemClick(MediaItem item) {
         // v2.4-phone: inside the destination picker a tap navigates
         // in-place (no new activities) — files are not openable
@@ -121,6 +145,7 @@ final class PlaybackLauncher {
             i.putExtra(BrowserActivity.EXTRA_TITLE, item.name);
             i.putExtra(BrowserActivity.EXTRA_SMB_USER, activity.smbUser);
             i.putExtra(BrowserActivity.EXTRA_SMB_PASS, activity.smbPass);
+            if (autoplayOnce) i.putExtra(BrowserActivity.EXTRA_AUTOPLAY, true);
             activity.startActivity(i);
             return;
         }
@@ -198,6 +223,12 @@ final class PlaybackLauncher {
             String playUri = item.isSmb ? SmbClient.playUri(item.uri, activity.smbUser, activity.smbPass) : item.uri;
             Intent i = new Intent(activity, PlayerActivity.class);
             i.putExtra(PlayerActivity.EXTRA_URI, playUri);
+            if (fromStartOnce) i.putExtra(PlayerActivity.EXTRA_FROM_START, true);
+            // 4.1: the player's sub line and Next episode pill.
+            MediaItem nextUp = nextVideoAfter(activity.adapter.getItems(), item);
+            if (nextUp != null) i.putExtra(PlayerActivity.EXTRA_NEXT_TITLE, lastPlayedLabel(nextUp));
+            i.putExtra(PlayerActivity.EXTRA_SUB_LINE, subLineFor(item));
+            playNextRequested = false;
             i.putExtra(PlayerActivity.EXTRA_TITLE, item.name);
             // v7: the player used to do a full SMB folder listing on
             // the UI thread in onCreate to find external subtitles —
@@ -390,7 +421,9 @@ final class PlaybackLauncher {
         lastPlayedItem = target;
         TextView prefix = activity.findViewById(R.id.lastPlayedLabel);
         if (prefix != null) {
-            prefix.setText(upNext ? R.string.up_next_title : R.string.chip_last_played);
+            // 4.1: "Up next · S01E05" (design §4.5).
+            prefix.setText(activity.getString(upNext ? R.string.up_next_title
+                    : R.string.chip_last_played) + " \u00B7");
         }
         lastPlayedChip.setContentDescription(upNext
                 ? "Up next episode — tap to play"
@@ -405,6 +438,20 @@ final class PlaybackLauncher {
      *  alone drops the episode token; displayName() keeps the whole
      *  release string. Movies (no episode token) show just the short
      *  name. */
+    /** 4.1: "Severance · 1080p" — the folder name, plus the
+     *  resolution once the thumbnail has been read. */
+    private String subLineFor(MediaItem item) {
+        String folder = "";
+        String parent = FileOps.parentOf(item);
+        String p = parent.endsWith("/") ? parent.substring(0, parent.length() - 1) : parent;
+        int slash = p.lastIndexOf('/');
+        folder = slash >= 0 ? p.substring(slash + 1) : p;
+        try { folder = java.net.URLDecoder.decode(folder.replace("+", "%2B"), "UTF-8"); } catch (Exception ignored) {}
+        String res = activity.thumbs != null ? activity.thumbs.resolutionFor(item.uri) : null;
+        if (res == null) return folder;
+        return folder.isEmpty() ? res : folder + " \u00B7 " + res;
+    }
+
     private static String lastPlayedLabel(MediaItem item) {
         String shortName = MediaItem.shortName(item.name);
         java.util.regex.Matcher m = java.util.regex.Pattern
@@ -434,6 +481,8 @@ final class PlaybackLauncher {
     void maybeShowUpNext() {
         String playedUri = returningFromPlayerUri;
         returningFromPlayerUri = null;
+        boolean playNow = playNextRequested;
+        playNextRequested = false;
         if (playedUri == null) return;
         List<MediaItem> items = activity.adapter.getItems();
         MediaItem played = null;
@@ -452,6 +501,12 @@ final class PlaybackLauncher {
         // still works from the saved position). The Last-played/
         // Up-next chip is untouched — it still says "Up next" for
         // a watched episode and "Last played" for a part-way one.
+        // 4.1: the player's Next episode pill — play it now, no offer.
+        if (playNow) {
+            MediaItem next = nextVideoAfter(items, played);
+            if (next != null) onItemClick(next);
+            return;
+        }
         if (!activity.history.isWatched(playedUri)) return;
         MediaItem next = nextVideoAfter(items, played);
         if (next == null) return;
@@ -485,12 +540,12 @@ final class PlaybackLauncher {
         title.setText(R.string.up_next_title);
         title.setTextSize(tv ? 22 : 18);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
-        title.setTextColor(activity.getResources().getColor(R.color.nex_text));
+        title.setTextColor(Themes.color(activity, R.attr.nexText));
         root.addView(title);
         TextView ep = new TextView(activity);
         ep.setText(lastPlayedLabel(next));
         ep.setTextSize(tv ? 18 : 15);
-        ep.setTextColor(activity.getResources().getColor(R.color.nex_text));
+        ep.setTextColor(Themes.color(activity, R.attr.nexText));
         LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -506,7 +561,7 @@ final class PlaybackLauncher {
         final Button btnPlay = new Button(activity);
         btnPlay.setText(R.string.up_next_play);
         btnPlay.setTextSize(tv ? 18 : 16);
-        btnPlay.setTextColor(android.graphics.Color.WHITE);
+        btnPlay.setTextColor(Themes.color(activity, R.attr.nexOnAccent));
         btnPlay.setMinHeight((int) ((tv ? 56 : 48) * d));
         btnPlay.setPadding((int) (28 * d), 0, (int) (28 * d), 0);
         wireUpNextButton(btnPlay, "btn_tv_primary_focused", "btn_tv_primary",
@@ -514,11 +569,21 @@ final class PlaybackLauncher {
         final Button btnStay = new Button(activity);
         btnStay.setText(R.string.up_next_stay);
         btnStay.setTextSize(tv ? 18 : 16);
-        btnStay.setTextColor(activity.getResources().getColor(R.color.nex_text));
+        btnStay.setTextColor(Themes.color(activity, R.attr.nexText));
         btnStay.setMinHeight((int) ((tv ? 56 : 48) * d));
         btnStay.setPadding((int) (28 * d), 0, (int) (28 * d), 0);
         wireUpNextButton(btnStay, "tv_card_focused", "tv_card",
-                R.drawable.card_bg);
+                R.drawable.btn_muted);
+        // 4.1: design buttons — flat (a default Button has a raised
+        // shadow that showed as a dark smudge under "Stay here"),
+        // sentence case, bold.
+        for (Button b : new Button[]{btnPlay, btnStay}) {
+            b.setAllCaps(false);
+            b.setStateListAnimator(null);
+            b.setElevation(0);
+            b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            b.setTextSize(tv ? 18 : 15);
+        }
         // D-pad Left/Right between the two choices, deterministically
         // (geometric focus search alone is not trusted on TV).
         btnPlay.setId(View.generateViewId());

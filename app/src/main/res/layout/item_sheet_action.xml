@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: one ⋮ sheet action: 22dp accent icon + 15sp label (+ note
+     when the action is unavailable, e.g. Share on a network file). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:minHeight="48dp"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:paddingStart="20dp" android:paddingEnd="20dp"
+    android:background="?attr/selectableItemBackground"
+    android:clickable="true" android:focusable="true">
+    <ImageView android:id="@+id/actionIcon"
+        android:layout_width="22dp" android:layout_height="22dp"
+        app:tint="?attr/nexAccentFg" android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:layout_marginStart="16dp"
+        android:orientation="vertical">
+        <TextView android:id="@+id/actionLabel"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textSize="15sp" android:textColor="?attr/nexText"/>
+        <TextView android:id="@+id/actionNote" style="@style/NexText.Caption"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:visibility="gone"/>
+    </LinearLayout>
+</LinearLayout>

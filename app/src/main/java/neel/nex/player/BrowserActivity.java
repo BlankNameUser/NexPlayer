@@ -45,12 +45,22 @@ import java.util.List;
  * is DELETED (it was a 140dp band that showed a black cached frame —
  * "why does it exist?" — it served no purpose the list itself does not).
  */
-public class BrowserActivity extends AppCompatActivity {
+public class BrowserActivity extends ThemedActivity {
     public static final String EXTRA_MODE = "mode";
     public static final String EXTRA_URI = "uri";
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_SMB_USER = "smb_user";
     public static final String EXTRA_SMB_PASS = "smb_pass";
+    /** 4.1: set when opened from the bottom tab bar (BottomNav.VIDEOS /
+     *  NETWORK) — that root screen then shows the tab bar. */
+    public static final String EXTRA_TAB = "tab";
+    /** 4.1: ⋮ › Play all — play this folder's next video once listed. */
+    public static final String EXTRA_AUTOPLAY = "autoplay";
+    /** 4.1: play this video (a credentials-free URI / path) once the
+     *  folder has listed — Home's Continue watching / Recently added. */
+    public static final String EXTRA_PLAY_URI = "play_uri";
+    private String playUriPending = null;
+    private boolean autoplayPending = false;
     /** v2.4-phone: launch this browser as a DESTINATION picker for
      *  a file copy (EXTRA_PICK_MODE=true). The picker navigates
      *  in-place (no new activities per folder), shows only folders,
@@ -58,6 +68,10 @@ public class BrowserActivity extends AppCompatActivity {
      *  EXTRA_DEST_* below. The caller starts it with
      *  startActivityForResult(REQ_PICK_DEST). */
     public static final String EXTRA_PICK_MODE = "pick_mode";
+    /** 4.1 Phase 4: picker header line ("3 items · 6.0 GB") and
+     *  whether it is a Move ("Move to…", "Move here"). */
+    public static final String EXTRA_PICK_SUMMARY = "pick_summary";
+    public static final String EXTRA_PICK_MOVE = "pick_move";
     /** v2.4-phone: pick-mode root — the picker opens on the
      *  three-way root (Internal storage / Local Network / USB
      *  storage) instead of a folder. Pass as EXTRA_URI. */
@@ -95,6 +109,14 @@ public class BrowserActivity extends AppCompatActivity {
      *  only folders are shown, and the "Copy here" button returns
      *  the current folder as the destination. */
     boolean pickMode = false;
+    /** 4.1 Phase 4: picker state — the storage tab shown ("internal",
+     *  "usb", "smb:<host>"), Move vs Copy, the header summary, and a
+     *  generation counter so a slow free-space read can't overwrite
+     *  the one for the folder now shown. */
+    private String pickTab = "internal";
+    private boolean pickMove = false;
+    private String pickSummary = null;
+    private int freeSpaceGen = 0;
     /** v2.4-phone: pick-mode root state — the three-way root
      *  (Internal / Local Network / USB) or the USB volume list.
      *  Both are shown by loadItems() instead of a real listing. */
@@ -119,7 +141,9 @@ public class BrowserActivity extends AppCompatActivity {
         }
     }
     MediaAdapter adapter;
-    private ThumbnailLoader thumbs;
+    ThumbnailLoader thumbs; // package-visible: ItemMenu loads sheet thumbnails
+    /** 4.1: the ⋮ menu and its actions. */
+    ItemMenu itemMenu;
     HistoryStore history;
     final SmbClient smb = new SmbClient();
     private ItemSource itemSource;
@@ -158,6 +182,8 @@ public class BrowserActivity extends AppCompatActivity {
         setContentView(R.layout.activity_browser);
         Intent intent = getIntent();
         mode = intent.getIntExtra(EXTRA_MODE, MODE_INTERNAL);
+        autoplayPending = savedInstanceState == null && intent.getBooleanExtra(EXTRA_AUTOPLAY, false);
+        playUriPending = savedInstanceState == null ? intent.getStringExtra(EXTRA_PLAY_URI) : null;
         currentUri = intent.getStringExtra(EXTRA_URI);
         String title = intent.getStringExtra(EXTRA_TITLE);
         smbUser = intent.getStringExtra(EXTRA_SMB_USER);
@@ -178,10 +204,33 @@ public class BrowserActivity extends AppCompatActivity {
         adapter = new MediaAdapter(history, thumbs, new MediaAdapter.Listener() {
             @Override public void onClick(MediaItem item) { playback.onItemClick(item); }
             @Override public void onLongClick(MediaItem item) { onItemLongClick(item); }
+            @Override public void onMore(MediaItem item) { itemMenu.show(item); }
+            @Override public boolean hasMore(MediaItem item) { return itemMenu.hasMenu(item); }
         });
+        itemMenu = new ItemMenu(this);
         adapter.setSmbCreds(smbUser, smbPass);
         listView.setLayoutManager(new LinearLayoutManager(this));
         listView.setAdapter(adapter);
+        // 4.1: 8dp between list rows, 12dp between grid tiles (design §4.5/4.7).
+        final int gap8 = Math.round(8 * getResources().getDisplayMetrics().density);
+        listView.addItemDecoration(new RecyclerView.ItemDecoration() {
+            @Override public void getItemOffsets(android.graphics.Rect out, View v,
+                                                 RecyclerView parent, RecyclerView.State st) {
+                if (pickMode) {
+                    out.set(0, 0, 0, 0);
+                } else if (parent.getLayoutManager() instanceof GridLayoutManager) {
+                    out.set(gap8 * 3 / 8 + 3, 0, gap8 * 3 / 8 + 3, gap8 + gap8 / 2);
+                } else {
+                    out.set(0, 0, 0, gap8);
+                }
+            }
+        });
+        // 4.1: the Videos and Network tabs show the bottom tab bar.
+        int tab = intent.getIntExtra(EXTRA_TAB, -1);
+        if (tab == BottomNav.VIDEOS || tab == BottomNav.NETWORK) {
+            findViewById(R.id.bottomNav).setVisibility(View.VISIBLE);
+            BottomNav.attach(this, tab);
+        }
         // v1-tv3 (TV only): the list must never animate its rows while
         // the user navigates — the DefaultItemAnimator's change
         // animations (rebinds from the async badge/resolution updates)
@@ -194,6 +243,10 @@ public class BrowserActivity extends AppCompatActivity {
         // v1-tv3: the "Last played" chip. Tapping it resumes
         // that episode (same path as tapping its row).
         playback.bindLastPlayedChip(findViewById(R.id.lastPlayedChip));
+        // 4.1: Sort button (design §4.5) — folders only: not the
+        // server list, not All videos (which has filter chips).
+        bindSortButton();
+        searchFilter.bindChips();
         btnSignIn = findViewById(R.id.btnSignIn);
         if (btnSignIn != null) {
             // v1.0-tv6 (Bug 1): key icon + "SIGN IN" as one centred unit
@@ -260,9 +313,10 @@ public class BrowserActivity extends AppCompatActivity {
                 // first — it must never close the folder with items
                 // still selected.
                 if (selection.selectionMode) { selection.exitSelectionMode(); return; }
-                // v2.4-phone: in pick mode Back walks UP one folder
-                // level (or cancels at the root) instead of leaving.
-                if (pickMode) { onPickBack(); return; }
+                // 4.1 Phase 4: in the picker the header button is the
+                // design's X — it cancels the copy. System Back still
+                // walks up one folder (onBackPressed).
+                if (pickMode) { setResult(Activity.RESULT_CANCELED); finish(); return; }
                 finish();
             }
         });
@@ -279,6 +333,9 @@ public class BrowserActivity extends AppCompatActivity {
         // filters the list by filename live.
         if (mode == MODE_ALL_VIDEOS) {
             findViewById(R.id.btnPin).setVisibility(View.GONE);
+            // 4.1: the search field is always on screen here (design
+            // §4.9) — no keyboard until it is tapped.
+            findViewById(R.id.searchRow).setVisibility(View.VISIBLE);
             findViewById(R.id.btnSearch).setVisibility(View.VISIBLE);
             findViewById(R.id.btnSearch).setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { searchFilter.toggleSearchRow(); }
@@ -319,29 +376,19 @@ public class BrowserActivity extends AppCompatActivity {
         findViewById(R.id.btnSelCopy).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { selection.copySelection(); }
         });
+        findViewById(R.id.btnSelMove).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { selection.moveSelection(); }
+        });
+        findViewById(R.id.btnSelWatched).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { selection.watchedSelection(); }
+        });
         // v2.4-phone: pick mode — the destination picker for a copy.
         // No view-mode / pin / Last-played chip here (this is not a
         // media folder); the "Copy here" button returns the current
         // folder as the destination. The root shows the three
         // storages instead of a real listing.
         pickMode = intent.getBooleanExtra(EXTRA_PICK_MODE, false);
-        if (pickMode) {
-            pickRoot = PICK_ROOT_URI.equals(currentUri);
-            findViewById(R.id.btnViewMode).setVisibility(View.GONE);
-            findViewById(R.id.btnPin).setVisibility(View.GONE);
-            playback.hideLastPlayedChip();
-            android.widget.Button btnCopyHere = findViewById(R.id.btnCopyHere);
-            if (btnCopyHere != null) {
-                btnCopyHere.setVisibility(View.VISIBLE);
-                btnCopyHere.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { onPickConfirm(); }
-                });
-            }
-            if (pickRoot) {
-                ((TextView) findViewById(R.id.tvTitle))
-                        .setText(R.string.copy_pick_title);
-            }
-        }
+        if (pickMode) setupPickMode(intent);
         updatePinButton();
         if (pickMode) updateCopyHereButton();
         load();
@@ -436,6 +483,15 @@ public class BrowserActivity extends AppCompatActivity {
      *  folder, or several items — takes the batch path. */
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        // 4.1: Details › hero tapped — play / open it the normal way.
+        if (requestCode == DetailsActivity.REQ_DETAILS) {
+            if (resultCode != Activity.RESULT_OK || data == null) return;
+            String uri = data.getStringExtra(DetailsActivity.RESULT_PLAY);
+            for (MediaItem it : adapter.getItems()) {
+                if (it.uri.equals(uri)) { playback.onItemClick(it); break; }
+            }
+            return;
+        }
         if (requestCode != REQ_PICK_DEST) return;
         if (resultCode != Activity.RESULT_OK || data == null
                 || selection.pendingCopyItems == null || selection.pendingCopyItems.isEmpty()) {
@@ -458,7 +514,20 @@ public class BrowserActivity extends AppCompatActivity {
             selection.pendingCopyItem = null;
             return;
         }
-        if (selection.pendingCopyItems.size() == 1 && !selection.pendingCopyItems.get(0).isDirectory) {
+        // 4.1: Move — refuse the folder they're already in, or a
+        // folder inside one being moved, before anything is copied.
+        String moveProblem = selection.moveDestProblem(selection.pendingCopyDestUri);
+        if (moveProblem != null) {
+            selection.pendingCopyItems = null;
+            selection.pendingIsMove = false;
+            new AlertDialog.Builder(this).setTitle(R.string.move_kept_title)
+                    .setMessage(moveProblem).setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
+        // Move always takes the batch path (its listener runs the
+        // delete half); a plain single-file copy keeps the v2.4 path.
+        if (!selection.pendingIsMove && selection.pendingCopyItems.size() == 1
+                && !selection.pendingCopyItems.get(0).isDirectory) {
             selection.pendingCopyItem = selection.pendingCopyItems.get(0);
             selection.copyFileNow(selection.pendingCopyItem, true);
         } else {
@@ -516,15 +585,56 @@ public class BrowserActivity extends AppCompatActivity {
         if (adapter != null) adapter.setSmbCreds(smbUser, smbPass);
     }
 
+    /** 4.1: the 12sp line under the folder title (design §3), e.g.
+     *  "NAS-Home › TV › Severance". Built from the current URI: SMB
+     *  host/share/path, or the path under internal storage. Hidden
+     *  where there is no folder (Local Network root, picker root). */
+    void updateBreadcrumb() {
+        if (pickMode) { updatePickTitle(); return; }
+        TextView sub = findViewById(R.id.tvSubtitle);
+        if (sub == null) return;
+        String crumb = breadcrumbFor(currentUri);
+        if (mode == MODE_ALL_VIDEOS || pickRoot || crumb.isEmpty()) {
+            sub.setVisibility(View.GONE);
+        } else {
+            sub.setText(crumb);
+            sub.setVisibility(View.VISIBLE);
+        }
+    }
+
+    static String breadcrumbFor(String uri) {
+        if (uri == null || uri.isEmpty() || uri.startsWith("nexplayer://")) return "";
+        String path;
+        if (uri.startsWith("smb://")) {
+            path = uri.substring(6);
+            int at = path.indexOf('@');
+            int slash = path.indexOf('/');
+            if (at >= 0 && (slash < 0 || at < slash)) path = path.substring(at + 1); // never show a login
+        } else {
+            String root = android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
+            path = uri.startsWith(root) ? "Phone" + uri.substring(root.length()) : uri;
+        }
+        StringBuilder out = new StringBuilder();
+        for (String part : path.split("/")) {
+            if (part.isEmpty()) continue;
+            if (out.length() > 0) out.append(" \u203A ");
+            try { part = java.net.URLDecoder.decode(part, "UTF-8"); } catch (Exception ignored) {}
+            out.append(part);
+        }
+        return out.toString();
+    }
+
     private void toggleViewMode() {
         if (adapter.getMode() == MediaAdapter.MODE_LIST) {
             adapter.setMode(MediaAdapter.MODE_GRID);
             listView.setLayoutManager(new GridLayoutManager(this, 2));
             ((android.widget.ImageButton) findViewById(R.id.btnViewMode)).setImageResource(R.drawable.ic_list);
+            findViewById(R.id.btnViewMode).setContentDescription("List view");
         } else {
             adapter.setMode(MediaAdapter.MODE_LIST);
             listView.setLayoutManager(new LinearLayoutManager(this));
             ((android.widget.ImageButton) findViewById(R.id.btnViewMode)).setImageResource(R.drawable.ic_grid);
+            findViewById(R.id.btnViewMode).setContentDescription("Grid view");
         }
     }
 
@@ -576,6 +686,10 @@ public class BrowserActivity extends AppCompatActivity {
         if (star == null || currentUri == null) return;
         boolean pinned = new Prefs(this).isFavoriteUri(currentUri);
         star.setImageResource(pinned ? R.drawable.ic_star : R.drawable.ic_star_outline);
+        // 4.1: header icons are nexText; a pinned star is the accent.
+        androidx.core.widget.ImageViewCompat.setImageTintList(star,
+                android.content.res.ColorStateList.valueOf(Themes.color(this,
+                        pinned ? R.attr.nexAccentFg : R.attr.nexText)));
         star.setContentDescription(pinned ? "Remove from favorites" : "Pin to home");
     }
 
@@ -693,7 +807,8 @@ public class BrowserActivity extends AppCompatActivity {
             }
             pushPickNav();
             showingShares = true;
-            ((TextView) findViewById(R.id.tvTitle)).setText("Shares on " + sharesHost);
+            if (!pickMode) ((TextView) findViewById(R.id.tvTitle)).setText("Shares on " + sharesHost);
+            adapter.setPickKind("share");
             loadShares(sharesHost);
             return;
         }
@@ -744,14 +859,12 @@ public class BrowserActivity extends AppCompatActivity {
         pickRoot = prev.pickRoot;
         pickUsbList = prev.pickUsbList;
         if (prev.pickRoot) {
-            ((TextView) findViewById(R.id.tvTitle))
-                    .setText(R.string.copy_pick_title);
             load();
             return;
         }
         if (prev.showingShares) {
-            ((TextView) findViewById(R.id.tvTitle))
-                    .setText("Shares on " + prev.sharesHost);
+            adapter.setPickKind("share");
+            updatePickTitle();
             loadShares(prev.sharesHost);
             return;
         }
@@ -785,43 +898,330 @@ public class BrowserActivity extends AppCompatActivity {
     }
 
     /** v2.4-phone: enable the "Copy here" button only on a real
-     *  folder, and show the destination path plainly in the
-     *  title so there is no doubt where the file is going. */
+     *  folder. 4.1 Phase 4: the same test shows "New folder" and the
+     *  free space of the folder on screen. */
     private void updateCopyHereButton() {
         android.widget.Button btn = findViewById(R.id.btnCopyHere);
         if (btn == null) return;
         boolean ok = isPickFolder();
         btn.setEnabled(ok);
         btn.setAlpha(ok ? 1f : 0.4f);
+        findViewById(R.id.pickNewFolder).setVisibility(ok ? View.VISIBLE : View.GONE);
         updatePickTitle();
+        updateFreeSpace();
     }
 
-    /** v2.4-phone: the picker title IS the destination path
-     *  ("Copy to: /Movies", "Copy to: smb://host/Media/Movies") —
-     *  shown plainly before the user confirms. */
+    /** 4.1 Phase 4: header "Copy to…" / "Move to…" with the summary
+     *  line ("3 items · 6.0 GB"), and the breadcrumb under the tabs
+     *  ("Phone › Movies › TV", the current folder bold). */
     private void updatePickTitle() {
         if (!pickMode) return;
         TextView tv = findViewById(R.id.tvTitle);
-        if (tv == null) return;
-        if (pickRoot) {
-            tv.setText(R.string.copy_pick_title);
-            return;
+        if (tv != null) tv.setText(pickMove ? R.string.move_pick_title : R.string.copy_pick_title);
+        TextView sub = findViewById(R.id.tvSubtitle);
+        if (sub != null) {
+            boolean has = pickSummary != null && !pickSummary.isEmpty();
+            sub.setText(has ? pickSummary : "");
+            sub.setVisibility(has ? View.VISIBLE : View.GONE);
         }
+        TextView crumb = findViewById(R.id.tvPickCrumb);
+        if (crumb == null) return;
+        String text;
         if (pickUsbList) {
-            tv.setText(R.string.browse_usb);
-            return;
+            text = getString(R.string.pick_crumb_usb) + " \u203A " + getString(R.string.pick_choose_drive);
+        } else if (mode == MODE_LOCAL) {
+            text = (sharesHost == null || sharesHost.isEmpty() ? "" : SmbClient.displayNameFor(sharesHost) + " \u203A ")
+                    + getString(R.string.pick_choose_share);
+        } else {
+            text = pickCrumbFor(currentUri);
         }
-        if (mode == MODE_LOCAL) {
-            if (showingShares) {
-                tv.setText("Shares on " + sharesHost);
-            } else {
-                tv.setText(R.string.copy_pick_title);
+        int cut = text.lastIndexOf(" \u203A ");
+        android.text.SpannableString span = new android.text.SpannableString(text);
+        int from = cut < 0 ? 0 : cut + 3;
+        span.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD),
+                from, text.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        span.setSpan(new android.text.style.ForegroundColorSpan(Themes.color(this, R.attr.nexText)),
+                from, text.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        crumb.setText(span);
+    }
+
+    /** Breadcrumb for a picker folder: "Phone › …", "USB › …" for a
+     *  drive, "server › share › …" for SMB. */
+    private String pickCrumbFor(String uri) {
+        if (uri == null) return "";
+        if (mode != MODE_SMB) {
+            for (UsbStorageMonitor.UsbVolume v : UsbStorageMonitor.listVolumes(this)) {
+                if (v.path != null && (uri.equals(v.path) || uri.startsWith(v.path + "/"))) {
+                    String rest = breadcrumbFor("/" + uri.substring(v.path.length()));
+                    return getString(R.string.pick_crumb_usb) + (rest.isEmpty() ? "" : " \u203A " + rest);
+                }
             }
+        }
+        String c = breadcrumbFor(uri);
+        return c.isEmpty() ? getString(R.string.pick_crumb_phone) : c;
+    }
+
+    /** 4.1 Phase 4: "Free space here: 41.2 GB" for the folder shown —
+     *  read off the UI thread; hidden where it isn't known. */
+    private void updateFreeSpace() {
+        final TextView tv = findViewById(R.id.tvFreeSpace);
+        if (tv == null) return;
+        final int gen = ++freeSpaceGen;
+        if (!isPickFolder()) { tv.setVisibility(View.GONE); return; }
+        final String uri = currentUri;
+        final boolean isSmbDest = mode == MODE_SMB;
+        final String u = smbUser, pw = smbPass;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                long free = -1;
+                try {
+                    if (isSmbDest) free = smb.openFile(ensureTrailingSlash(uri), u, pw).getDiskFreeSpace();
+                    else free = new File(uri).getUsableSpace();
+                } catch (Exception ignored) {}
+                final long f = free;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (gen != freeSpaceGen || isFinishing() || isDestroyed()) return;
+                        if (f > 0) {
+                            tv.setText(getString(R.string.pick_free_space, MediaItem.formatSize(f)));
+                            tv.setVisibility(View.VISIBLE);
+                        } else {
+                            tv.setVisibility(View.GONE);
+                        }
+                    }
+                });
+            }
+        }, "nex-free-space").start();
+    }
+
+    /** 4.1 Phase 4: picker setup (design §4.13). X in the header,
+     *  storage tabs, breadcrumb, the folder card with "New folder",
+     *  and the footer with free space + "Copy here" / "Move here". */
+    private void setupPickMode(Intent intent) {
+        pickMove = intent.getBooleanExtra(EXTRA_PICK_MOVE, false);
+        pickSummary = intent.getStringExtra(EXTRA_PICK_SUMMARY);
+        findViewById(R.id.btnViewMode).setVisibility(View.GONE);
+        findViewById(R.id.btnPin).setVisibility(View.GONE);
+        findViewById(R.id.btnSearch).setVisibility(View.GONE);
+        findViewById(R.id.toolbarRow).setVisibility(View.GONE);
+        playback.hideLastPlayedChip();
+        android.widget.ImageButton x = findViewById(R.id.btnBack);
+        x.setImageResource(R.drawable.ic_close);
+        x.setContentDescription(getString(android.R.string.cancel));
+        findViewById(R.id.pickTabsScroll).setVisibility(View.VISIBLE);
+        findViewById(R.id.tvPickCrumb).setVisibility(View.VISIBLE);
+        findViewById(R.id.pickFooter).setVisibility(View.VISIBLE);
+        View area = findViewById(R.id.listArea);
+        area.setBackgroundResource(R.drawable.card_bg);
+        area.setClipToOutline(true);
+        int m16 = Math.round(16 * getResources().getDisplayMetrics().density);
+        android.view.ViewGroup.MarginLayoutParams lp =
+                (android.view.ViewGroup.MarginLayoutParams) area.getLayoutParams();
+        lp.setMarginStart(m16);
+        lp.setMarginEnd(m16);
+        area.setLayoutParams(lp);
+        listView.setPadding(0, 0, 0, 0);
+        adapter.setMode(MediaAdapter.MODE_PICK);
+        findViewById(R.id.pickNewFolder).setOnClickListener(v -> showNewFolderDialog());
+        android.widget.Button here = findViewById(R.id.btnCopyHere);
+        here.setText(pickMove ? R.string.move_here : R.string.copy_here);
+        here.setOnClickListener(v -> onPickConfirm());
+        selectPickTab("internal", false);
+    }
+
+    /** 4.1 Phase 4: the storage tabs — Internal, one per saved SMB
+     *  server, USB (dimmed when no drive is connected). */
+    private void buildPickTabs() {
+        android.widget.LinearLayout tabs = findViewById(R.id.pickTabs);
+        if (tabs == null) return;
+        tabs.removeAllViews();
+        List<String[]> defs = new ArrayList<>();
+        defs.add(new String[]{"internal", getString(R.string.pick_tab_internal)});
+        for (String host : new Prefs(this).savedHosts()) {
+            defs.add(new String[]{"smb:" + host, SmbClient.displayNameFor(host)});
+        }
+        defs.add(new String[]{"usb", getString(R.string.pick_tab_usb)});
+        boolean usbOn = !UsbStorageMonitor.listVolumes(this).isEmpty();
+        boolean fill = defs.size() <= 3;
+        float d = getResources().getDisplayMetrics().density;
+        for (int i = 0; i < defs.size(); i++) {
+            final String key = defs.get(i)[0];
+            TextView tv = new TextView(this);
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                    fill ? 0 : android.view.ViewGroup.LayoutParams.WRAP_CONTENT, Math.round(36 * d), fill ? 1f : 0f);
+            if (i > 0) lp.setMarginStart(Math.round(4 * d));
+            tv.setLayoutParams(lp);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(Math.round(14 * d), 0, Math.round(14 * d), 0);
+            tv.setText(defs.get(i)[1]);
+            tv.setTextSize(13);
+            tv.setMaxLines(1);
+            tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            tv.setTextColor(Themes.color(this, R.attr.nexText));
+            boolean on = key.equals(pickTab);
+            tv.setSelected(on);
+            if (on) {
+                tv.setBackgroundResource(R.drawable.seg_on_pick);
+                tv.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+            } else {
+                tv.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            }
+            boolean enabled = !"usb".equals(key) || usbOn;
+            tv.setEnabled(enabled);
+            tv.setAlpha(enabled ? 1f : 0.4f);
+            if (!enabled) tv.setContentDescription(defs.get(i)[1] + ", " + getString(R.string.home_usb_none));
+            tv.setClickable(true);
+            tv.setFocusable(true);
+            tv.setOnClickListener(v -> { if (!key.equals(pickTab)) selectPickTab(key, true); });
+            tabs.addView(tv);
+        }
+    }
+
+    /** 4.1 Phase 4: open a storage tab at its top — Internal storage,
+     *  a server's shares, or the USB drive (the list of drives when
+     *  more than one is connected). The Back stack starts over. */
+    private void selectPickTab(String key, boolean reload) {
+        pickTab = key;
+        pickStack.clear();
+        pickRoot = false;
+        pickUsbList = false;
+        showingShares = false;
+        sharesHost = "";
+        if (key.startsWith("smb:")) {
+            String host = key.substring(4);
+            mode = MODE_LOCAL;
+            currentUri = "smb://" + host + "/";
+            sharesHost = host;
+            String[] saved = new Prefs(this).credsFor(host);
+            if (saved != null) {
+                smbUser = saved[0];
+                smbPass = saved[1];
+            } else {
+                credPromptShown = false;
+                guestFirstAttempt = true;
+                smbUser = "";
+                smbPass = "";
+            }
+            syncAdapterCreds();
+            showingShares = true;
+            buildPickTabs();
+            adapter.setPickKind("share");
+            adapter.setItems(new ArrayList<MediaItem>());
+            updateCopyHereButton();
+            loadShares(host);
             return;
         }
-        String path = currentUri == null ? "" : currentUri;
-        if (mode == MODE_SMB) path = SmbClient.stripCredentials(path);
-        tv.setText(getString(R.string.copy_to_prefix, path));
+        mode = MODE_INTERNAL;
+        if ("usb".equals(key)) {
+            List<UsbStorageMonitor.UsbVolume> vols = UsbStorageMonitor.listVolumes(this);
+            if (vols.size() == 1) {
+                currentUri = vols.get(0).path;
+            } else {
+                pickUsbList = true;
+                currentUri = "";
+            }
+        } else {
+            currentUri = Environment.getExternalStorageDirectory().getAbsolutePath();
+        }
+        buildPickTabs();
+        adapter.setPickKind(pickUsbList ? "drive" : "");
+        if (reload) {
+            adapter.setItems(new ArrayList<MediaItem>());
+            load();
+        }
+    }
+
+    /** 4.1 Phase 4: "New folder" in the picker — name it, create it
+     *  here (phone, USB or SMB), then open it, ready for "Copy here". */
+    private void showNewFolderDialog() {
+        if (!isPickFolder()) return;
+        if (mode != MODE_SMB && FileDeleter.storagePermissionMissing(this)) {
+            FileDeleter.askStoragePermission(this);
+            return;
+        }
+        View v = getLayoutInflater().inflate(R.layout.dialog_new_folder, null);
+        final android.widget.EditText et = v.findViewById(R.id.newFolderInput);
+        final TextView err = v.findViewById(R.id.newFolderError);
+        final View ok = v.findViewById(R.id.newFolderOk);
+        final androidx.appcompat.app.AlertDialog dlg =
+                new androidx.appcompat.app.AlertDialog.Builder(this).setView(v).create();
+        v.findViewById(R.id.newFolderCancel).setOnClickListener(x -> dlg.dismiss());
+        final String parent = currentUri;
+        final boolean isSmbDest = mode == MODE_SMB;
+        final String u = smbUser, pw = smbPass;
+        final Runnable submit = () -> {
+            final String name = et.getText().toString().trim();
+            String bad = FileOps.validateName(name);
+            if (bad != null) { err.setText(bad); err.setVisibility(View.VISIBLE); return; }
+            ok.setEnabled(false);
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    String fail = null;
+                    String newUri = null;
+                    try {
+                        if (isSmbDest) {
+                            newUri = FileOps.childUri(ensureTrailingSlash(parent), name, true, true);
+                            jcifs.smb.SmbFile f = smb.openFile(newUri, u, pw);
+                            if (f.exists()) fail = getString(R.string.new_folder_exists, name);
+                            else f.mkdir();
+                        } else {
+                            File f = new File(parent, name);
+                            newUri = f.getAbsolutePath();
+                            if (f.exists()) fail = getString(R.string.new_folder_exists, name);
+                            else if (!f.mkdir()) fail = getString(R.string.new_folder_failed,
+                                    "Android didn’t allow it. The storage may be read-only.");
+                        }
+                    } catch (Exception e) {
+                        NexLog.survived("new folder", e);
+                        String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                        if (m.contains("ACCESS_DENIED") || m.contains("Access is denied")) {
+                            m = "the server didn’t allow it (no permission to change this folder).";
+                        }
+                        fail = getString(R.string.new_folder_failed, m);
+                    }
+                    final String fFail = fail, fUri = newUri;
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (fFail != null) {
+                                ok.setEnabled(true);
+                                err.setText(fFail);
+                                err.setVisibility(View.VISIBLE);
+                                return;
+                            }
+                            dlg.dismiss();
+                            // Still on the folder it was made in? Open the new one.
+                            if (!parent.equals(currentUri)) { load(); return; }
+                            pushPickNav();
+                            currentUri = fUri;
+                            load();
+                        }
+                    });
+                }
+            }, "nex-new-folder").start();
+        };
+        ok.setOnClickListener(x -> submit.run());
+        et.setOnEditorActionListener((tv, id, e) -> {
+            if (id == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) { submit.run(); return true; }
+            return false;
+        });
+        et.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                err.setVisibility(View.GONE);
+                ok.setEnabled(s.toString().trim().length() > 0);
+            }
+        });
+        ok.setEnabled(false);
+        dlg.setOnShowListener(x -> {
+            et.requestFocus();
+            if (dlg.getWindow() != null) {
+                dlg.getWindow().setSoftInputMode(
+                        android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+            }
+        });
+        dlg.show();
     }
 
     /** v2.4-phone: friendly name of the folder being picked
@@ -854,8 +1254,27 @@ public class BrowserActivity extends AppCompatActivity {
         return u.endsWith("/") ? u : u + "/";
     }
 
+    /** 4.1: Play all — the video in progress if there is one, else
+     *  the Up-next episode, else the first video. */
+    private void autoplayFirst(List<MediaItem> items) {
+        MediaItem target = null;
+        MediaItem last = history.lastPlayed(items);
+        if (last != null && !history.isWatched(last.uri)) target = last;
+        if (target == null && adapter.getNextIndex() >= 0) target = items.get(adapter.getNextIndex());
+        if (target == null) {
+            for (MediaItem it : items) if (!it.isDirectory && it.isVideo()) { target = it; break; }
+        }
+        if (target == null) {
+            Toast.makeText(this, R.string.menu_no_videos, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        playback.onItemClick(target);
+    }
+
     void load() {
         loading = true;
+        if (pickMode) adapter.setPickKind(pickUsbList ? "drive" : "");
+        updateBreadcrumb();
         if (btnSignIn != null) btnSignIn.setVisibility(View.GONE);
         new Thread(new Runnable() {
             @Override public void run() {
@@ -891,6 +1310,19 @@ public class BrowserActivity extends AppCompatActivity {
                         final List<MediaItem> shownItems =
                                 searchFilter.shownItemsFor(mode, fItems);
                         adapter.setItems(shownItems);
+                        if (autoplayPending) {
+                            autoplayPending = false;
+                            autoplayFirst(shownItems);
+                        }
+                        if (playUriPending != null) {
+                            String want = playUriPending;
+                            playUriPending = null;
+                            for (MediaItem it : shownItems) {
+                                if (it.isDirectory || it.uri == null) continue;
+                                String u = it.isSmb ? SmbClient.stripCredentials(it.uri) : it.uri;
+                                if (want.equals(u)) { playback.onItemClick(it); break; }
+                            }
+                        }
                         // v2.5-phone: a reload drops selected URIs
                         // that are no longer in this folder, and
                         // leaves selection mode if nothing is left.
@@ -950,6 +1382,9 @@ public class BrowserActivity extends AppCompatActivity {
                                         && !searchFilter.searchQuery.trim().isEmpty()) {
                                     emptyView.setText(getString(
                                             R.string.all_videos_no_match, searchFilter.searchQuery.trim()));
+                                } else if (pickMode && isPickFolder()) {
+                                    // 4.1 Phase 4: an empty folder is still a destination.
+                                    emptyView.setText(R.string.pick_no_subfolders);
                                 } else {
                                     emptyView.setText("Nothing here yet");
                                 }
@@ -1238,7 +1673,7 @@ public class BrowserActivity extends AppCompatActivity {
         }
         if (!sharesHost.isEmpty() || SmbClient.isServerRoot(currentUri)) {
             showingShares = true;
-            ((TextView) findViewById(R.id.tvTitle)).setText("Shares on " + host);
+            if (!pickMode) ((TextView) findViewById(R.id.tvTitle)).setText("Shares on " + host);
             loadShares(host);
         } else {
             load();
@@ -1357,6 +1792,49 @@ public class BrowserActivity extends AppCompatActivity {
             btnDetails.setVisibility(
                     details != null && !details.isEmpty() ? View.VISIBLE : View.GONE);
         }
+    }
+
+    private void bindSortButton() {
+        final android.widget.Button btn = findViewById(R.id.btnSort);
+        if (btn == null) return;
+        if (mode != MODE_INTERNAL && mode != MODE_SMB) { btn.setVisibility(View.GONE); return; }
+        final Prefs p = new Prefs(this);
+        btn.setVisibility(View.VISIBLE);
+        btn.setText(ItemSource.SORT_LABELS[p.folderSort()]);
+        btn.setContentDescription(getString(R.string.sort_title) + ": " + btn.getText());
+        btn.setOnClickListener(v -> {
+            // Newest / Oldest need file dates — local folders only.
+            final int[] orders = mode == MODE_SMB
+                    ? new int[]{ItemSource.SORT_NAME, ItemSource.SORT_NAME_DESC, ItemSource.SORT_LARGEST}
+                    : new int[]{ItemSource.SORT_NAME, ItemSource.SORT_NAME_DESC,
+                        ItemSource.SORT_NEWEST, ItemSource.SORT_OLDEST, ItemSource.SORT_LARGEST};
+            String[] names = new String[orders.length];
+            int checked = 0;
+            for (int i = 0; i < orders.length; i++) {
+                names[i] = getString(ItemSource.SORT_LABELS[orders[i]]);
+                if (orders[i] == p.folderSort()) checked = i;
+            }
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle(R.string.sort_title)
+                    .setSingleChoiceItems(names, checked, (d, which) -> {
+                        d.dismiss();
+                        final int order = orders[which];
+                        p.setFolderSort(order);
+                        btn.setText(ItemSource.SORT_LABELS[order]);
+                        btn.setContentDescription(getString(R.string.sort_title) + ": " + btn.getText());
+                        final List<MediaItem> items = new ArrayList<>(adapter.getItems());
+                        new Thread(() -> {
+                            ItemSource.sortItems(items, order);
+                            runOnUiThread(() -> {
+                                if (isFinishing() || isDestroyed()) return;
+                                adapter.setItems(items);
+                                listView.scrollToPosition(0);
+                            });
+                        }).start();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        });
     }
 
     /** v4.0: naturalCompare now lives in ItemSource — this
