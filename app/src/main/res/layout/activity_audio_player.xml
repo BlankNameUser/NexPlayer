@@ -1,122 +1,117 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NexPlayer audio player — v2.2-phone, ported from VLC's audio player
-     (gui/audio/AudioPlayer.kt + audioplayer.xml in the cloned vlc-android
-     source): a big cover, title / artist / album, seek bar with times,
-     previous / play-pause / next, and the queue below. Portrait only,
-     black player theme like the video player — but NO video surface
-     anywhere in this layout, so audio can never show a black video box
-     or force a rotation. -->
+<!-- NexPlayer audio player. v2.2-phone port of VLC's audio player
+     (cover, title / artist / album, seek, transport, queue), with NO
+     video surface so audio never shows a black box or rotates.
+     4.1: restyled to the design (docs/DESIGN_SPEC.md §4.17): always
+     dark #18191A, "Now playing" header, r20 album slot, 72dp blue
+     play/pause, and the queue as an "Up next in this folder" card. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/audioRoot"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#000000"
-    android:paddingStart="20dp" android:paddingEnd="20dp">
+    android:background="#18191A"
+    android:paddingStart="24dp" android:paddingEnd="24dp" android:paddingBottom="24dp">
 
-    <!-- Top bar: back + "Now playing". -->
-    <RelativeLayout android:layout_width="match_parent" android:layout_height="56dp"
-        android:gravity="center_vertical">
+    <RelativeLayout android:layout_width="match_parent" android:layout_height="64dp"
+        android:layout_marginStart="-12dp" android:layout_marginEnd="-12dp">
         <ImageButton android:id="@+id/audioBack"
-            android:layout_width="48dp" android:layout_height="48dp"
+            android:layout_width="44dp" android:layout_height="44dp"
             android:layout_alignParentStart="true" android:layout_centerVertical="true"
-            android:background="@android:color/transparent"
-            android:src="@drawable/ic_back" android:padding="10dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_back" app:tint="#FFFFFF" android:padding="10dp"
             android:contentDescription="Back"/>
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_centerInParent="true"
             android:text="@string/audio_now_playing"
-            android:textSize="16sp" android:textStyle="bold" android:textColor="#FFFFFF"/>
+            android:textSize="13sp" android:textStyle="bold" android:textColor="#B0B3B8"/>
     </RelativeLayout>
 
-    <!-- Cover art, large and square — VLC's audio player shows the
-         cover big in the centre. Placeholder (ic_album_placeholder)
-         until the parse returns real embedded art. -->
     <ImageView android:id="@+id/audioCover"
-        android:layout_width="280dp" android:layout_height="280dp"
+        android:layout_width="wrap_content" android:layout_height="0dp"
+        android:layout_weight="1" android:maxWidth="296dp" android:maxHeight="296dp"
+        android:minWidth="160dp" android:minHeight="160dp"
+        android:adjustViewBounds="true"
         android:layout_gravity="center_horizontal"
-        android:layout_marginTop="16dp"
+        android:background="@drawable/audio_cover_bg"
         android:scaleType="centerCrop"
         android:src="@drawable/ic_album_placeholder"
         android:contentDescription="Album art"/>
 
-    <!-- Title / artist / album, centred. -->
     <TextView android:id="@+id/audioTitle"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
-        android:gravity="center"
-        android:textSize="18sp" android:textStyle="bold" android:textColor="#FFFFFF"
+        android:layout_marginTop="24dp"
+        android:textSize="22sp" android:textStyle="bold" android:textColor="#FFFFFF"
         android:maxLines="2" android:ellipsize="end"/>
     <TextView android:id="@+id/audioArtist"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:gravity="center"
-        android:textSize="15sp" android:textColor="#CCCCCC"
+        android:layout_marginTop="4dp"
+        android:textSize="14sp" android:textColor="#B0B3B8"
         android:maxLines="1" android:ellipsize="end"/>
     <TextView android:id="@+id/audioAlbum"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:gravity="center"
-        android:textSize="14sp" android:textColor="#999999"
+        android:textSize="14sp" android:textColor="#B0B3B8"
         android:maxLines="1" android:ellipsize="end"/>
 
-    <!-- Times + seek bar, same blue as the video player. -->
-    <RelativeLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="24dp">
+    <SeekBar android:id="@+id/audioSeekBar"
+        android:layout_width="match_parent" android:layout_height="32dp"
+        android:layout_marginTop="18dp"
+        android:layout_marginStart="-16dp" android:layout_marginEnd="-16dp"
+        android:minHeight="4dp" android:maxHeight="4dp"
+        android:thumb="@drawable/seek_thumb"
+        android:progressTint="@color/nex_blue"
+        android:progressBackgroundTint="#3A3B3C"
+        android:thumbTint="@color/nex_blue"/>
+    <RelativeLayout android:layout_width="match_parent" android:layout_height="wrap_content">
         <TextView android:id="@+id/audioTimeCurrent"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_alignParentStart="true"
-            android:text="0:00" android:textSize="13sp" android:textColor="#FFFFFF"/>
+            android:text="0:00" android:textSize="12sp" android:textColor="#B0B3B8"/>
+        <TextView android:id="@+id/audioTrackIndex"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_centerHorizontal="true"
+            android:textSize="12sp" android:textColor="#B0B3B8"/>
         <TextView android:id="@+id/audioTimeTotal"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_alignParentEnd="true"
-            android:text="0:00" android:textSize="13sp" android:textColor="#FFFFFF"/>
+            android:text="0:00" android:textSize="12sp" android:textColor="#B0B3B8"/>
     </RelativeLayout>
-    <SeekBar android:id="@+id/audioSeekBar"
-        android:layout_width="match_parent" android:layout_height="32dp"
-        android:layout_marginTop="2dp"
-        android:minHeight="24dp" android:maxHeight="24dp"
-        android:thumb="@drawable/seek_thumb"
-        android:progressTint="@color/nex_blue"
-        android:thumbTint="@color/nex_blue"/>
 
-    <!-- Transport: previous, big play/pause circle, next. -->
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="12dp"
         android:orientation="horizontal" android:gravity="center">
         <ImageButton android:id="@+id/audioPrev"
-            android:layout_width="56dp" android:layout_height="56dp"
-            android:background="@android:color/transparent"
-            android:src="@drawable/ic_skip_previous" android:padding="8dp"
+            android:layout_width="52dp" android:layout_height="52dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_skip_previous" app:tint="#FFFFFF" android:padding="10dp"
+            android:scaleType="fitCenter"
             android:contentDescription="Previous track"/>
         <ImageButton android:id="@+id/audioPlayPause"
             android:layout_width="72dp" android:layout_height="72dp"
-            android:layout_marginStart="24dp" android:layout_marginEnd="24dp"
-            android:background="@drawable/circle_outline"
-            android:src="@drawable/ic_pause" android:padding="14dp"
+            android:layout_marginStart="28dp" android:layout_marginEnd="28dp"
+            android:background="@drawable/circle_blue"
+            android:src="@drawable/ic_pause" app:tint="#FFFFFF" android:padding="19dp"
+            android:scaleType="fitCenter"
             android:contentDescription="Play or pause"/>
         <ImageButton android:id="@+id/audioNext"
-            android:layout_width="56dp" android:layout_height="56dp"
-            android:background="@android:color/transparent"
-            android:src="@drawable/ic_skip_next" android:padding="8dp"
+            android:layout_width="52dp" android:layout_height="52dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_skip_next" app:tint="#FFFFFF" android:padding="10dp"
+            android:scaleType="fitCenter"
             android:contentDescription="Next track"/>
     </LinearLayout>
 
-    <!-- "1 / 8" + queue header. -->
-    <TextView android:id="@+id/audioTrackIndex"
-        android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="center"
-        android:textSize="13sp" android:textColor="#999999"/>
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:text="@string/audio_queue"
-        android:textSize="14sp" android:textStyle="bold" android:textColor="#FFFFFF"/>
-
-    <!-- The queue: audio files of this folder, in folder order.
-         Tapping a row plays that track. -->
-    <androidx.recyclerview.widget.RecyclerView android:id="@+id/audioQueue"
-        android:layout_width="match_parent" android:layout_height="0dp"
-        android:layout_weight="1"
-        android:layout_marginTop="4dp"
-        android:scrollbars="vertical"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:layout_marginTop="20dp"
+        android:background="@drawable/audio_queue_bg"
+        android:orientation="vertical"
+        android:paddingTop="10dp" android:paddingBottom="10dp">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingBottom="4dp"
+            android:text="@string/audio_queue"
+            android:textSize="13sp" android:textStyle="bold" android:textColor="#B0B3B8"/>
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/audioQueue"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:scrollbars="vertical"/>
+    </LinearLayout>
 </LinearLayout>

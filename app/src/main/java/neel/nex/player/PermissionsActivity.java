@@ -9,11 +9,11 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
 import android.view.View;
-import android.widget.RadioGroup;
+import android.widget.RadioButton;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
@@ -22,21 +22,51 @@ import androidx.core.content.ContextCompat;
  * SMB User Mode goes to the SMB setup scan; the others request the matching
  * storage permission and finish first-run setup.
  */
-public class PermissionsActivity extends AppCompatActivity {
+public class PermissionsActivity extends ThemedActivity {
     private static final int REQ_MEDIA = 1001;
-    private RadioGroup group;
+    // 4.1: option cards (design §4.2) instead of a RadioGroup. The ids
+    // R.id.optAll / optStandard / optSmb / optNone still name the choice.
+    private static final int[] CARDS = {R.id.cardAll, R.id.cardStandard, R.id.cardSmb, R.id.cardNone};
+    private static final int[] CHOICES = {R.id.optAll, R.id.optStandard, R.id.optSmb, R.id.optNone};
+    private static final int[] TITLES = {R.string.perm_all, R.string.perm_standard, R.string.perm_smb, R.string.perm_none};
+    private static final int[] SUBS = {R.string.perm_all_sub, R.string.perm_standard_sub, R.string.perm_smb_sub, R.string.perm_none_sub};
+    private int checked = R.id.optAll;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_permissions);
-        group = findViewById(R.id.permGroup);
+        for (int i = 0; i < CARDS.length; i++) {
+            final View card = findViewById(CARDS[i]);
+            final int choice = CHOICES[i];
+            ((TextView) card.findViewById(R.id.optTitle)).setText(TITLES[i]);
+            ((TextView) card.findViewById(R.id.optSub)).setText(SUBS[i]);
+            // "Recommended" sits on All file access, the default.
+            card.findViewById(R.id.optBadge).setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { select(choice); }
+            });
+        }
+        select(checked);
         findViewById(R.id.btnContinue).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onContinue(); }
         });
+        findViewById(R.id.btnSkipPerm).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { finishSetup(); }
+        });
+    }
+
+    private void select(int choice) {
+        checked = choice;
+        for (int i = 0; i < CARDS.length; i++) {
+            View card = findViewById(CARDS[i]);
+            boolean on = CHOICES[i] == choice;
+            card.setActivated(on);
+            ((RadioButton) card.findViewById(R.id.optRadio)).setChecked(on);
+            card.setContentDescription(getString(TITLES[i]) + (on ? ", selected" : ""));
+        }
     }
 
     private void onContinue() {
-        int checked = group.getCheckedRadioButtonId();
         if (checked == R.id.optSmb) {
             startActivity(new Intent(this, SmbSetupActivity.class));
             return;
@@ -88,7 +118,7 @@ public class PermissionsActivity extends AppCompatActivity {
     @Override protected void onResume() {
         super.onResume();
         // Coming back from the All-files-access Settings screen.
-        if (group != null && group.getCheckedRadioButtonId() == R.id.optAll
+        if (checked == R.id.optAll
                 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 && Environment.isExternalStorageManager()) {
             finishSetup();

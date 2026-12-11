@@ -27,11 +27,11 @@
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:textSize="15sp" android:textStyle="bold" android:maxLines="2" android:ellipsize="end"
-        android:textColor="@color/nex_text" android:gravity="center"/>
+        android:textColor="?attr/nexText" android:gravity="center"/>
     <TextView android:id="@+id/itemSub"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:textSize="12sp"
-        android:textColor="@color/nex_text_secondary" android:gravity="center"/>
+        android:textColor="?attr/nexText2" android:gravity="center"/>
     <!-- Present (gone) only because MediaAdapter's ViewHolder binds
          every one of these ids on every row — a missing id is an NPE. -->
     <ImageView android:id="@+id/itemCheck"

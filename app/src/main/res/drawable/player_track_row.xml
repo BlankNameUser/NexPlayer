@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: one track row: selected = blue 18% fill (activated), r12. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true"><shape android:shape="rectangle">
+        <corners android:radius="12dp"/><solid android:color="@color/player_track_on_bg"/>
+    </shape></item>
+    <item><ripple android:color="#22FFFFFF">
+        <item android:id="@android:id/mask"><shape android:shape="rectangle">
+            <corners android:radius="12dp"/><solid android:color="#FFFFFF"/>
+        </shape></item>
+    </ripple></item>
+</selector>

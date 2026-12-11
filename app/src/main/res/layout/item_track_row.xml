@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: one track: 18dp check column + name (selected = #4DA3FF). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:minHeight="44dp"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:background="@drawable/player_track_row"
+    android:paddingStart="10dp" android:paddingEnd="10dp"
+    android:paddingTop="6dp" android:paddingBottom="6dp"
+    android:layout_marginBottom="2dp"
+    android:clickable="true" android:focusable="true">
+    <TextView android:id="@+id/trackCheck"
+        android:layout_width="18dp" android:layout_height="wrap_content"
+        android:textSize="15sp" android:textStyle="bold"
+        android:textColor="@color/player_track_on_fg"/>
+    <TextView android:id="@+id/trackName"
+        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:layout_marginStart="10dp"
+        android:textSize="14sp" android:fontFamily="sans-serif-medium" android:textColor="#FFFFFF"/>
+</LinearLayout>

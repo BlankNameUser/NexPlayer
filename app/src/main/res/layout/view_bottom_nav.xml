@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: bottom tab bar (design §3): Home, Videos, Network, Settings.
+     nexCard with a 1dp top divider; active tab in nexAccentFg (set by
+     BottomNav.attach). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/bottomNav"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:background="@drawable/tab_divider_top"
+    android:paddingStart="8dp" android:paddingEnd="8dp"
+    android:paddingTop="6dp" android:paddingBottom="14dp">
+    <LinearLayout android:id="@+id/navHome"
+        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:orientation="vertical" android:gravity="center_horizontal"
+        android:paddingTop="6dp" android:paddingBottom="6dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:clickable="true" android:focusable="true">
+        <ImageView android:id="@+id/navHomeIcon" android:layout_width="24dp" android:layout_height="24dp"
+            android:src="@drawable/ic_home" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
+        <TextView android:id="@+id/navHomeLabel"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="2dp" android:textSize="11sp"
+            android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
+            android:text="@string/nav_home"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/navVideos"
+        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:orientation="vertical" android:gravity="center_horizontal"
+        android:paddingTop="6dp" android:paddingBottom="6dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:clickable="true" android:focusable="true">
+        <ImageView android:id="@+id/navVideosIcon" android:layout_width="24dp" android:layout_height="24dp"
+            android:src="@drawable/ic_movie" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
+        <TextView android:id="@+id/navVideosLabel"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="2dp" android:textSize="11sp"
+            android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
+            android:text="@string/nav_videos"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/navNetwork"
+        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:orientation="vertical" android:gravity="center_horizontal"
+        android:paddingTop="6dp" android:paddingBottom="6dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:clickable="true" android:focusable="true">
+        <ImageView android:id="@+id/navNetworkIcon" android:layout_width="24dp" android:layout_height="24dp"
+            android:src="@drawable/ic_server" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
+        <TextView android:id="@+id/navNetworkLabel"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="2dp" android:textSize="11sp"
+            android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
+            android:text="@string/nav_network"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/navSettings"
+        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:orientation="vertical" android:gravity="center_horizontal"
+        android:paddingTop="6dp" android:paddingBottom="6dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:clickable="true" android:focusable="true">
+        <ImageView android:id="@+id/navSettingsIcon" android:layout_width="24dp" android:layout_height="24dp"
+            android:src="@drawable/ic_tune" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
+        <TextView android:id="@+id/navSettingsLabel"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="2dp" android:textSize="11sp"
+            android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
+            android:text="@string/nav_settings"/>
+    </LinearLayout>
+</LinearLayout>

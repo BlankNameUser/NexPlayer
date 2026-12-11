@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: Home "Recently added" row (design §4.4): thumb 72×40 r10 with
+     a resolution badge, name 14/700, sub 12. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:paddingTop="4dp" android:paddingBottom="4dp"
+    android:background="?attr/selectableItemBackground"
+    android:clickable="true" android:focusable="true">
+    <FrameLayout android:id="@+id/recentFrame"
+        android:layout_width="72dp" android:layout_height="40dp"
+        android:background="@drawable/thumb_bg_light">
+        <ImageView android:id="@+id/recentThumb"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:scaleType="centerCrop" android:importantForAccessibility="no"/>
+        <TextView android:id="@+id/recentRes" style="@style/NexResBadge"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end" android:layout_margin="4dp"
+            android:textSize="9sp" android:visibility="gone"/>
+    </FrameLayout>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:layout_marginStart="12dp"
+        android:orientation="vertical">
+        <TextView android:id="@+id/recentName"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="14sp" android:textStyle="bold" android:textColor="?attr/nexText"
+            android:maxLines="1" android:ellipsize="end"/>
+        <TextView android:id="@+id/recentSub"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="12sp" android:textColor="?attr/nexText2"
+            android:maxLines="1" android:ellipsize="end"/>
+    </LinearLayout>
+</LinearLayout>

@@ -8,4 +8,13 @@
 <paths>
     <cache-path name="apk-install" path="apk-install/" />
     <external-files-path name="apk-downloads" path="Download/apk-install/" />
+    <!-- 4.1: About › Share debug log. A COPY of cache/vlc.log is made
+         here only when the user taps Share; nothing else is exposed. -->
+    <cache-path name="shared-log" path="shared-log/" />
+    <!-- 4.1: ⋮ › Share for files on this phone (internal storage and
+         USB/SD volumes under /storage). The provider is not exported:
+         a file is readable by another app ONLY for the one share the
+         user started (FLAG_GRANT_READ_URI_PERMISSION on that intent). -->
+    <external-path name="shared-media" path="." />
+    <root-path name="shared-volumes" path="storage/" />
 </paths>

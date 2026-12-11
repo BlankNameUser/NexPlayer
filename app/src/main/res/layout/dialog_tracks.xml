@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: Audio & subtitles panel (docs/DESIGN_SPEC.md §4.16): right-
+     aligned #1E1E22 r16 panel, two columns (AUDIO | SUBTITLES), each a
+     scrolling list of track rows with its note pinned at the bottom. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/tracksScrim"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout android:id="@+id/tracksPanel"
+        android:layout_width="500dp" android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:layout_margin="12dp"
+        android:orientation="horizontal"
+        android:background="@drawable/player_panel_bg"
+        android:clickable="true"
+        android:paddingStart="20dp" android:paddingEnd="20dp"
+        android:paddingTop="18dp" android:paddingBottom="18dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp" android:layout_marginStart="10dp"
+                android:text="AUDIO" android:letterSpacing="0.03"
+                android:textSize="13sp" android:textStyle="bold" android:textColor="@color/player_muted"/>
+            <ScrollView android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1">
+                <LinearLayout android:id="@+id/tracksAudio"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical"/>
+            </ScrollView>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:layout_marginStart="10dp"
+                android:text="Your pick carries to the next episodes in this folder."
+                android:textSize="12sp" android:lineSpacingMultiplier="1.2"
+                android:textColor="@color/player_muted"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_weight="1" android:layout_marginStart="20dp"
+            android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginBottom="10dp" android:layout_marginStart="10dp"
+                android:text="SUBTITLES" android:letterSpacing="0.03"
+                android:textSize="13sp" android:textStyle="bold" android:textColor="@color/player_muted"/>
+            <ScrollView android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1">
+                <LinearLayout android:id="@+id/tracksSubs"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="vertical"/>
+            </ScrollView>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:layout_marginStart="10dp"
+                android:text="Remembered per file and per folder."
+                android:textSize="12sp" android:lineSpacingMultiplier="1.2"
+                android:textColor="@color/player_muted"/>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

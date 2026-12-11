@@ -21,6 +21,75 @@ final class SearchFilter {
      *  (set on every load) and the live query. */
     List<MediaItem> allVideosFull = null;
     String searchQuery = "";
+    /** 4.1: All videos filter chip (design §4.9). */
+    static final int FILTER_ALL = 0, FILTER_4K = 1, FILTER_UNWATCHED = 2, FILTER_IN_PROGRESS = 3;
+    int filter = FILTER_ALL;
+    private static final int[] CHIP_IDS = {R.id.chipAll, R.id.chip4k, R.id.chipUnwatched, R.id.chipInProgress};
+
+    /** Show the chips and wire them (All videos only). */
+    void bindChips() {
+        if (activity.mode != BrowserActivity.MODE_ALL_VIDEOS) return;
+        activity.findViewById(R.id.filterChips).setVisibility(View.VISIBLE);
+        for (int i = 0; i < CHIP_IDS.length; i++) {
+            final int f = i;
+            activity.findViewById(CHIP_IDS[i]).setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    filter = f;
+                    updateChips();
+                    applySearchFilter();
+                }
+            });
+        }
+        updateChips();
+    }
+
+    private void updateChips() {
+        for (int i = 0; i < CHIP_IDS.length; i++) {
+            View c = activity.findViewById(CHIP_IDS[i]);
+            c.setSelected(i == filter);
+            CharSequence label = ((android.widget.TextView) c).getText();
+            c.setContentDescription(label + (i == filter ? ", selected" : ""));
+        }
+    }
+
+    /** Apply the chip on top of the search text. 4K is known once a
+     *  video's thumbnail has been read (that is where the size comes
+     *  from); videos not read yet are left out of the 4K view. */
+    private List<MediaItem> applyChip(List<MediaItem> src) {
+        if (filter == FILTER_ALL) return src;
+        List<MediaItem> out = new ArrayList<>();
+        HistoryStore h = activity.history;
+        for (MediaItem it : src) {
+            boolean keep;
+            switch (filter) {
+                case FILTER_4K:
+                    keep = "4K".equals(activity.thumbs.resolutionFor(it.uri));
+                    break;
+                case FILTER_UNWATCHED:
+                    keep = !h.isWatched(it.uri) && h.resumePosition(it.uri) <= 0;
+                    break;
+                default:
+                    keep = h.resumePosition(it.uri) > 0;
+            }
+            if (keep) out.add(it);
+        }
+        return out;
+    }
+
+    /** "18 results in 2 folders". */
+    private void showCount(List<MediaItem> shown) {
+        android.widget.TextView tv = activity.findViewById(R.id.tvResultCount);
+        if (tv == null || activity.mode != BrowserActivity.MODE_ALL_VIDEOS) return;
+        java.util.HashSet<String> folders = new java.util.HashSet<>();
+        for (MediaItem it : shown) {
+            java.io.File p = it.uri == null ? null : new java.io.File(it.uri).getParentFile();
+            if (p != null) folders.add(p.getAbsolutePath());
+        }
+        android.content.res.Resources r = activity.getResources();
+        tv.setText(r.getQuantityString(R.plurals.n_results, shown.size(), shown.size())
+                + " " + r.getQuantityString(R.plurals.in_n_folders, folders.size(), folders.size()));
+        tv.setVisibility(View.VISIBLE);
+    }
 
     SearchFilter(BrowserActivity activity) {
         this.activity = activity;
@@ -52,7 +121,9 @@ final class SearchFilter {
     List<MediaItem> shownItemsFor(int mode, List<MediaItem> items) {
         if (mode == BrowserActivity.MODE_ALL_VIDEOS) {
             allVideosFull = new ArrayList<>(items);
-            return filterVideos(items, searchQuery);
+            List<MediaItem> shown = applyChip(filterVideos(items, searchQuery));
+            showCount(shown);
+            return shown;
         }
         return items;
     }
@@ -71,13 +142,14 @@ final class SearchFilter {
     void applySearchFilter() {
         if (activity.mode != BrowserActivity.MODE_ALL_VIDEOS
                 || allVideosFull == null || activity.adapter == null) return;
-        List<MediaItem> filtered = filterVideos(allVideosFull, searchQuery);
+        List<MediaItem> filtered = applyChip(filterVideos(allVideosFull, searchQuery));
+        showCount(filtered);
         activity.adapter.setItems(filtered);
         activity.selection.pruneSelection();
         activity.emptyView.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
         if (filtered.isEmpty()) {
             activity.emptyView.setText(searchQuery == null || searchQuery.trim().isEmpty()
-                    ? "Nothing here yet"
+                    ? (filter == FILTER_ALL ? "Nothing here yet" : "No videos match this filter")
                     : activity.getString(R.string.all_videos_no_match, searchQuery.trim()));
         }
         activity.playback.updateLastPlayedChip();

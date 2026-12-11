@@ -1,182 +1,248 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: folder browser, the design (docs/DESIGN_SPEC.md §4.5, 4.7-4.9,
+     4.13). One layout serves the folder list/grid, All videos, Local
+     Network, and the Copy-to destination picker:
+     - headerBar: back, title + breadcrumb, search, list/grid, pin.
+     - selectionBar: replaces the header in multi-select (X, count,
+       Select all); selectionActions is the bottom action bar.
+     - toolbarRow: the Up next / Last played pill and the sort button.
+     - bottomNav: only on the two top-level tab screens. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="vertical" android:background="@color/nex_bg">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="horizontal" android:gravity="center_vertical" android:padding="12dp">
-        <ImageButton android:id="@+id/btnBack" android:layout_width="44dp" android:layout_height="44dp"
-            android:background="@drawable/card_bg" android:src="@drawable/ic_back"
-            android:contentDescription="Back"/>
-        <TextView android:id="@+id/tvTitle" android:layout_width="0dp" android:layout_height="wrap_content"
-            android:layout_weight="1" android:layout_marginStart="12dp"
-            android:textSize="18sp" android:textStyle="bold" android:maxLines="1"
-            android:ellipsize="end" android:textColor="@color/nex_text"/>
-        <!-- v2.5.8-phone: search — All Videos mode only (gone in
-             every other mode). Same 44dp card_bg tile as the other
-             header buttons, same blue vector icon style. -->
-        <ImageButton android:id="@+id/btnSearch" android:layout_width="44dp" android:layout_height="44dp"
-            android:background="@drawable/card_bg" android:src="@drawable/ic_search"
-            android:contentDescription="Search videos"
-            android:visibility="gone"/>
-        <!-- v3.3-phone: 8dp gap before the view-mode button — port
-             of the TV 3.0.1 fix. On phone the search button and this
-             button also had NO gap, so in All Videos (the only mode
-             where search shows) the two 44dp tiles touched. The star
-             button already had this same 8dp gap, so now search/grid
-             matches grid/star, exactly as on TV. -->
-        <ImageButton android:id="@+id/btnViewMode" android:layout_width="44dp" android:layout_height="44dp"
-            android:layout_marginStart="8dp" android:background="@drawable/card_bg" android:src="@drawable/ic_grid"
-            android:contentDescription="Toggle list or grid"/>
-        <ImageButton android:id="@+id/btnPin" android:layout_width="44dp" android:layout_height="44dp"
-            android:layout_marginStart="8dp" android:background="@drawable/card_bg"
-            android:src="@drawable/ic_star" android:contentDescription="Pin to home"/>
-    </LinearLayout>
-    <!-- v2.5.8-phone: the search field — All Videos mode only,
-         shown while the search button is toggled on. Typing filters
-         the flat list by filename live. -->
-    <LinearLayout android:id="@+id/searchRow"
+    android:orientation="vertical" android:background="?attr/nexBg">
+
+    <LinearLayout android:id="@+id/headerBar"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical"
-        android:layout_marginStart="12dp" android:layout_marginEnd="12dp" android:layout_marginTop="8dp"
-        android:visibility="gone">
-        <EditText android:id="@+id/etSearch"
-            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
-            android:background="@drawable/card_bg"
-            android:paddingStart="14dp" android:paddingEnd="14dp"
-            android:hint="@string/all_videos_search_hint"
-            android:textColor="@color/nex_text" android:textColorHint="@color/nex_text_secondary"
-            android:textSize="15sp" android:singleLine="true"
-            android:imeOptions="actionSearch"
-            android:inputType="text"/>
-        <ImageButton android:id="@+id/btnSearchClear"
-            android:layout_width="48dp" android:layout_height="48dp"
-            android:layout_marginStart="8dp"
-            android:background="@drawable/card_bg" android:src="@drawable/ic_close"
-            android:contentDescription="Clear search"/>
+        android:paddingStart="8dp" android:paddingEnd="8dp"
+        android:paddingTop="14dp" android:paddingBottom="6dp">
+        <ImageButton android:id="@+id/btnBack" style="@style/NexIconButton"
+            android:src="@drawable/ic_back" android:contentDescription="Back"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="4dp"
+            android:orientation="vertical">
+            <TextView android:id="@+id/tvTitle" style="@style/NexText.ToolbarTitle"
+                android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <TextView android:id="@+id/tvSubtitle" style="@style/NexText.Caption"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="1dp" android:maxLines="1" android:ellipsize="start"
+                android:visibility="gone"/>
+        </LinearLayout>
+        <ImageButton android:id="@+id/btnSearch" style="@style/NexIconButton"
+            android:src="@drawable/ic_search" android:contentDescription="Search videos"
+            android:visibility="gone"/>
+        <ImageButton android:id="@+id/btnViewMode" style="@style/NexIconButton"
+            android:src="@drawable/ic_grid" android:contentDescription="Grid view"/>
+        <ImageButton android:id="@+id/btnPin" style="@style/NexIconButton"
+            android:src="@drawable/ic_star_outline" android:contentDescription="Pin to home"/>
     </LinearLayout>
-    <!-- v2.5-phone: multi-select bar — shown only while items are
-         selected. Count + Select all / Deselect all + Delete + Copy.
-         Back (header or system) leaves selection mode first. -->
+
+    <!-- 4.1: Copy/Move picker (design §4.13): storage tabs (segmented)
+         and the breadcrumb "Phone › Movies › TV" (current folder bold). -->
+    <HorizontalScrollView android:id="@+id/pickTabsScroll"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginStart="16dp" android:layout_marginEnd="16dp"
+        android:layout_marginTop="6dp"
+        android:fillViewport="true" android:scrollbars="none"
+        android:visibility="gone">
+        <LinearLayout android:id="@+id/pickTabs"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:background="@drawable/seg_track_pick"
+            android:padding="4dp"/>
+    </HorizontalScrollView>
+    <TextView android:id="@+id/tvPickCrumb"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingStart="16dp" android:paddingEnd="16dp"
+        android:paddingTop="14dp" android:paddingBottom="8dp"
+        android:textSize="13sp" android:textColor="?attr/nexText2"
+        android:maxLines="1" android:ellipsize="start"
+        android:visibility="gone"/>
+
     <LinearLayout android:id="@+id/selectionBar"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="horizontal" android:gravity="center_vertical"
-        android:background="@drawable/card_bg"
-        android:layout_marginStart="12dp" android:layout_marginEnd="12dp" android:layout_marginTop="4dp"
-        android:paddingStart="8dp" android:paddingEnd="8dp"
-        android:paddingTop="6dp" android:paddingBottom="6dp"
+        android:background="@drawable/header_divider_bottom"
+        android:paddingStart="12dp" android:paddingEnd="12dp"
+        android:paddingTop="14dp" android:paddingBottom="10dp"
         android:visibility="gone">
-        <ImageButton android:id="@+id/btnSelClose" android:layout_width="36dp" android:layout_height="36dp"
-            android:background="@drawable/card_bg" android:src="@drawable/ic_close"
-            android:contentDescription="Exit selection"/>
-        <TextView android:id="@+id/tvSelCount" android:layout_width="0dp" android:layout_height="wrap_content"
-            android:layout_weight="1" android:layout_marginStart="8dp"
-            android:textSize="15sp" android:textStyle="bold" android:maxLines="1"
-            android:ellipsize="end"
-            android:textColor="@color/nex_text"/>
-        <Button android:id="@+id/btnSelAll" android:layout_width="wrap_content" android:layout_height="36dp"
-            android:layout_marginStart="6dp"
-            android:minWidth="0dp" android:paddingStart="12dp" android:paddingEnd="12dp"
-            android:background="@drawable/pill_bg"
-            android:text="@string/sel_select_all"
-            android:textColor="@color/nex_blue" android:textSize="13sp" android:textStyle="bold"/>
-        <Button android:id="@+id/btnSelDelete" android:layout_width="wrap_content" android:layout_height="36dp"
-            android:layout_marginStart="6dp"
-            android:minWidth="0dp" android:paddingStart="12dp" android:paddingEnd="12dp"
-            android:background="@drawable/pill_bg_red"
-            android:text="@string/delete_button"
-            android:textColor="@color/nex_red" android:textSize="13sp" android:textStyle="bold"/>
-        <Button android:id="@+id/btnSelCopy" android:layout_width="wrap_content" android:layout_height="36dp"
-            android:layout_marginStart="6dp"
-            android:minWidth="0dp" android:paddingStart="12dp" android:paddingEnd="12dp"
-            android:background="@drawable/pill_bg"
-            android:text="@string/copy_action"
-            android:textColor="@color/nex_blue" android:textSize="13sp" android:textStyle="bold"/>
+        <ImageButton android:id="@+id/btnSelClose" style="@style/NexIconButton"
+            android:src="@drawable/ic_close" android:contentDescription="Exit selection"/>
+        <TextView android:id="@+id/tvSelCount" style="@style/NexText.ToolbarTitle"
+            android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="8dp"/>
+        <Button android:id="@+id/btnSelAll" style="@style/NexButton.Soft"
+            android:layout_width="wrap_content"
+            android:text="@string/sel_select_all"/>
     </LinearLayout>
-    <!-- v2.1-phone: "Last played" / "Up next" chip (v1.3 on TV).
-         Same ids as the TV layout, so the shared updateLastPlayedChip()
-         works unchanged: watched episode -> chip points at the NEXT
-         episode and says "Up next", tapping plays it; stopped part-way
-         -> "Last played", tapping resumes. Hidden when the folder has
-         no last-played episode. Phone-sized: 44dp tall, 14sp text. -->
-    <LinearLayout android:id="@+id/lastPlayedChip"
-        android:layout_width="wrap_content" android:layout_height="44dp"
-        android:layout_marginStart="12dp" android:layout_marginTop="2dp"
+
+    <LinearLayout android:id="@+id/searchRow"
+        android:layout_width="match_parent" android:layout_height="44dp"
+        android:layout_marginStart="16dp" android:layout_marginEnd="16dp"
+        android:layout_marginTop="4dp" android:layout_marginBottom="4dp"
+        android:background="@drawable/search_bg"
         android:orientation="horizontal" android:gravity="center_vertical"
-        android:background="@drawable/card_bg"
-        android:paddingStart="12dp" android:paddingEnd="14dp"
-        android:clickable="true" android:focusable="true"
-        android:visibility="gone"
-        android:contentDescription="Last played episode — tap to resume">
+        android:paddingStart="14dp" android:paddingEnd="4dp"
+        android:visibility="gone">
         <ImageView android:layout_width="20dp" android:layout_height="20dp"
-            android:src="@drawable/ic_history" android:tint="@color/nex_blue"
-            android:contentDescription="Last played"/>
-        <TextView android:id="@+id/lastPlayedLabel"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:text="@string/chip_last_played" android:textSize="14sp" android:textStyle="bold"
-            android:textColor="@color/nex_blue"/>
-        <TextView android:id="@+id/lastPlayedText"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:textSize="14sp"
-            android:textColor="@color/nex_text"
-            android:maxLines="1" android:ellipsize="end"/>
+            android:src="@drawable/ic_search" app:tint="?attr/nexText2"
+            android:importantForAccessibility="no"/>
+        <EditText android:id="@+id/etSearch"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:layout_marginStart="10dp"
+            android:background="@null"
+            android:hint="@string/all_videos_search_hint"
+            android:textColor="?attr/nexText" android:textColorHint="?attr/nexText2"
+            android:textSize="15sp" android:singleLine="true"
+            android:imeOptions="actionSearch" android:inputType="text"/>
+        <ImageButton android:id="@+id/btnSearchClear" style="@style/NexIconButton"
+            android:layout_width="40dp" android:layout_height="40dp"
+            app:tint="?attr/nexText2"
+            android:src="@drawable/ic_close" android:contentDescription="Clear search"/>
     </LinearLayout>
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/mediaList"
-        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
-        android:padding="12dp" android:clipToPadding="false"/>
-    <TextView android:id="@+id/emptyView"
+
+    <!-- 4.1: All videos filter chips + result count (design §4.9). -->
+    <HorizontalScrollView android:id="@+id/filterChips"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:scrollbars="none" android:visibility="gone"
+        android:paddingStart="16dp" android:paddingEnd="8dp" android:clipToPadding="false"
+        android:layout_marginTop="6dp">
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <TextView android:id="@+id/chipAll" style="@style/NexChip" android:text="@string/filter_all"/>
+            <TextView android:id="@+id/chip4k" style="@style/NexChip" android:text="@string/filter_4k"/>
+            <TextView android:id="@+id/chipUnwatched" style="@style/NexChip" android:text="@string/filter_unwatched"/>
+            <TextView android:id="@+id/chipInProgress" style="@style/NexChip" android:text="@string/filter_in_progress"/>
+        </LinearLayout>
+    </HorizontalScrollView>
+    <TextView android:id="@+id/tvResultCount"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="center" android:visibility="gone"
-        android:text="Nothing here yet" android:textSize="15sp"
-        android:textColor="@color/nex_text_secondary"/>
-    <!-- v2.4-phone: "Copy here" — the destination picker's confirm
-         button. Hidden unless this browser IS the picker; enabled
-         only on a real folder (not the root / server / shares list).
-         Same blue pill as SIGN IN, so it reads as the primary action. -->
-    <Button android:id="@+id/btnCopyHere"
-        android:layout_width="match_parent" android:layout_height="52dp"
-        android:layout_marginStart="12dp" android:layout_marginEnd="12dp"
-        android:layout_marginTop="12dp" android:layout_marginBottom="12dp"
-        android:background="@drawable/btn_primary"
-        android:text="@string/copy_here"
-        android:stateListAnimator="@null"
-        android:elevation="0dp"
-        android:outlineProvider="none"
-        android:textColor="#FFFFFF"
-        android:textSize="16sp" android:textStyle="bold"
+        android:layout_marginStart="16dp" android:layout_marginEnd="16dp"
+        android:layout_marginTop="4dp" android:layout_marginBottom="8dp"
+        android:textSize="12sp" android:textColor="?attr/nexText2"
         android:visibility="gone"/>
-    <!-- v11 fix 1: explicit "Sign in" action on the error screen, so
-         the user can retry with credentials even if the sign-in dialog
-         was dismissed. Hidden unless a listing failed needing creds. -->
-    <!-- v1-tv6 (Bug 1): the key glyph used to be a drawableStart —
-         pinned to the button's start edge while the text centred, so a
-         wide button showed a big empty gap between icon and text
-         (photo 8343). The icon is now part of the centred text itself
-         (TvUtil.setKeyIconText, shared code) — one centred unit, icon
-         right next to "SIGN IN". drawableStart removed. Shadow kill:
-         no framework elevation shadow on this button. -->
-    <Button android:id="@+id/btnSignIn"
-        android:layout_width="wrap_content" android:layout_height="52dp"
-        android:layout_gravity="center" android:layout_marginTop="16dp"
-        android:background="@drawable/btn_primary"
-        android:text="Sign in"
-        android:stateListAnimator="@null"
-        android:elevation="0dp"
-        android:outlineProvider="none"
-        android:textColor="#FFFFFF"
-        android:textSize="16sp" android:textStyle="bold"
-        android:visibility="gone"/>
-    <!-- v13: "Details" — shows the full diagnostics wall in a dialog
-         (with Copy) instead of dumping it on screen. Hidden unless a
-         listing failed with diagnostics to show. -->
-    <Button android:id="@+id/btnDetails"
-        android:layout_width="wrap_content" android:layout_height="48dp"
-        android:layout_gravity="center" android:layout_marginTop="12dp"
-        android:background="@drawable/card_bg"
-        android:text="Details"
-        android:textColor="@color/nex_blue"
-        android:textSize="15sp" android:textStyle="bold"
-        android:visibility="gone"/>
+
+    <LinearLayout android:id="@+id/toolbarRow"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingStart="16dp" android:paddingEnd="12dp"
+        android:paddingTop="4dp" android:paddingBottom="10dp">
+        <LinearLayout android:id="@+id/lastPlayedChip"
+            android:layout_width="wrap_content" android:layout_height="36dp"
+            android:orientation="horizontal" android:gravity="center_vertical"
+            android:background="@drawable/pill_bg"
+            android:paddingStart="10dp" android:paddingEnd="14dp"
+            android:clickable="true" android:focusable="true"
+            android:visibility="gone"
+            android:contentDescription="Last played episode — tap to resume">
+            <ImageView android:layout_width="18dp" android:layout_height="18dp"
+                android:src="@drawable/ic_play" app:tint="?attr/nexAccentInk"
+                android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/lastPlayedLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="@string/chip_last_played" android:textSize="13sp" android:textStyle="bold"
+                android:textColor="?attr/nexAccentInk"/>
+            <TextView android:id="@+id/lastPlayedText"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:textSize="13sp" android:textStyle="bold"
+                android:textColor="?attr/nexAccentInk"
+                android:maxLines="1" android:ellipsize="end" android:maxWidth="200dp"/>
+        </LinearLayout>
+        <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+        <Button android:id="@+id/btnSort" style="@style/NexButton"
+            android:layout_width="wrap_content" android:layout_height="36dp"
+            android:paddingStart="10dp" android:paddingEnd="10dp"
+            android:background="?attr/selectableItemBackground"
+            android:drawableStart="@drawable/ic_sort" android:drawablePadding="6dp"
+            app:drawableTint="?attr/nexText2"
+            android:textColor="?attr/nexText2" android:textSize="13sp"
+            android:fontFamily="sans-serif-medium" android:textStyle="normal"
+            android:visibility="gone"/>
+    </LinearLayout>
+
+    <FrameLayout android:id="@+id/listArea"
+        android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1">
+        <LinearLayout android:id="@+id/listColumn"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:orientation="vertical">
+            <!-- 4.1: picker only — "New folder" as the card's first row. -->
+            <LinearLayout android:id="@+id/pickNewFolder"
+                android:layout_width="match_parent" android:layout_height="56dp"
+                android:orientation="horizontal" android:gravity="center_vertical"
+                android:background="@drawable/header_divider_bottom"
+                android:foreground="?attr/selectableItemBackground"
+                android:paddingStart="16dp" android:paddingEnd="16dp"
+                android:clickable="true" android:focusable="true"
+                android:visibility="gone">
+                <ImageView android:layout_width="24dp" android:layout_height="24dp"
+                    android:src="@drawable/ic_folder_add" app:tint="?attr/nexAccentInk"
+                    android:importantForAccessibility="no"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginStart="14dp"
+                    android:text="@string/pick_new_folder" android:textSize="15sp"
+                    android:textStyle="bold" android:textColor="?attr/nexAccentInk"/>
+            </LinearLayout>
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/mediaList"
+                android:layout_width="match_parent" android:layout_height="0dp"
+                android:layout_weight="1"
+                android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingBottom="12dp"
+                android:clipToPadding="false"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_gravity="center" android:orientation="vertical"
+            android:gravity="center_horizontal" android:padding="24dp">
+            <TextView android:id="@+id/emptyView" style="@style/NexText.Secondary"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:gravity="center" android:visibility="gone"
+                android:text="Nothing here yet" android:textSize="15sp"/>
+            <Button android:id="@+id/btnSignIn" style="@style/NexButton.Primary"
+                android:layout_width="wrap_content" android:layout_marginTop="16dp"
+                android:paddingStart="28dp" android:paddingEnd="28dp"
+                android:text="Sign in" android:visibility="gone"/>
+            <Button android:id="@+id/btnDetails" style="@style/NexButton.Card"
+                android:layout_width="wrap_content" android:layout_marginTop="12dp"
+                android:text="Details" android:visibility="gone"/>
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- 4.1: picker footer — free space in the folder shown, then the
+         primary "Copy here" / "Move here". -->
+    <LinearLayout android:id="@+id/pickFooter"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="16dp" android:paddingEnd="16dp"
+        android:paddingTop="14dp" android:paddingBottom="24dp"
+        android:visibility="gone">
+        <TextView android:id="@+id/tvFreeSpace" style="@style/NexText.Caption"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp" android:gravity="center"
+            android:visibility="gone"/>
+        <Button android:id="@+id/btnCopyHere" style="@style/NexButton.Primary"
+            android:layout_width="match_parent"
+            android:text="@string/copy_here"/>
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/selectionActions"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:background="@drawable/tab_divider_top"
+        android:paddingStart="8dp" android:paddingEnd="8dp"
+        android:paddingTop="8dp" android:paddingBottom="20dp"
+        android:visibility="gone">
+        <TextView android:id="@+id/btnSelCopy" style="@style/NexSelAction"
+            android:drawableTop="@drawable/ic_copy" android:text="@string/sel_copy_short"/>
+        <TextView android:id="@+id/btnSelMove" style="@style/NexSelAction"
+            android:drawableTop="@drawable/ic_move" android:text="@string/sel_move_short"/>
+        <TextView android:id="@+id/btnSelWatched" style="@style/NexSelAction"
+            android:drawableTop="@drawable/ic_done" android:text="@string/sel_watched_short"/>
+        <TextView android:id="@+id/btnSelDelete" style="@style/NexSelAction"
+            android:drawableTop="@drawable/ic_delete" android:text="@string/delete_button"
+            android:textColor="@color/nex_red" app:drawableTint="@color/nex_red"/>
+    </LinearLayout>
+
+    <include layout="@layout/view_bottom_nav" android:visibility="gone"
+        android:layout_width="match_parent" android:layout_height="wrap_content"/>
 </LinearLayout>

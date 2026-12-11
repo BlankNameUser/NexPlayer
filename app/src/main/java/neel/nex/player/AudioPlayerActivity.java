@@ -365,10 +365,10 @@ public class AudioPlayerActivity extends AppCompatActivity {
             h.title.setText(name);
             boolean current = service != null && position == service.getCurrentIndex();
             h.title.setTextColor(getResources().getColor(
-                    current ? R.color.nex_blue : R.color.white));
+                    current ? R.color.player_track_on_fg : R.color.white));
             h.index.setText(String.valueOf(position + 1));
             h.index.setTextColor(getResources().getColor(
-                    current ? R.color.nex_blue : R.color.white));
+                    current ? R.color.player_track_on_fg : R.color.white));
             h.itemView.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (service != null && position != service.getCurrentIndex()) {

@@ -42,7 +42,7 @@
             android:text="Favorites"
             android:textSize="20sp"
             android:textStyle="bold"
-            android:textColor="@color/nex_text" />
+            android:textColor="?attr/nexText" />
     </LinearLayout>
 
     <!-- v3.1-phone: the rows live inside a ScrollView with a
@@ -75,9 +75,9 @@
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:layout_marginTop="12dp"
-        android:background="@drawable/btn_primary"
+        android:background="@drawable/btn_muted"
         android:text="Cancel"
-        android:textColor="#FFFFFF"
+        android:textColor="?attr/nexText"
         android:textSize="16sp"
         android:textStyle="bold"
         android:stateListAnimator="@null"

@@ -2,7 +2,6 @@ package neel.nex.player;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.ProgressDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
@@ -313,39 +312,20 @@ public class FileCopier {
                                            final SmbClient smb, final long size,
                                            final String keepBothName,
                                            final Listener listener) {
-        String destPath = destIsSmb ? SmbClient.stripCredentials(destFolderUri) : destFolderUri;
-        new AlertDialog.Builder(activity)
-                .setTitle(R.string.copy_conflict_title)
-                .setMessage(activity.getString(R.string.copy_conflict_msg,
-                        src.name, destPath))
-                .setPositiveButton(R.string.copy_overwrite,
-                        new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        runCopy(activity, src, srcCreds,
-                                joinName(destFolderUri, src.name), destIsSmb,
-                                destCreds, destTitle, smb, size, listener);
-                    }
-                })
-                .setNeutralButton(activity.getString(R.string.copy_keep_both, keepBothName),
-                        new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        runCopy(activity, src, srcCreds,
-                                joinName(destFolderUri, keepBothName), destIsSmb,
-                                destCreds, destTitle, smb, size, listener);
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel,
-                        new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
+        // 4.1 Phase 4: the design's conflict dialog (§4.14) — Keep
+        // both, Overwrite, Cancel (one file: nothing else to skip to).
+        CopySheet.askConflict(activity, src.name, destFolderUri, keepBothName, 0, false,
+                (choice, applyAll) -> {
+                    if (choice == 0) {
+                        runCopy(activity, src, srcCreds, joinName(destFolderUri, src.name),
+                                destIsSmb, destCreds, destTitle, smb, size, listener);
+                    } else if (choice == 1) {
+                        runCopy(activity, src, srcCreds, joinName(destFolderUri, keepBothName),
+                                destIsSmb, destCreds, destTitle, smb, size, listener);
+                    } else {
                         listener.onCancelled();
                     }
-                })
-                .setOnCancelListener(new DialogInterface.OnCancelListener() {
-                    @Override public void onCancel(DialogInterface d) {
-                        listener.onCancelled();
-                    }
-                })
-                .show();
+                });
     }
 
     /** The actual copy, on a background thread, with a progress
@@ -374,26 +354,12 @@ public class FileCopier {
         }
         final Creds fSrcCreds = srcCreds;
         final AtomicBoolean cancelled = new AtomicBoolean(false);
-        final ProgressDialog progress = new ProgressDialog(activity);
-        progress.setTitle(activity.getString(R.string.copy_progress_title, src.name));
-        progress.setMessage(destTitle);
-        progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-        progress.setMax(100);
-        progress.setProgress(0);
+        // 4.1 Phase 4: the design's progress sheet (§4.14). Hide keeps
+        // the copy going; only Cancel (or the notification) stops it.
+        final CopySheet progress = new CopySheet(activity,
+                CopySheet.titleFor(activity, 1, false), false, () -> cancelled.set(true));
+        progress.setNow(activity.getString(R.string.copy_sheet_now, src.name, 1, 1));
         progress.setIndeterminate(size <= 0);
-        progress.setCancelable(false);
-        progress.setButton(DialogInterface.BUTTON_NEGATIVE,
-                activity.getString(android.R.string.cancel),
-                new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        cancelled.set(true);
-                    }
-                });
-        progress.setOnCancelListener(new DialogInterface.OnCancelListener() {
-            @Override public void onCancel(DialogInterface d) {
-                cancelled.set(true);
-            }
-        });
         progress.show();
         new Thread(new Runnable() {
             @Override public void run() {
@@ -645,13 +611,13 @@ public class FileCopier {
 
     /** Throttled progress report shared by both engines: only
      *  posts to the UI thread when the percent actually changed. */
-    private static void reportProgress(final Activity activity, final ProgressDialog progress,
+    private static void reportProgress(final Activity activity, final CopySheet progress,
             java.util.concurrent.atomic.AtomicLong sharedCopied, long totalBytes,
             java.util.concurrent.atomic.AtomicInteger lastPct) {
         if (progress == null || totalBytes <= 0) return;
         int pct = (int) Math.min(100, sharedCopied.get() * 100 / totalBytes);
         if (lastPct.getAndSet(pct) == pct) return;
-        final int p = pct;
+        final long done = sharedCopied.get();
         // v3.4.1-phone: the same % change also refreshes the
         // foreground-service notification, so the copy keeps
         // showing progress while the app is in the background.
@@ -666,7 +632,7 @@ public class FileCopier {
         } catch (Exception ignored) {}
         runOnUi(activity, new Runnable() {
             @Override public void run() {
-                try { progress.setProgress(p); } catch (Exception ignored) {}
+                try { progress.setBytes(done, totalBytes); } catch (Exception ignored) {}
             }
         });
     }
@@ -681,7 +647,7 @@ public class FileCopier {
             String destFileUri, boolean destIsSmb, Creds destCreds, SmbClient smb,
             java.util.concurrent.atomic.AtomicBoolean cancelled,
             java.util.concurrent.atomic.AtomicLong sharedCopied, long totalBytes,
-            ProgressDialog progress, long size) {
+            CopySheet progress, long size) {
         // v3.4.1-phone: tell the foreground service which file is
         // moving, so its notification names it (single copies and
         // every file of a batch funnel through here).
@@ -701,7 +667,7 @@ public class FileCopier {
             String destFileUri, boolean destIsSmb, Creds destCreds, SmbClient smb,
             java.util.concurrent.atomic.AtomicBoolean cancelled,
             java.util.concurrent.atomic.AtomicLong sharedCopied, long totalBytes,
-            ProgressDialog progress, long size) {
+            CopySheet progress, long size) {
         if (size >= PARALLEL_MIN_SIZE && (src.isSmb || destIsSmb)) {
             String r = tryParallelTransfer(activity, src, srcCreds, destFileUri, destIsSmb,
                     destCreds, smb, cancelled, sharedCopied, totalBytes, progress, size);
@@ -722,7 +688,7 @@ public class FileCopier {
             String destFileUri, boolean destIsSmb, Creds destCreds, SmbClient smb,
             java.util.concurrent.atomic.AtomicBoolean cancelled,
             java.util.concurrent.atomic.AtomicLong sharedCopied, long totalBytes,
-            ProgressDialog progress) {
+            CopySheet progress) {
         InputStream in = null;
         OutputStream out = null;
         // v3.5-phone: SMBJ connections for the sequential path
@@ -798,7 +764,7 @@ public class FileCopier {
             final Creds destCreds, final SmbClient smb,
             final java.util.concurrent.atomic.AtomicBoolean cancelled,
             final java.util.concurrent.atomic.AtomicLong sharedCopied, final long totalBytes,
-            final ProgressDialog progress, final long size) {
+            final CopySheet progress, final long size) {
         // The source must still exist RIGHT NOW: SmbRandomAccessFile
         // opens "r" with O_CREAT, which would create an empty file
         // at the source path if it had just been deleted. A missing
@@ -1234,6 +1200,9 @@ public class FileCopier {
     private static final class CopyPolicy {
         static final int ASK = 0, OVERWRITE = 1, KEEP_BOTH = 2;
         int fileConflict = ASK;
+        /** 4.1: files in the whole batch (folders walked) and how many
+         *  have been reached — "Now: name · 2 of 3", "Apply to all (n more)". */
+        int filesTotal, filesDone;
     }
 
     /** v2.5-phone: one prepared batch item — sized (and, for a
@@ -1285,6 +1254,7 @@ public class FileCopier {
                                          final String destUser, final String destPass,
                                          final String destTitle, final SmbClient smb,
                                          final boolean allowSignInAsk,
+                                         final boolean isMove,
                                          final BatchListener listener) {
         if (activity == null || activity.isFinishing() || items == null || items.isEmpty()
                 || listener == null || destFolderUri == null || destFolderUri.isEmpty()) {
@@ -1346,26 +1316,10 @@ public class FileCopier {
         // work is really starting.
         final java.util.concurrent.atomic.AtomicBoolean cancelled =
                 new java.util.concurrent.atomic.AtomicBoolean(false);
-        final ProgressDialog progress = new ProgressDialog(activity);
-        progress.setTitle(activity.getString(R.string.copy_progress_batch, items.size()));
-        progress.setMessage("");
-        progress.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
-        progress.setMax(100);
-        progress.setProgress(0);
-        progress.setIndeterminate(true);
-        progress.setCancelable(false);
-        progress.setButton(DialogInterface.BUTTON_NEGATIVE,
-                activity.getString(android.R.string.cancel),
-                new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        cancelled.set(true);
-                    }
-                });
-        progress.setOnCancelListener(new DialogInterface.OnCancelListener() {
-            @Override public void onCancel(DialogInterface d) {
-                cancelled.set(true);
-            }
-        });
+        // 4.1 Phase 4: the design's progress sheet (§4.14).
+        final CopySheet progress = new CopySheet(activity,
+                CopySheet.titleFor(activity, items.size(), isMove), isMove,
+                () -> cancelled.set(true));
         progress.show();
         final CopyPolicy policy = new CopyPolicy();
         new Thread(new Runnable() {
@@ -1394,7 +1348,7 @@ public class FileCopier {
                                      final Creds destCreds, final String destTitle,
                                      final SmbClient smb, final CopyPolicy policy,
                                      final java.util.concurrent.atomic.AtomicBoolean cancelled,
-                                     final ProgressDialog progress,
+                                     final CopySheet progress,
                                      final BatchListener listener) {
         TransferService.begin(activity.getApplicationContext());
         final java.util.List<Prepared> prepared = new java.util.ArrayList<>();
@@ -1469,6 +1423,14 @@ public class FileCopier {
                 }
             } catch (Exception ignored) { /* check skipped */ }
         }
+        for (Prepared p : prepared) {
+            if (p.failure != null) continue;
+            if (p.item.isDirectory) {
+                if (p.tree != null) for (FolderTree.Entry en : p.tree) if (!en.isDir) policy.filesTotal++;
+            } else {
+                policy.filesTotal++;
+            }
+        }
         final long fTotal = totalBytes;
         runOnUi(activity, new Runnable() {
             @Override public void run() {
@@ -1485,7 +1447,6 @@ public class FileCopier {
                 failures.add(p.item.name + " — " + p.failure);
                 continue;
             }
-            setProgressMessage(activity, progress, p.item.name);
             if (p.item.isDirectory) {
                 int r = copyFolderBatch(activity, p, srcCreds, destFolderUri, destIsSmb,
                         destCreds, smb, policy, cancelled, progress,
@@ -1527,7 +1488,7 @@ public class FileCopier {
                                      final boolean destIsSmb, final Creds destCreds,
                                      final SmbClient smb, final CopyPolicy policy,
                                      final java.util.concurrent.atomic.AtomicBoolean cancelled,
-                                     final ProgressDialog progress, final long totalBytes,
+                                     final CopySheet progress, final long totalBytes,
                                      final long[] copiedBytes,
                                      final java.util.List<String> created,
                                      final java.util.List<String> failures,
@@ -1536,6 +1497,10 @@ public class FileCopier {
         // v3.4: top-level files arrive as a plain name, files inside a
         // copied folder as their rel path ("a/b.mkv") — every segment
         // must be a safe name (no "..", no separators).
+        policy.filesDone++;
+        String leaf = src.name.substring(src.name.lastIndexOf('/') + 1);
+        setProgressMessage(activity, progress, activity.getString(R.string.copy_sheet_now, leaf,
+                policy.filesDone, Math.max(policy.filesDone, policy.filesTotal)));
         if (!FolderTree.isSafeRel(src.name)) {
             failures.add(src.name + " — this name could write outside the destination folder, so it was not copied.");
             return FILE_FAILED;
@@ -1573,9 +1538,8 @@ public class FileCopier {
             String keepBoth = null;
             if (how == CopyPolicy.ASK) {
                 keepBoth = firstFreeName(activity, smb, destFolderUri, destIsSmb, destCreds, src.name);
-                ConflictAnswer ans = askFileConflictBatch(activity, src.name,
-                        destIsSmb ? SmbClient.stripCredentials(destFolderUri) : destFolderUri,
-                        keepBoth);
+                ConflictAnswer ans = askFileConflictBatch(activity, leaf, destFolderUri,
+                        keepBoth, Math.max(0, policy.filesTotal - policy.filesDone));
                 if (ans.applyAll) {
                     policy.fileConflict = ans.choice == 0 ? CopyPolicy.OVERWRITE
                             : ans.choice == 1 ? CopyPolicy.KEEP_BOTH : CopyPolicy.ASK;
@@ -1628,7 +1592,7 @@ public class FileCopier {
                                        final boolean destIsSmb, final Creds destCreds,
                                        final SmbClient smb, final CopyPolicy policy,
                                        final java.util.concurrent.atomic.AtomicBoolean cancelled,
-                                       final ProgressDialog progress, final long totalBytes,
+                                       final CopySheet progress, final long totalBytes,
                                        final long[] copiedBytes,
                                        final java.util.List<String> failures,
                                        final java.util.List<String> skipped) {
@@ -1695,7 +1659,6 @@ public class FileCopier {
         int failedFiles = 0;
         for (FolderTree.Entry en : p.tree) {
             if (isCancelled(cancelled)) break;
-            setProgressMessage(activity, progress, en.name);
             // v3.4: a name from the server that is not a safe path
             // segment (or sits under one) is never written anywhere.
             if (en.unsafeName || !FolderTree.isSafeRel(en.rel)) {
@@ -1758,7 +1721,7 @@ public class FileCopier {
                                      String destFileUri, boolean destIsSmb, Creds destCreds,
                                      SmbClient smb,
                                      java.util.concurrent.atomic.AtomicBoolean cancelled,
-                                     ProgressDialog progress, long totalBytes,
+                                     CopySheet progress, long totalBytes,
                                      long[] copiedBytes, long size) {
         java.util.concurrent.atomic.AtomicLong shared =
                 new java.util.concurrent.atomic.AtomicLong(copiedBytes[0]);
@@ -1774,57 +1737,23 @@ public class FileCopier {
      *  worker thread waits on the latch for the answer. Cancel (or
      *  dismissing the dialog) means: skip this file. */
     private static ConflictAnswer askFileConflictBatch(final Activity activity,
-                                                       final String name, final String destPath,
-                                                       final String keepBothName) {
+                                                       final String name, final String destFolderUri,
+                                                       final String keepBothName, final int more) {
         final java.util.concurrent.CountDownLatch latch =
                 new java.util.concurrent.CountDownLatch(1);
         final ConflictAnswer ans = new ConflictAnswer();
-        ans.choice = 2; // cancel by default — dismissing skips the file
+        ans.choice = 2; // skip by default — dismissing skips the file
         if (activity.isFinishing()) return ans;
         runOnUi(activity, new Runnable() {
             @Override public void run() {
-                if (activity.isFinishing()) { latch.countDown(); return; }
-                android.widget.LinearLayout layout = new android.widget.LinearLayout(activity);
-                layout.setOrientation(android.widget.LinearLayout.VERTICAL);
-                int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
-                layout.setPadding(pad, pad, pad, 0);
-                android.widget.TextView msg = new android.widget.TextView(activity);
-                msg.setText(activity.getString(R.string.copy_conflict_msg, name, destPath));
-                layout.addView(msg);
-                final android.widget.CheckBox applyAll = new android.widget.CheckBox(activity);
-                applyAll.setText(R.string.copy_apply_to_all);
-                layout.addView(applyAll);
-                new AlertDialog.Builder(activity)
-                        .setTitle(R.string.copy_conflict_title)
-                        .setView(layout)
-                        .setPositiveButton(R.string.copy_overwrite,
-                                new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int which) {
-                                ans.choice = 0;
-                                ans.applyAll = applyAll.isChecked();
-                                latch.countDown();
-                            }
-                        })
-                        .setNeutralButton(activity.getString(R.string.copy_keep_both, keepBothName),
-                                new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int which) {
-                                ans.choice = 1;
-                                ans.applyAll = applyAll.isChecked();
-                                latch.countDown();
-                            }
-                        })
-                        .setNegativeButton(android.R.string.cancel,
-                                new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int which) {
-                                ans.choice = 2;
-                                ans.applyAll = applyAll.isChecked();
-                                latch.countDown();
-                            }
-                        })
-                        .setOnCancelListener(new DialogInterface.OnCancelListener() {
-                            @Override public void onCancel(DialogInterface d) { latch.countDown(); }
-                        })
-                        .show();
+                if (activity.isFinishing() || activity.isDestroyed()) { latch.countDown(); return; }
+                // 4.1 Phase 4: the design's conflict dialog (§4.14).
+                CopySheet.askConflict(activity, name, destFolderUri, keepBothName, more, true,
+                        (choice, applyAll) -> {
+                            ans.choice = choice;
+                            ans.applyAll = applyAll;
+                            latch.countDown();
+                        });
             }
         });
         try { latch.await(); } catch (InterruptedException e) { ans.choice = 2; }
@@ -1966,11 +1895,11 @@ public class FileCopier {
         }
     }
 
-    private static void setProgressMessage(final Activity activity, final ProgressDialog progress,
+    private static void setProgressMessage(final Activity activity, final CopySheet progress,
                                            final String text) {
         runOnUi(activity, new Runnable() {
             @Override public void run() {
-                try { progress.setMessage(text); } catch (Exception ignored) {}
+                try { progress.setNow(text); } catch (Exception ignored) {}
             }
         });
     }

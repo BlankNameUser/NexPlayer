@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: Home "Browsing" tile (design §4.4): pad 12, r18, icon tile 40,
+     name 14/700, sub 12; left aligned. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="0dp" android:layout_height="wrap_content"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:background="@drawable/card_bg"
+    android:padding="12dp"
+    android:clickable="true" android:focusable="true">
+    <ImageView android:id="@+id/tileIcon"
+        android:layout_width="40dp" android:layout_height="40dp"
+        android:background="@drawable/icon_bg" android:padding="8dp" app:tint="?attr/nexAccentFg"
+        android:importantForAccessibility="no"/>
+    <TextView android:id="@+id/tileName"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:textSize="14sp" android:textStyle="bold" android:textColor="?attr/nexText"
+        android:maxLines="1" android:ellipsize="end"/>
+    <TextView android:id="@+id/tileSub"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="12sp" android:textColor="?attr/nexText2"
+        android:maxLines="1" android:ellipsize="end"/>
+</LinearLayout>

@@ -20,7 +20,7 @@ public class Prefs {
     private static final String TAG = "NexPlayerPrefs";
     private static final String NAME = "nexplayer";
     public static final String KEY_FIRST_RUN = "first_run_done";
-    public static final String KEY_THEME = "theme"; // "white" (default) or "dark"
+    public static final String KEY_THEME = "theme"; // 4.1: "white" (default), "dark", "dimm" or "system" (see Themes)
     public static final String KEY_HW = "hw";       // "full" (default), "decoding", "auto", "disabled"
     public static final String KEY_AUDIO = "audio"; // "audiotrack" (default, v7) or "opensles"
     public static final String KEY_HISTORY = "history_json";
@@ -79,6 +79,8 @@ public class Prefs {
     public static final String KEY_SUB_LANG = "sub_lang";     // "en" default, "none" = off
     public static final String KEY_ORIENTATION = "orientation"; // "landscape" default, "automatic", "portrait"
     public static final String KEY_HISTORY_ENABLED = "history_enabled"; // default true
+    public static final String KEY_SEEK_STEP = "seek_step_sec"; // 4.1: skip forward/back step, default 10
+    public static final String KEY_HOME_RECENT = "home_recent"; // 4.1: Home "Recently added", default true
     public static final String KEY_SHOW_NOMEDIA = "show_nomedia_videos"; // v3.4, default false
     public static final String KEY_SUB_SIZE = "sub_size"; // "small"/"medium"/"large", default medium
     public static final String KEY_SUB_BOLD = "sub_bold"; // default false
@@ -103,9 +105,14 @@ public class Prefs {
     public boolean isFirstRunDone() { return sp.getBoolean(KEY_FIRST_RUN, false); }
     public void setFirstRunDone() { sp.edit().putBoolean(KEY_FIRST_RUN, true).apply(); }
 
+    /** 4.1: folder sort order (design §4.5 "Name A–Z"): see ItemSource.SORT_*. */
+    public int folderSort() { return sp.getInt("folder_sort", 0); }
+    public void setFolderSort(int v) { sp.edit().putInt("folder_sort", v).apply(); }
+
     public String theme() { return sp.getString(KEY_THEME, "white"); }
     public void setTheme(String v) { sp.edit().putString(KEY_THEME, v).apply(); }
     public boolean isDark() { return "dark".equals(theme()); }
+    public boolean isDimm() { return "dimm".equals(theme()); }
 
     public String hwAccel() { return sp.getString(KEY_HW, "full"); }
     public void setHwAccel(String v) { sp.edit().putString(KEY_HW, v).apply(); }
@@ -548,6 +555,14 @@ public class Prefs {
     /** Playback history (resume/watched) on/off. Default true. */
     public boolean historyEnabled() { return sp.getBoolean(KEY_HISTORY_ENABLED, true); }
     public void setHistoryEnabled(boolean v) { sp.edit().putBoolean(KEY_HISTORY_ENABLED, v).apply(); }
+    /** 4.1: the player's skip forward / back step, in seconds. */
+    public int seekStepSec() {
+        int v = sp.getInt(KEY_SEEK_STEP, 10);
+        return v > 0 ? v : 10;
+    }
+    public void setSeekStepSec(int v) { sp.edit().putInt(KEY_SEEK_STEP, v).apply(); }
+    public boolean homeRecentEnabled() { return sp.getBoolean(KEY_HOME_RECENT, true); }
+    public void setHomeRecentEnabled(boolean v) { sp.edit().putBoolean(KEY_HOME_RECENT, v).apply(); }
 
     /** v3.4: All Videos also lists videos inside folders that hold a
      *  .nomedia file (Android's media catalogue skips them). Default

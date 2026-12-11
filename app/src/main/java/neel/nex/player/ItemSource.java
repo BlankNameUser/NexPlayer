@@ -27,6 +27,16 @@ final class ItemSource {
      *  UI thread (see BrowserActivity.load) — it does network and
      *  disk I/O. */
     List<MediaItem> loadItems() {
+        List<MediaItem> all = loadAll();
+        // 4.1 Phase 4: the Copy/Move picker lists folders only
+        // (design §4.13) — a file can't be a destination.
+        if (!activity.pickMode) return all;
+        List<MediaItem> dirs = new ArrayList<>();
+        for (MediaItem it : all) if (it.isDirectory) dirs.add(it);
+        return dirs;
+    }
+
+    private List<MediaItem> loadAll() {
         List<MediaItem> out = new ArrayList<>();
         // v2.4-phone: pick-mode root — the three storages a copy
         // can go to (Internal / Local Network / USB, only when a
@@ -95,8 +105,46 @@ final class ItemSource {
         // v2.5.8-phone: All Videos keeps its own order (most
         // recent first) — the folder sort (folders first, then
         // natural name order) would destroy it.
-        if (activity.mode != BrowserActivity.MODE_ALL_VIDEOS) sortItems(out);
+        if (activity.mode != BrowserActivity.MODE_ALL_VIDEOS) {
+            sortItems(out, new Prefs(activity).folderSort());
+        }
         return out;
+    }
+
+    /** 4.1: folder sort orders (Sort button, design §4.5). Folders
+     *  always stay above files. "Newest" uses the file date, which
+     *  only local folders have; network folders fall back to name. */
+    static final int SORT_NAME = 0, SORT_NAME_DESC = 1, SORT_NEWEST = 2, SORT_OLDEST = 3, SORT_LARGEST = 4;
+    static final int[] SORT_LABELS = {R.string.sort_name_az, R.string.sort_name_za,
+            R.string.sort_newest, R.string.sort_oldest, R.string.sort_largest};
+
+    /** Re-sort in place. Runs on a background thread for the date
+     *  orders (one lastModified per file, read once). */
+    static void sortItems(List<MediaItem> items, final int order) {
+        if (order == SORT_NAME) { sortItems(items); return; }
+        final java.util.Map<String, Long> dates = new java.util.HashMap<>();
+        if (order == SORT_NEWEST || order == SORT_OLDEST) {
+            for (MediaItem m : items) {
+                if (m.uri != null && !m.isSmb) dates.put(m.uri, new java.io.File(m.uri).lastModified());
+            }
+        }
+        Collections.sort(items, new Comparator<MediaItem>() {
+            @Override public int compare(MediaItem a, MediaItem b) {
+                if (a.isDirectory != b.isDirectory) return a.isDirectory ? -1 : 1;
+                int c = 0;
+                switch (order) {
+                    case SORT_NAME_DESC: return naturalCompare(b.name, a.name);
+                    case SORT_LARGEST: c = Long.compare(b.size, a.size); break;
+                    case SORT_NEWEST: case SORT_OLDEST: {
+                        Long da = dates.get(a.uri), db = dates.get(b.uri);
+                        c = Long.compare(db == null ? 0 : db, da == null ? 0 : da);
+                        if (order == SORT_OLDEST) c = -c;
+                        break;
+                    }
+                }
+                return c != 0 ? c : naturalCompare(a.name, b.name);
+            }
+        });
     }
 
     /** Folders first, then files — both in natural (episode-aware) order. */

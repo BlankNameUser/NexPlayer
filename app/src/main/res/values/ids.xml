@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 4.1: Permissions choices (the options are cards now, not radios). -->
+    <item name="optAll" type="id"/>
+    <item name="optStandard" type="id"/>
+    <item name="optSmb" type="id"/>
+    <item name="optNone" type="id"/>
+</resources>

@@ -1,21 +1,51 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- NexPlayer — Facebook/Messenger iOS-inspired, white theme default.
-         Beautiful blueish accent (#0084FF Messenger blue). -->
-    <color name="nex_blue">#0084FF</color>
-    <color name="nex_blue_dark">#006DD6</color>
-    <color name="nex_blue_light">#E7F3FF</color>
-    <color name="nex_bg">#F5F7FA</color>
-    <color name="nex_card">#FFFFFF</color>
+    <!-- 4.1: White theme, exactly the "NexPlayer app screens" design
+         (docs/DESIGN_SPEC.md §1). Dark lives in values-night/colors.xml,
+         Dimm in the dimm_* colours below (applied by Theme.NexPlayer.Dimm).
+         Layouts use the ?attr/nex* theme attributes, not these directly.
+         Old names kept: nex_blue = accent fill, nex_blue_dark = accent ink,
+         nex_blue_light = accent soft, nex_red_light = red soft. -->
+    <color name="nex_bg">#FFFFFF</color>
+    <color name="nex_card">#EEF4FC</color>
     <color name="nex_text">#050505</color>
     <color name="nex_text_secondary">#65676B</color>
-    <color name="nex_divider">#E4E6EB</color>
-    <!-- v2.5-phone: destructive actions (the Delete button in the
-         multi-select bar). -->
-    <color name="nex_red">#D32F2F</color>
-    <!-- v2.5.1-phone: pale-red fill for the solid DELETE pill
-         (pill_bg_red). -->
+    <color name="nex_divider">#DCE4EE</color>
+    <color name="nex_blue">#0084FF</color>
+    <color name="nex_accent_fg">#0084FF</color>
+    <color name="nex_blue_dark">#006DD6</color>
+    <color name="nex_blue_light">#DCEBFF</color>
+    <color name="nex_on_accent">#FFFFFF</color>
     <color name="nex_red_light">#FDECEA</color>
+    <color name="nex_muted">#E2E9F3</color>
+    <color name="nex_off">#8A8D91</color>
+
+    <!-- Fixed in every theme (design §1 "Fixed colours"). -->
+    <color name="nex_red">#D32F2F</color>
+    <color name="nex_thumb">#1B2A3D</color>
+    <color name="nex_green_soft">#E6F4EA</color>
+    <color name="nex_green_ink">#1E7E36</color>
+
+    <!-- Dimm (warm ivory + coral). -->
+    <color name="dimm_bg">#F4EFE8</color>
+    <color name="dimm_card">#E5D9CC</color>
+    <color name="dimm_text">#403A35</color>
+    <color name="dimm_text_secondary">#6E6258</color>
+    <color name="dimm_divider">#C9BBA6</color>
+    <color name="dimm_accent">#EA9897</color>
+    <color name="dimm_accent_fg">#BD6868</color>
+    <color name="dimm_accent_soft">#F5DDD8</color>
+    <color name="dimm_on_accent">#403A35</color>
+    <color name="dimm_red_soft">#FDECEA</color>
+    <color name="dimm_muted">#F8F3EA</color>
+    <color name="dimm_off">#6E6258</color>
+
+    <!-- Player palette (always dark, every theme). -->
+    <color name="player_muted">#AAAAAA</color>
+    <color name="player_sub">#CCCCCC</color>
+    <color name="player_track_on_bg">#2E0084FF</color>
+    <color name="player_track_on_fg">#4DA3FF</color>
+
     <color name="black">#000000</color>
     <color name="white">#FFFFFF</color>
 </resources>

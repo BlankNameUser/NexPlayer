@@ -1,34 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v3.3-phone: 8dp bottom margin — port of the TV 3.3 fix. The
-     phone folder rows (item_media_list.xml) have had this exact 8dp
-     gap all along, but this row had NO margin, so in SMB User Mode
-     the server cards and the share rows stacked touching. There is
-     no ItemDecoration anywhere in this app — row gaps come only
-     from the item's own margin, so this is the fix, same mechanism
-     as the folder rows. Both ServerListAdapter and ShareListAdapter
-     inflate this one layout, so servers AND shares get the gap. -->
+<!-- 4.1: server / share row inside the "Found on your Wi-Fi" card
+     (design §4.3): 40dp icon tile, 15sp bold name, 12sp address, chevron. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="wrap_content"
     android:orientation="horizontal" android:gravity="center_vertical"
     android:paddingStart="16dp" android:paddingEnd="16dp"
-    android:paddingTop="14dp" android:paddingBottom="14dp"
-    android:layout_marginBottom="8dp"
-    android:background="?android:attr/selectableItemBackground">
+    android:paddingTop="10dp" android:paddingBottom="10dp"
+    android:background="?attr/selectableItemBackground">
     <ImageView android:id="@+id/serverIcon"
         android:layout_width="40dp" android:layout_height="40dp"
-        android:src="@drawable/ic_server"
-        android:contentDescription="Server"/>
+        android:background="@drawable/icon_bg" android:scaleType="center"
+        android:src="@drawable/ic_server" app:tint="?attr/nexAccentFg"
+        android:importantForAccessibility="no"/>
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
         android:layout_weight="1" android:orientation="vertical"
-        android:layout_marginStart="14dp">
-        <TextView android:id="@+id/serverName"
+        android:layout_marginStart="12dp">
+        <TextView android:id="@+id/serverName" style="@style/NexText.RowTitle"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+        <TextView android:id="@+id/serverIp" style="@style/NexText.Caption"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textSize="16sp" android:textStyle="bold"
-            android:textColor="@color/nex_text"
-            android:maxLines="1" android:ellipsize="end"/>
-        <TextView android:id="@+id/serverIp"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:textSize="13sp" android:textColor="@color/nex_text_secondary"
-            android:maxLines="1" android:ellipsize="end"/>
+            android:layout_marginTop="2dp" android:maxLines="1" android:ellipsize="end"/>
     </LinearLayout>
+    <ImageView android:layout_width="20dp" android:layout_height="20dp"
+        android:src="@drawable/ic_chevron_right" app:tint="?attr/nexText2"
+        android:importantForAccessibility="no"/>
 </LinearLayout>
