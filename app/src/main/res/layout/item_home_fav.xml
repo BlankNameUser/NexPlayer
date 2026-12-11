@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: Home "Favorite" card (design §4.4): 96 tall, pad 12, r18;
+     folder tile 36 + star 18 on top, name 15/700 + sub 12 at the bottom. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="0dp" android:layout_height="96dp"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:background="@drawable/card_bg"
+    android:padding="12dp"
+    android:clickable="true" android:focusable="true">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1">
+        <ImageView android:layout_width="36dp" android:layout_height="36dp"
+            android:background="@drawable/icon_bg" android:padding="7dp"
+            android:src="@drawable/ic_folder" app:tint="?attr/nexAccentFg"
+            android:importantForAccessibility="no"/>
+        <ImageView android:layout_width="18dp" android:layout_height="18dp"
+            android:layout_gravity="top|end"
+            android:src="@drawable/ic_star" app:tint="?attr/nexAccentFg"
+            android:importantForAccessibility="no"/>
+    </FrameLayout>
+    <TextView android:id="@+id/favName"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="15sp" android:textStyle="bold" android:textColor="?attr/nexText"
+        android:maxLines="1" android:ellipsize="end"/>
+    <TextView android:id="@+id/favSub"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:textSize="12sp" android:textColor="?attr/nexText2"
+        android:maxLines="1" android:ellipsize="end"/>
+</LinearLayout>

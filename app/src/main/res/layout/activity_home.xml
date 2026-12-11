@@ -1,279 +1,168 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NexPlayer home — v11: CARD/GRID style (was list rows in v6).
-     v16 SEAMLESS + SYMMETRY pass (the author's marked screenshot + the VLC
-     About screen as reference): the whole screen is ONE continuous
-     merged surface — the page background IS the card surface
-     (@color/nex_card), so nothing floats as a separate island on a
-     different grey; the old frosted-gradient header card is gone
-     (the header now sits directly on the surface, like VLC's cone +
-     title on plain white — and it no longer shows a bright light
-     gradient island in dark mode either). v17 brings back a SUBTLE
-     frost ONLY on the header (header_frost.xml — static precalculated
-     gradient, no live blur): pale blue wash fading into nex_card, so
-     it still melts into the merged surface in both themes.
-     Every card is IDENTICAL:
-     same fixed height (118dp), same radius/background/border
-     (card_bg), same icon tile, same 1-line title + 1-line subtitle
-     with ellipsis — a long favourite name can never make one card
-     taller than its twin. Gaps are uniform: 16dp page padding,
-     16dp between sections, 12dp gutters between cards. The same
-     merged look holds in dark mode (nex_card #242526 + divider
-     #3A3B3C, icon tiles use nex_blue_light so they go dark too).
-     Sections: Favorite (tappable heading + horizontal row of
-     pinned folders, v2.5.8 — the old Favorite card is gone),
-     Browsing (Internal / Local Network / Add server / All videos,
-     v2.5.8 — All videos moved here from the old Video section;
-     USB storage appears as a fifth card while a drive is
-     attached), Other (Settings / About). -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- NexPlayer Home — 4.1 redesign (docs/DESIGN_SPEC.md §4.4):
+     header (icon, "NexPlayer" / "Your movies & shows", Refresh, Search)
+     · Continue watching (the last part-watched video)
+     · Favorite (first two pinned folders + "See all")
+     · Browsing (Internal / Local Network / USB / Add server, 2 columns)
+     · Recently added (3 newest videos + "All videos")
+     · bottom tab bar, Home active. Settings and About moved to the
+     Settings tab. Sections with nothing to show are hidden. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@color/nex_card">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="16dp">
+    android:orientation="vertical"
+    android:background="?attr/nexBg">
 
-        <!-- Top app bar — v17: subtle PRECALCULATED frost
-             (@drawable/header_frost, static gradient, no runtime blur)
-             behind the header only. The gradient fades into nex_card,
-             so the header still melts into the v16 seamless merged
-             surface; cards below are untouched (still fixed 118dp,
-             1-line subtitles, identical size). Phone only — no TV
-             layout uses this. -->
+<ScrollView
+    android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="16dp" android:paddingEnd="16dp"
+        android:paddingTop="20dp" android:paddingBottom="16dp">
+
+        <!-- Header -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical"
-            android:background="@drawable/header_frost"
-            android:padding="12dp">
-            <ImageView android:layout_width="44dp" android:layout_height="44dp"
+            android:paddingBottom="12dp">
+            <ImageView android:layout_width="40dp" android:layout_height="40dp"
                 android:src="@mipmap/ic_launcher" android:contentDescription="NexPlayer"/>
             <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
                 android:layout_weight="1" android:layout_marginStart="12dp"
                 android:orientation="vertical">
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="@string/home_title" android:textSize="24sp" android:textStyle="bold"
-                    android:textColor="@color/nex_text"/>
+                    android:textColor="?attr/nexText"/>
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="@string/home_subtitle" android:textSize="13sp"
-                    android:textColor="@color/nex_text_secondary"/>
+                    android:textColor="?attr/nexText2"/>
             </LinearLayout>
             <ImageButton android:id="@+id/btnRefresh"
                 android:layout_width="40dp" android:layout_height="40dp"
-                android:background="@drawable/icon_bg"
-                android:src="@drawable/ic_refresh"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_refresh" app:tint="?attr/nexText2"
                 android:contentDescription="Refresh"/>
+            <ImageButton android:id="@+id/btnHomeSearch"
+                android:layout_width="40dp" android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/icon_bg"
+                android:src="@drawable/ic_search" app:tint="?attr/nexAccentFg"
+                android:contentDescription="Search videos"/>
         </LinearLayout>
 
         <TextView android:id="@+id/tvRefreshStatus"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:textSize="12sp" android:textColor="@color/nex_text_secondary"
+            android:layout_marginBottom="4dp"
+            android:textSize="12sp" android:textColor="?attr/nexText2"
             android:visibility="gone"/>
 
-        <!-- v2.5.8-phone: Favorite is a SECTION now, not a card.
-             The heading looks exactly like the other section
-             headings (17sp bold) and is tappable — it opens the
-             same favorites picker the old card opened. Under it,
-             a horizontal row of the pinned folders (MediaAdapter
-             MODE_FAV); empty when nothing is pinned — no
-             placeholder card, no "No favourites yet" text, the row
-             just takes no space. The old "Video" section is gone
-             with both of its cards (Favorite reworked here, All
-             videos moved into Browsing below). -->
-        <TextView android:id="@+id/tvFavHeading"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/section_favorite" android:textSize="17sp" android:textStyle="bold"
-            android:textColor="@color/nex_text"
-            android:clickable="true" android:focusable="true"/>
-        <!-- v2.5.9-phone: 16dp trailing padding (clipToPadding
-             false) so the last card stops 16dp from the screen
-             edge, matching the page padding; the 12dp gaps
-             BETWEEN cards come from the ItemDecoration added in
-             HomeActivity (same 12dp gutter as the Browsing grid).
-             Before this the cards sat nearly touching (0dp gap),
-             which is what made the row look congested. -->
-        <androidx.recyclerview.widget.RecyclerView android:id="@+id/favRow"
-            android:layout_width="match_parent" android:layout_height="118dp"
-            android:layout_marginTop="8dp"
-            android:paddingEnd="16dp"
-            android:clipToPadding="false"/>
-
-        <!-- Browsing: 2-column grid of cards, all fixed 118dp tall. -->
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/section_browsing" android:textSize="17sp" android:textStyle="bold"
-            android:textColor="@color/nex_text"/>
-        <GridLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:columnCount="2" android:rowCount="3"
-            android:useDefaultMargins="false">
-
-            <LinearLayout android:id="@+id/btnInternal"
-                android:layout_width="0dp" android:layout_height="118dp"
-                android:layout_columnWeight="1" android:layout_rowWeight="1"
-                android:layout_marginEnd="6dp" android:layout_marginBottom="12dp"
-                android:background="@drawable/card_bg"
-                android:orientation="vertical" android:gravity="center" android:padding="12dp">
-                <ImageView android:layout_width="40dp" android:layout_height="40dp"
-                    android:background="@drawable/icon_bg" android:padding="8dp"
-                    android:src="@drawable/ic_storage" android:contentDescription="Internal memory"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/browse_internal" android:textSize="15sp" android:textStyle="bold"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text" android:gravity="center"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="@string/browse_internal_sub" android:textSize="12sp"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text_secondary" android:gravity="center"/>
+        <!-- Continue watching -->
+        <LinearLayout android:id="@+id/sectionContinue"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:layout_marginTop="4dp"
+            android:visibility="gone">
+            <TextView style="@style/NexHomeHeading" android:text="@string/home_continue"/>
+            <LinearLayout android:id="@+id/cardContinue"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal" android:gravity="center_vertical"
+                android:background="@drawable/card_bg" android:padding="10dp"
+                android:clickable="true" android:focusable="true">
+                <FrameLayout android:id="@+id/continueFrame"
+                    android:layout_width="120dp" android:layout_height="68dp"
+                    android:background="@drawable/thumb_bg_r12">
+                    <ImageView android:id="@+id/continueThumb"
+                        android:layout_width="match_parent" android:layout_height="match_parent"
+                        android:scaleType="centerCrop" android:importantForAccessibility="no"/>
+                    <ImageView android:layout_width="28dp" android:layout_height="28dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_play" app:tint="@color/white"
+                        android:importantForAccessibility="no"/>
+                    <ProgressBar android:id="@+id/continueProgress"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent" android:layout_height="4dp"
+                        android:layout_gravity="bottom"
+                        android:max="100" android:progressDrawable="@drawable/progress_on_dark"/>
+                </FrameLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:layout_marginStart="12dp"
+                    android:orientation="vertical">
+                    <TextView android:id="@+id/continueName"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:textSize="15sp" android:textStyle="bold" android:textColor="?attr/nexText"
+                        android:maxLines="1" android:ellipsize="end"/>
+                    <TextView android:id="@+id/continueSub"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textSize="12sp" android:textColor="?attr/nexText2"
+                        android:maxLines="1" android:ellipsize="end"/>
+                    <TextView style="@style/NexBadge"
+                        android:layout_width="wrap_content" android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:background="@drawable/badge_bg_green"
+                        android:textColor="@color/nex_green_ink"
+                        android:textSize="12sp"
+                        android:paddingStart="8dp" android:paddingEnd="8dp"
+                        android:paddingTop="2dp" android:paddingBottom="2dp"
+                        android:text="@string/badge_resume"/>
+                </LinearLayout>
             </LinearLayout>
+        </LinearLayout>
 
-            <LinearLayout android:id="@+id/btnLocal"
-                android:layout_width="0dp" android:layout_height="118dp"
-                android:layout_columnWeight="1" android:layout_rowWeight="1"
-                android:layout_marginStart="6dp" android:layout_marginBottom="12dp"
-                android:background="@drawable/card_bg"
-                android:orientation="vertical" android:gravity="center" android:padding="12dp">
-                <ImageView android:layout_width="40dp" android:layout_height="40dp"
-                    android:background="@drawable/icon_bg" android:padding="8dp"
-                    android:src="@drawable/ic_server" android:contentDescription="Local Network"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/browse_local" android:textSize="15sp" android:textStyle="bold"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text" android:gravity="center"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="@string/browse_local_sub" android:textSize="12sp"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text_secondary" android:gravity="center"/>
+        <!-- Favorite -->
+        <LinearLayout android:id="@+id/sectionFav"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:layout_marginTop="20dp"
+            android:visibility="gone">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView android:id="@+id/tvFavHeading" style="@style/NexHomeHeading"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:text="@string/section_favorite"/>
+                <TextView android:id="@+id/favSeeAll" style="@style/NexHomeLink"
+                    android:text="@string/home_see_all"/>
             </LinearLayout>
+            <LinearLayout android:id="@+id/favCards"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal"/>
+        </LinearLayout>
 
-            <!-- Phone-final: Streams card DELETED (the author, 7 Dec 2026).
-                 Add server now sits in its old slot (row 2, column 0),
-                 so it takes the column-0 margin (end 6dp, no start). -->
-            <LinearLayout android:id="@+id/btnAddServer"
-                android:layout_width="0dp" android:layout_height="118dp"
-                android:layout_columnWeight="1" android:layout_rowWeight="1"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/card_bg"
-                android:orientation="vertical" android:gravity="center" android:padding="12dp">
-                <ImageView android:layout_width="40dp" android:layout_height="40dp"
-                    android:background="@drawable/icon_bg" android:padding="8dp"
-                    android:src="@drawable/ic_add" android:contentDescription="Add server"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/browse_add_server" android:textSize="15sp" android:textStyle="bold"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_blue" android:gravity="center"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="@string/browse_add_server_sub" android:textSize="12sp"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text_secondary" android:gravity="center"/>
-            </LinearLayout>
-            <!-- v2.5.8-phone: All videos moved here from the old
-                 "Video" section — same card, same count subtitle,
-                 now filling the empty bottom-right slot (row 2,
-                 column 1) next to Add server. It opens the real
-                 All Videos list now, not Internal storage. When a
-                 USB drive is attached the USB card below takes the
-                 next free cell (row 3, column 0). -->
-            <LinearLayout android:id="@+id/cardAllVideos"
-                android:layout_width="0dp" android:layout_height="118dp"
-                android:layout_columnWeight="1" android:layout_rowWeight="1"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/card_bg"
-                android:orientation="vertical" android:gravity="center" android:padding="12dp">
-                <ImageView android:layout_width="40dp" android:layout_height="40dp"
-                    android:background="@drawable/icon_bg" android:padding="8dp"
-                    android:src="@drawable/ic_video" android:contentDescription="Videos"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="All videos" android:textSize="15sp" android:textStyle="bold"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text" android:gravity="center"/>
-                <TextView android:id="@+id/allVideosCount"
-                    android:layout_width="match_parent" android:layout_height="wrap_content"
-                    android:text="0 videos" android:textSize="12sp"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text_secondary" android:gravity="center"/>
-            </LinearLayout>
-            <!-- v2.1-phone: USB storage card (OTG drive via adapter).
-                 Only shown while a USB volume is mounted (HomeActivity
-                 + UsbStorageMonitor); otherwise GONE, so Home looks
-                 exactly as before with no drive attached. Takes the
-                 next free cell after All videos (row 3, column 0). -->
-            <LinearLayout android:id="@+id/btnUsb"
-                android:layout_width="0dp" android:layout_height="118dp"
-                android:layout_columnWeight="1" android:layout_rowWeight="1"
-                android:layout_marginEnd="6dp" android:layout_marginTop="12dp"
-                android:background="@drawable/card_bg"
-                android:orientation="vertical" android:gravity="center" android:padding="12dp"
-                android:visibility="gone">
-                <ImageView android:layout_width="40dp" android:layout_height="40dp"
-                    android:background="@drawable/icon_bg" android:padding="8dp"
-                    android:src="@drawable/ic_usb" android:contentDescription="USB storage"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/browse_usb" android:textSize="15sp" android:textStyle="bold"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text" android:gravity="center"/>
-                <TextView android:id="@+id/usbCardSub"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="@string/browse_usb_sub" android:textSize="12sp"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text_secondary" android:gravity="center"/>
-            </LinearLayout>
-        </GridLayout>
+        <!-- Browsing -->
+        <TextView style="@style/NexHomeHeading" android:layout_marginTop="20dp"
+            android:text="@string/section_browsing"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="10dp" android:orientation="horizontal">
+            <include android:id="@+id/btnInternal" layout="@layout/item_home_tile"/>
+            <Space android:layout_width="12dp" android:layout_height="1dp"/>
+            <include android:id="@+id/btnLocal" layout="@layout/item_home_tile"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:orientation="horizontal">
+            <include android:id="@+id/btnUsb" layout="@layout/item_home_tile"/>
+            <Space android:id="@+id/usbGap" android:layout_width="12dp" android:layout_height="1dp"/>
+            <include android:id="@+id/btnAddServer" layout="@layout/item_home_tile"/>
+        </LinearLayout>
 
-        <!-- Other: 2-column grid of cards (Settings / About), same 118dp. -->
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="@string/section_other" android:textSize="17sp" android:textStyle="bold"
-            android:textColor="@color/nex_text"/>
-        <GridLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:columnCount="2" android:rowCount="1"
-            android:useDefaultMargins="false">
-
-            <LinearLayout android:id="@+id/btnSettings"
-                android:layout_width="0dp" android:layout_height="118dp"
-                android:layout_columnWeight="1" android:layout_rowWeight="1"
-                android:layout_marginEnd="6dp"
-                android:background="@drawable/card_bg"
-                android:orientation="vertical" android:gravity="center" android:padding="12dp">
-                <ImageView android:layout_width="40dp" android:layout_height="40dp"
-                    android:background="@drawable/icon_bg" android:padding="8dp"
-                    android:src="@drawable/ic_settings" android:contentDescription="Settings"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/other_settings" android:textSize="15sp" android:textStyle="bold"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text" android:gravity="center"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="@string/settings_sub" android:textSize="12sp"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text_secondary" android:gravity="center"/>
+        <!-- Recently added -->
+        <LinearLayout android:id="@+id/sectionRecent"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:layout_marginTop="20dp"
+            android:visibility="gone">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView style="@style/NexHomeHeading"
+                    android:layout_width="0dp" android:layout_weight="1"
+                    android:text="@string/home_recent"/>
+                <TextView android:id="@+id/recentAll" style="@style/NexHomeLink"
+                    android:text="@string/home_all_videos"/>
             </LinearLayout>
-
-            <LinearLayout android:id="@+id/btnAbout"
-                android:layout_width="0dp" android:layout_height="118dp"
-                android:layout_columnWeight="1" android:layout_rowWeight="1"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/card_bg"
-                android:orientation="vertical" android:gravity="center" android:padding="12dp">
-                <ImageView android:layout_width="40dp" android:layout_height="40dp"
-                    android:background="@drawable/icon_bg" android:padding="8dp"
-                    android:src="@drawable/ic_info" android:contentDescription="About"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/other_about" android:textSize="15sp" android:textStyle="bold"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text" android:gravity="center"/>
-                <TextView android:id="@+id/tvAboutSub"
-                    android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="@string/about_sub" android:textSize="12sp"
-                    android:maxLines="1" android:ellipsize="end"
-                    android:textColor="@color/nex_text_secondary" android:gravity="center"/>
-            </LinearLayout>
-        </GridLayout>
-        <View android:layout_width="match_parent" android:layout_height="16dp"/>
+            <LinearLayout android:id="@+id/recentList"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:orientation="vertical"/>
+        </LinearLayout>
     </LinearLayout>
 </ScrollView>
+
+    <include layout="@layout/view_bottom_nav"/>
+</LinearLayout>

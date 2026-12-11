@@ -14,6 +14,15 @@ import java.util.List;
 public class HistoryStore {
     private static final long FINISH_TAIL_MS = 3L * 60 * 1000;
 
+    /** 4.1: how close to the end counts as "finished": the last 10% of
+     *  the video, at most 3 minutes (end credits of an episode or a
+     *  film). The old rule was a flat 3 minutes, so any video shorter
+     *  than 3 minutes was marked watched the moment playback started —
+     *  no resume point and a full progress bar. */
+    static long finishTail(long durationMs) {
+        return Math.min(FINISH_TAIL_MS, durationMs / 10);
+    }
+
     /** v3.5.4 hotfix #2: the history is capped so it can never grow
      *  forever. Before this, history_json was one unbounded JSON
      *  string in SharedPreferences — every video ever played added
@@ -124,7 +133,7 @@ public class HistoryStore {
             JSONObject e = new JSONObject();
             e.put("pos", positionMs);
             e.put("dur", durationMs);
-            e.put("watched", positionMs >= durationMs - FINISH_TAIL_MS);
+            e.put("watched", positionMs >= durationMs - finishTail(durationMs));
             e.put("updated", System.currentTimeMillis());
             all.put(uri, e);
             save(all);
@@ -136,18 +145,76 @@ public class HistoryStore {
         try {
             JSONObject e = load().optJSONObject(uri);
             if (e == null) return -1;
-            if (e.optBoolean("watched", false)) return -1;
+            if (watchedEntry(e)) return -1;
             long pos = e.optLong("pos", -1);
             long dur = e.optLong("dur", 0);
             if (pos <= 0) return -1;
-            if (dur > 0 && pos >= dur - FINISH_TAIL_MS) return -1;
+            if (dur > 0 && pos >= dur - finishTail(dur)) return -1;
             return pos;
         } catch (Exception e) { return -1; }
     }
 
-    public synchronized boolean isWatched(String uri) {
+    /** 4.1: how much of the video has been played, 0-100, for the
+     *  progress bar under thumbnails. 0 when unknown or not started;
+     *  100 when watched. */
+    public synchronized int progressPercent(String uri) {
+        try {
+            JSONObject e = load().optJSONObject(uri);
+            if (e == null) return 0;
+            if (watchedEntry(e)) return 100;
+            long pos = e.optLong("pos", 0), dur = e.optLong("dur", 0);
+            if (pos <= 0 || dur <= 0) return 0;
+            return (int) Math.max(1, Math.min(100, pos * 100 / dur));
+        } catch (Exception e) { return 0; }
+    }
+
+    /** 4.1: known duration in ms (from the last time it played), or 0. */
+    public synchronized long durationMs(String uri) {
         JSONObject e = load().optJSONObject(uri);
-        return e != null && e.optBoolean("watched", false);
+        return e == null ? 0 : e.optLong("dur", 0);
+    }
+
+    /** 4.1: ⋮ › Mark as watched / unwatched (and the selection bar's
+     *  Watched action), for several videos in one save.
+     *  Watched: the entry is kept (its length, if known) and flagged
+     *  watched, so the row shows the Watched badge and a full bar and
+     *  Up next moves past it. Unwatched: the entry is dropped, so the
+     *  video starts from the beginning and counts as never played. */
+    public synchronized void setWatched(java.util.List<String> uris, boolean watched) {
+        if (uris == null || uris.isEmpty()) return;
+        try {
+            JSONObject all = load();
+            long now = System.currentTimeMillis();
+            for (String uri : uris) {
+                if (uri == null) continue;
+                if (!watched) { all.remove(uri); continue; }
+                JSONObject old = all.optJSONObject(uri);
+                long dur = old == null ? 0 : old.optLong("dur", 0);
+                JSONObject e = new JSONObject();
+                e.put("pos", dur);
+                e.put("dur", dur);
+                e.put("watched", true);
+                // Keep the old "played" time so marking doesn't make
+                // this the folder's Last played; new entries get now-1d.
+                e.put("updated", old == null ? now - 86_400_000L : old.optLong("updated", now));
+                all.put(uri, e);
+            }
+            save(all);
+        } catch (Exception e) { NexLog.survived("mark watched", e); }
+    }
+
+    public synchronized boolean isWatched(String uri) {
+        return watchedEntry(load().optJSONObject(uri));
+    }
+
+    /** Watched = flagged AND really at the end by today's rule. The
+     *  re-check heals entries saved under the old flat 3-minute rule
+     *  (short clips wrongly flagged watched at their first second).
+     *  Mark as watched stores pos = dur, so it always passes. */
+    private static boolean watchedEntry(JSONObject e) {
+        if (e == null || !e.optBoolean("watched", false)) return false;
+        long pos = e.optLong("pos", 0), dur = e.optLong("dur", 0);
+        return dur <= 0 || pos >= dur - finishTail(dur);
     }
 
     /** v2.2-phone: drop one entry — used when a file is deleted, so a
@@ -206,6 +273,26 @@ public class HistoryStore {
      * Local only — no file is written into the media folder, so it works
      * on read-only shares and never pollutes the video list.
      */
+    /** 4.1: Home "Continue watching" — the most recently updated
+     *  entry that is part-way (started, not watched). Returns
+     *  {uri, positionMs, durationMs} or null. Keys are the stored
+     *  credentials-free URIs / file paths. */
+    public synchronized Object[] latestInProgress() {
+        JSONObject all = load();
+        java.util.Iterator<String> it = all.keys();
+        String best = null; long bestT = -1, bestPos = 0, bestDur = 0;
+        while (it.hasNext()) {
+            String k = it.next();
+            JSONObject e = all.optJSONObject(k);
+            if (e == null || watchedEntry(e)) continue;
+            long pos = e.optLong("pos", 0), dur = e.optLong("dur", 0);
+            if (pos <= 0 || dur <= 0 || pos >= dur - finishTail(dur)) continue;
+            long t = e.optLong("updated", 0);
+            if (t > bestT) { bestT = t; best = k; bestPos = pos; bestDur = dur; }
+        }
+        return best == null ? null : new Object[]{best, bestPos, bestDur};
+    }
+
     public synchronized MediaItem lastPlayed(List<MediaItem> items) {
         if (items == null) return null;
         JSONObject all = load();

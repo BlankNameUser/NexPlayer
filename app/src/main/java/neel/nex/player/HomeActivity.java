@@ -2,7 +2,6 @@ package neel.nex.player;
 
 import android.content.BroadcastReceiver;
 import android.content.Intent;
-import android.graphics.Rect;
 import android.os.Bundle;
 import android.os.Environment;
 import android.view.LayoutInflater;
@@ -11,205 +10,96 @@ import android.view.animation.Animation;
 import android.view.animation.LinearInterpolator;
 import android.view.animation.RotateAnimation;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.core.content.ContextCompat;
-import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
-
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Home — white/blue Messenger-style cards.
- * Favorite heading + horizontal row of pinned folders, Browsing
- * (Internal / Local Network / Add server / All videos, + USB
- * while a drive is attached), Settings + About. In SMB mode the
- * irrelevant categories are hidden (spec point 4).
- * v2.5.8: the Favorite CARD is gone — "Favorite" is a tappable
- * section heading now (same picker as before), with the pinned
- * folders as a sideways row under it; the "Video" section is gone
- * with it, and the All videos card moved into Browsing.
+ * Home — 4.1 redesign (docs/DESIGN_SPEC.md §4.4).
+ *
+ * Sections, top to bottom:
+ *  - Header: Refresh (rescans videos) and Search (opens All videos).
+ *  - Continue watching: the most recently played part-watched video
+ *    (HistoryStore.latestInProgress). Tapping it opens the video's
+ *    folder and plays it there (BrowserActivity.EXTRA_PLAY_URI), so
+ *    subtitles, track memory and Up next all behave as usual.
+ *  - Favorite: the first two pinned folders as equal cards; "See all"
+ *    (and the heading) open the full picker when there are more.
+ *  - Browsing: Internal memory, Local Network, USB storage (dimmed
+ *    "Not connected" with no drive) and Add server, two columns.
+ *  - Recently added: the three newest videos on this phone (the same
+ *    MediaStore index All videos uses) + an "All videos" link.
+ *  - Bottom tab bar, Home active. Settings and About live under the
+ *    Settings tab now.
+ * Sections with nothing to show are hidden.
  */
-public class HomeActivity extends AppCompatActivity {
+public class HomeActivity extends ThemedActivity {
     private Prefs prefs;
-    private TextView allVideosCount;
+    private HistoryStore history;
+    private ThumbnailLoader thumbs;
     private TextView tvRefreshStatus;
     private ImageButton btnRefresh;
-    // v2.5.8: the horizontal Favorite row — one card per pinned
-    // folder (MediaAdapter MODE_FAV), plus the "label|uri" entries
-    // in the same order so a tap opens the right folder.
-    private MediaAdapter favAdapter;
+    /** Pinned folders as "label|uri" entries, in Prefs order. */
     private final List<String> favEntries = new ArrayList<>();
-    // v2.1-phone: live USB volumes for the USB storage card.
+    /** v2.1-phone: live USB volumes for the USB storage tile. */
     private BroadcastReceiver usbReceiver;
     private List<UsbStorageMonitor.UsbVolume> usbVolumes = new ArrayList<>();
-
-    /** v3.4: the .nomedia setting the last count used (null = none yet). */
+    /** v3.4: the .nomedia setting the last scan used (null = none yet). */
     private Boolean countedWithNomedia = null;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // v17: Home's surface is nex_card, not the theme default nex_bg —
-        // match the system bars to THIS screen's surface exactly, in
-        // both themes (ContextCompat resolves the night variant), so no
-        // strip shows at the top or bottom. Light/dark bar icons still
-        // come from the theme (@bool/light_system_bars).
-        int card = ContextCompat.getColor(this, R.color.nex_card);
-        getWindow().setStatusBarColor(card);
-        getWindow().setNavigationBarColor(card);
         setContentView(R.layout.activity_home);
         prefs = new Prefs(this);
-        allVideosCount = findViewById(R.id.allVideosCount);
+        history = new HistoryStore(this);
+        thumbs = new ThumbnailLoader(this);
         tvRefreshStatus = findViewById(R.id.tvRefreshStatus);
         btnRefresh = findViewById(R.id.btnRefresh);
-        // v11 fix 6: the About row subtitle shows the real version
-        // dynamically (BuildConfig), never a hardcoded string.
-        TextView tvAboutSub = findViewById(R.id.tvAboutSub);
-        if (tvAboutSub != null) {
-            // v12: short — the old "NexPlayer 1.0-v11 — powered by VLC"
-            // wrapped and clipped inside the fixed-height card.
-            tvAboutSub.setText("v" + BuildConfig.VERSION_NAME);
-        }
 
-        // v2.5.8: the All videos card moved into Browsing — it
-        // opens the real flat All Videos list now, not Internal
-        // storage (see openAllVideos).
-        findViewById(R.id.cardAllVideos).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openAllVideos(); }
+        setTile(R.id.btnInternal, R.drawable.ic_storage, R.string.browse_internal,
+                getString(R.string.browse_internal_sub));
+        setTile(R.id.btnLocal, R.drawable.ic_server, R.string.browse_local,
+                getString(R.string.browse_local_sub_short));
+        setTile(R.id.btnUsb, R.drawable.ic_usb, R.string.browse_usb,
+                getString(R.string.browse_usb_sub));
+        setTile(R.id.btnAddServer, R.drawable.ic_add, R.string.browse_add_server,
+                getString(R.string.browse_add_server_sub));
+
+        findViewById(R.id.btnInternal).setOnClickListener(v -> openInternal());
+        findViewById(R.id.btnLocal).setOnClickListener(v -> openLocal());
+        findViewById(R.id.btnUsb).setOnClickListener(v -> openUsb());
+        findViewById(R.id.btnAddServer).setOnClickListener(v ->
+                startActivity(new Intent(HomeActivity.this, SmbSetupActivity.class)));
+        findViewById(R.id.tvFavHeading).setOnClickListener(v -> openFavoriteCard());
+        findViewById(R.id.favSeeAll).setOnClickListener(v -> openFavoriteCard());
+        findViewById(R.id.recentAll).setOnClickListener(v -> openAllVideos());
+        findViewById(R.id.btnHomeSearch).setOnClickListener(v -> openAllVideos());
+        btnRefresh.setOnClickListener(v -> {
+            loadFavorites();
+            loadContinue();
+            startRefreshFeedback();
+            scanVideos(true);
         });
-        // v2.5.8: the "Favorite" heading is tappable — it opens the
-        // EXACT same favorites picker the old Favorite card opened
-        // (openFavoriteCard: toast when empty, straight open when
-        // one, list when several). Same 17sp bold style as the
-        // other section headings, just clickable.
-        findViewById(R.id.tvFavHeading).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openFavoriteCard(); }
-        });
-        // v2.5.8: the horizontal Favorite row — the pinned folders
-        // as sideways cards, bound by the same MediaAdapter that
-        // renders browser rows (MODE_FAV), so a favourite looks
-        // identical everywhere. Tap opens the folder (same as the
-        // picker); long-press does nothing — the star is still the
-        // only way to favourite anything.
-        RecyclerView favRow = findViewById(R.id.favRow);
-        favRow.setLayoutManager(new LinearLayoutManager(this,
-                LinearLayoutManager.HORIZONTAL, false));
-        favAdapter = new MediaAdapter(new HistoryStore(this), new ThumbnailLoader(this),
-                new MediaAdapter.Listener() {
-            @Override public void onClick(MediaItem item) {
-                int idx = favAdapter.getItems().indexOf(item);
-                if (idx >= 0 && idx < favEntries.size()) openFavorite(favEntries.get(idx));
-            }
-            @Override public void onLongClick(MediaItem item) { }
-        });
-        favAdapter.setMode(MediaAdapter.MODE_FAV);
-        favRow.setAdapter(favAdapter);
-        // v2.5.9-phone: 12dp gaps BETWEEN the favorite cards (the
-        // same 12dp gutter as the Browsing grid — before this the
-        // cards sat 0dp apart and the row looked congested). The
-        // row's leading edge is the page's 16dp padding and its
-        // trailing 16dp comes from the layout's paddingEnd, so the
-        // decoration only adds the between-card gap, never an
-        // extra edge gap.
-        final float density = getResources().getDisplayMetrics().density;
-        final int favGap = (int) (12 * density + 0.5f);
-        favRow.addItemDecoration(new RecyclerView.ItemDecoration() {
-            @Override public void getItemOffsets(Rect outRect,
-                    View view, RecyclerView parent,
-                    RecyclerView.State state) {
-                int pos = parent.getChildAdapterPosition(view);
-                int count = parent.getAdapter() == null
-                        ? 0 : parent.getAdapter().getItemCount();
-                outRect.right = (pos >= 0 && pos < count - 1) ? favGap : 0;
-            }
-        });
-        findViewById(R.id.btnInternal).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openInternal(); }
-        });
-        findViewById(R.id.btnLocal).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openLocal(); }
-        });
-        // v2.1-phone: USB storage card (OTG drive via adapter) — only
-        // visible while a USB volume is mounted; see refreshUsbCard().
-        findViewById(R.id.btnUsb).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { openUsb(); }
-        });
-        // v1.0-tv5: Streams is DELETED (the author, 7 Dec 2026 — "delete that
-        // totally, it doesn't work, nor i need either"). The Streams
-        // card, StreamsActivity, its layout, manifest entry, strings
-        // and icon are all gone, so there is no route to it from here
-        // or from the TV home.
-        findViewById(R.id.btnAddServer).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new Intent(HomeActivity.this, SmbSetupActivity.class));
-            }
-        });
-        findViewById(R.id.btnSettings).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new Intent(HomeActivity.this, SettingsActivity.class));
-            }
-        });
-        findViewById(R.id.btnAbout).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new Intent(HomeActivity.this, AboutActivity.class));
-            }
-        });
-        findViewById(R.id.btnRefresh).setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                // v7: the refresh button used to give no feedback at
-                // all — it did not even animate. Spin the icon and
-                // disable the button while the refresh runs (countVideos
-                // runs on a background thread); when it lands, stop the
-                // spin, re-enable, and show "Updated just now • N videos".
-                loadFavorites();
-                startRefreshFeedback();
-                countVideos(true);
-            }
-        });
+        BottomNav.attach(this, BottomNav.HOME);
         loadFavorites();
-        countVideos(false);
-    }
-
-    /** Spin the refresh icon (1 rev/s, infinite) and disable the
-     *  button while a refresh runs. */
-    private void startRefreshFeedback() {
-        if (btnRefresh == null) return;
-        btnRefresh.setEnabled(false);
-        RotateAnimation spin = new RotateAnimation(0f, 360f,
-                Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f);
-        spin.setDuration(1000);
-        spin.setRepeatCount(Animation.INFINITE);
-        spin.setInterpolator(new LinearInterpolator());
-        btnRefresh.startAnimation(spin);
-    }
-
-    /** Stop the refresh spin, re-enable the button, and show the
-     *  "Updated just now • N videos" status line. */
-    private void finishRefreshFeedback(final int count) {
-        if (btnRefresh != null) {
-            btnRefresh.clearAnimation();
-            btnRefresh.setEnabled(true);
-        }
-        if (tvRefreshStatus != null) {
-            tvRefreshStatus.setText("Updated just now • " + count + " videos");
-            tvRefreshStatus.setVisibility(View.VISIBLE);
-        }
+        scanVideos(false);
     }
 
     @Override protected void onResume() {
         super.onResume();
         loadFavorites();
-        // v3.4: the "hidden media folders" setting changes what
-        // counts as a video — recount when it was flipped in Settings.
+        loadContinue();
+        // 4.1: the "Recently added on Home" toggle may have changed in Settings.
+        if (lastRecent != null) showRecent(lastRecent);
+        // v3.4: the hidden-folders setting changed in Settings: rescan.
         if (countedWithNomedia != null && countedWithNomedia != prefs.showNomediaVideos()) {
-            countVideos(false);
+            scanVideos(false);
         }
-        // v2.1-phone: watch for USB drives being plugged in / unplugged
-        // while Home is open (VLC ExternalMonitor pattern, same as
-        // BrowserActivity) and refresh the card from the live state.
         refreshUsbCard(UsbStorageMonitor.listVolumes(this));
         usbReceiver = UsbStorageMonitor.register(this, new UsbStorageMonitor.Listener() {
             @Override public void onVolumesChanged(List<UsbStorageMonitor.UsbVolume> volumes) {
@@ -224,29 +114,83 @@ public class HomeActivity extends AppCompatActivity {
         usbReceiver = null;
     }
 
-    /** v2.1-phone: show the USB storage card only while at least one
-     *  USB volume is mounted; hide it otherwise, so Home looks exactly
-     *  as before with no drive attached. One drive: the subtitle is
-     *  its label. Several: "N drives connected", tap picks one. */
+    // ---- Refresh ------------------------------------------------------------
+
+    /** Spin the refresh icon (and block double taps) while rescanning. */
+    private void startRefreshFeedback() {
+        if (btnRefresh == null) return;
+        btnRefresh.setEnabled(false);
+        RotateAnimation spin = new RotateAnimation(0f, 360f,
+                Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f);
+        spin.setDuration(1000);
+        spin.setRepeatCount(Animation.INFINITE);
+        spin.setInterpolator(new LinearInterpolator());
+        btnRefresh.startAnimation(spin);
+    }
+
+    private void finishRefreshFeedback(int count) {
+        if (btnRefresh != null) {
+            btnRefresh.clearAnimation();
+            btnRefresh.setEnabled(true);
+        }
+        if (tvRefreshStatus != null) {
+            tvRefreshStatus.setText("Updated just now • " + count + " videos");
+            tvRefreshStatus.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /** Scan every video on the phone (background thread) and fill
+     *  Recently added with the three newest. */
+    private void scanVideos(final boolean fromRefresh) {
+        countedWithNomedia = prefs.showNomediaVideos();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                List<MediaItem> all;
+                try {
+                    all = VideoIndex.allVideos(HomeActivity.this);
+                } catch (Exception e) {
+                    NexLog.survived("home video scan", e);
+                    all = new ArrayList<>();
+                }
+                final int count = all.size();
+                final List<MediaItem> recent = new ArrayList<>(all.subList(0, Math.min(3, count)));
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        showRecent(recent);
+                        if (fromRefresh) finishRefreshFeedback(count);
+                    }
+                });
+            }
+        }).start();
+    }
+
+    // ---- Browsing tiles -------------------------------------------------------
+
+    private void setTile(int id, int icon, int name, String sub) {
+        View t = findViewById(id);
+        ((ImageView) t.findViewById(R.id.tileIcon)).setImageResource(icon);
+        ((TextView) t.findViewById(R.id.tileName)).setText(name);
+        ((TextView) t.findViewById(R.id.tileSub)).setText(sub);
+        t.setContentDescription(getString(name) + ", " + sub);
+    }
+
+    /** The USB tile keeps its place; with no drive it is dimmed and
+     *  reads "Not connected". One drive: its label. Several: a count. */
     private void refreshUsbCard(List<UsbStorageMonitor.UsbVolume> volumes) {
         usbVolumes = volumes == null ? new ArrayList<UsbStorageMonitor.UsbVolume>() : volumes;
         View card = findViewById(R.id.btnUsb);
         if (card == null) return;
-        if (usbVolumes.isEmpty()) {
-            card.setVisibility(View.GONE);
-            return;
-        }
-        card.setVisibility(View.VISIBLE);
-        TextView sub = findViewById(R.id.usbCardSub);
-        if (sub != null) {
-            if (usbVolumes.size() == 1) sub.setText(usbVolumes.get(0).label);
-            else sub.setText(usbVolumes.size() + " drives connected");
-        }
+        boolean any = !usbVolumes.isEmpty();
+        card.setAlpha(any ? 1f : 0.5f);
+        card.setEnabled(any);
+        TextView sub = card.findViewById(R.id.tileSub);
+        if (!any) sub.setText(R.string.home_usb_none);
+        else if (usbVolumes.size() == 1) sub.setText(usbVolumes.get(0).label);
+        else sub.setText(usbVolumes.size() + " drives connected");
+        card.setContentDescription(getString(R.string.browse_usb) + ", " + sub.getText());
     }
 
-    /** v2.1-phone: open the USB volume — one drive opens straight
-     *  away, several offer a picker. Opens the same folder browser
-     *  as Internal memory, rooted at the mount path. */
     private void openUsb() {
         if (usbVolumes.isEmpty()) return;
         if (usbVolumes.size() == 1) {
@@ -258,11 +202,7 @@ public class HomeActivity extends AppCompatActivity {
         for (int i = 0; i < vols.size(); i++) labels[i] = vols.get(i).label;
         new android.app.AlertDialog.Builder(this)
                 .setTitle("USB storage")
-                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int which) {
-                        openUsbVolume(vols.get(which));
-                    }
-                })
+                .setItems(labels, (d, which) -> openUsbVolume(vols.get(which)))
                 .setNegativeButton("Cancel", null)
                 .show();
     }
@@ -275,17 +215,8 @@ public class HomeActivity extends AppCompatActivity {
         startActivity(i);
     }
 
-    /** v2.5.8: All videos — a real flat list of every video on
-     *  internal storage, most recent first, with search. NOT the
-     *  Internal storage folder browser any more (that was the bug:
-     *  the old card just opened Internal memory). */
     private void openAllVideos() {
-        Intent i = new Intent(this, BrowserActivity.class);
-        i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_ALL_VIDEOS);
-        i.putExtra(BrowserActivity.EXTRA_URI,
-                Environment.getExternalStorageDirectory().getAbsolutePath());
-        i.putExtra(BrowserActivity.EXTRA_TITLE, "All videos");
-        startActivity(i);
+        BottomNav.go(this, BottomNav.HOME, BottomNav.VIDEOS);
     }
 
     private void openInternal() {
@@ -303,43 +234,79 @@ public class HomeActivity extends AppCompatActivity {
         startActivity(i);
     }
 
-    /** v2.5.8: rebuild the horizontal Favorite row from the
-     *  pinned folders ("label|uri" entries). The row shows one
-     *  card per favourite; when nothing is pinned the row takes
-     *  NO space — no placeholder card, no "No favourites yet"
-     *  text, just the heading. The old v15/v16 card subtitle
-     *  (count + first name) is gone with the card. */
+    // ---- Favorite -------------------------------------------------------------
+
+    /** The first two pinned folders as equal cards; "See all" shows
+     *  when there are more. A lone favourite keeps half the width. */
     private void loadFavorites() {
-        // v3.2-phone: prefs.favorites() is an ordered list now —
-        // first pinned = first shown. No sorting: the 3.1
-        // alphabetical sort was the wrong order (Neel wants
-        // first-added-first). Same order as the picker, because
-        // both read this same list.
         favEntries.clear();
         favEntries.addAll(prefs.favorites());
-        List<MediaItem> items = new ArrayList<>();
-        for (String e : favEntries) {
-            String label = Prefs.favoriteLabel(e);
-            String uri = e.equals(label) ? "" : Prefs.favoriteUri(e);
-            items.add(new MediaItem(label, uri, true, uri.startsWith("smb://"), 0));
+        findViewById(R.id.sectionFav).setVisibility(favEntries.isEmpty() ? View.GONE : View.VISIBLE);
+        findViewById(R.id.favSeeAll).setVisibility(favEntries.size() > 2 ? View.VISIBLE : View.GONE);
+        LinearLayout cards = findViewById(R.id.favCards);
+        cards.removeAllViews();
+        if (favEntries.isEmpty()) return;
+        LayoutInflater inflater = LayoutInflater.from(this);
+        int gap = Math.round(12 * getResources().getDisplayMetrics().density);
+        for (int i = 0; i < 2; i++) {
+            if (i == 1) {
+                View sp = new View(this);
+                sp.setLayoutParams(new LinearLayout.LayoutParams(gap, 1));
+                cards.addView(sp);
+            }
+            View card = inflater.inflate(R.layout.item_home_fav, cards, false);
+            cards.addView(card);
+            if (i >= favEntries.size()) {
+                card.setVisibility(View.INVISIBLE);
+                continue;
+            }
+            final String entry = favEntries.get(i);
+            String label = Prefs.favoriteLabel(entry);
+            final String uri = entry.equals(label) ? "" : Prefs.favoriteUri(entry);
+            final String name = MediaItem.shortName(label);
+            final boolean smb = uri.startsWith("smb://");
+            final String where = smb ? SmbClient.hostOf(uri) : getString(R.string.home_internal_short);
+            ((TextView) card.findViewById(R.id.favName)).setText(name);
+            final TextView sub = card.findViewById(R.id.favSub);
+            final View cardView = card;
+            sub.setText(where);
+            card.setContentDescription(name + ", " + where);
+            card.setOnClickListener(v -> openFavorite(entry));
+            if (!smb && !uri.isEmpty()) {
+                // A local folder: count its videos off the UI thread.
+                // (Network folders are not listed from Home — that
+                // would mean a connection on every visit.)
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        final int n = countLocalVideos(uri);
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (isFinishing() || isDestroyed()) return;
+                                String s = where + " · "
+                                        + getResources().getQuantityString(R.plurals.n_videos, n, n);
+                                sub.setText(s);
+                                cardView.setContentDescription(name + ", " + s);
+                            }
+                        });
+                    }
+                }).start();
+            }
         }
-        if (favAdapter != null) favAdapter.setItems(items);
-        View row = findViewById(R.id.favRow);
-        if (row != null) row.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    /** Tap the Favorite heading (v2.5.8 — was the Favorite card):
-     *  no favourites -> a hint toast; one favourite -> open it
-     *  straight away; several -> pick from a list. (Toast here is
-     *  the "nothing pinned" hint, not a favourite add/remove toast
-     *  — those live on the star button.)
-     *  v2.5.9: the several-favourites picker is the custom
-     *  dialog_favorites layout (TV v1.9 look — white roundish
-     *  card, rounded rows, big blue CANCEL) instead of the plain
-     *  system AlertDialog. Behaviour identical. */
+    private static int countLocalVideos(String dir) {
+        File[] files = new File(dir).listFiles();
+        if (files == null) return 0;
+        int n = 0;
+        for (File f : files) {
+            if (f.isFile() && new MediaItem(f.getName(), f.getAbsolutePath(), false, false, 0).isVideo()) n++;
+        }
+        return n;
+    }
+
+    /** Favourites picker: toast when empty, straight open when one,
+     *  a list when several. */
     private void openFavoriteCard() {
-        // v3.2-phone: entries come back in pin order already —
-        // first pinned = first shown. No sorting here either.
         final List<String> entries = prefs.favorites();
         if (entries.isEmpty()) {
             android.widget.Toast.makeText(this,
@@ -351,21 +318,10 @@ public class HomeActivity extends AppCompatActivity {
             openFavorite(entries.get(0));
             return;
         }
-        // v3.0-phone: the picker is the custom dialog_favorites
-        // layout (TV v1.9 look) instead of the plain system
-        // AlertDialog — card_bg card, blue star + title, one
-        // rounded row per favourite, big blue CANCEL button.
-        // v2.5.9's nine-patch backgrounds are gone (they rendered
-        // 3x too round and hid the row names — see the layout
-        // comments). VISUAL ONLY: same list, tap opens the
-        // favourite, CANCEL / Back / tap-outside dismisses.
         final android.app.Dialog dialog = new android.app.Dialog(this);
         dialog.setContentView(R.layout.dialog_favorites);
         android.view.Window window = dialog.getWindow();
         if (window != null) {
-            // Transparent window so the card's rounded corners
-            // show instead of the system's square dialog
-            // background.
             window.setBackgroundDrawable(new android.graphics.drawable
                     .ColorDrawable(android.graphics.Color.TRANSPARENT));
         }
@@ -374,62 +330,33 @@ public class HomeActivity extends AppCompatActivity {
         LayoutInflater inflater = LayoutInflater.from(this);
         for (int i = 0; i < entries.size(); i++) {
             final int which = i;
-            // v16: shortened names in the picker list too.
-            String name = MediaItem.shortName(
-                    Prefs.favoriteLabel(entries.get(i)));
-            TextView row = (TextView) inflater.inflate(
-                    R.layout.dialog_favorite_row, favList, false);
+            String name = MediaItem.shortName(Prefs.favoriteLabel(entries.get(i)));
+            TextView row = (TextView) inflater.inflate(R.layout.dialog_favorite_row, favList, false);
             row.setText(name);
-            row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    dialog.dismiss();
-                    openFavorite(entries.get(which));
-                }
+            row.setOnClickListener(v -> {
+                dialog.dismiss();
+                openFavorite(entries.get(which));
             });
             favList.addView(row);
         }
-        dialog.findViewById(R.id.favCancel).setOnClickListener(
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        dialog.dismiss();
-                    }
-                });
+        dialog.findViewById(R.id.favCancel).setOnClickListener(v -> dialog.dismiss());
         dialog.show();
-        // 92% of the screen width — the TV dialog is a fixed
-        // 560dp card; on a phone the same look is a near-full
-        // width card with a small margin each side.
         if (window != null) {
-            int width = (int) (getResources().getDisplayMetrics()
-                    .widthPixels * 0.92f);
-            window.setLayout(width,
-                    android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.92f);
+            window.setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
         }
-        // v3.1-phone: cap the dialog at 80% of the screen
-        // height so CANCEL can never be pushed off the bottom
-        // edge again. v3.0 had no scroll container: the list
-        // grew the dialog without bound, and with 12+ rows
-        // CANCEL vanished below the screen (12 was never a cap
-        // in code — just how many rows fit). After the first
-        // layout, if the dialog is taller than 80% of the
-        // screen, shrink ONLY the ScrollView to (80% minus the
-        // fixed chrome: header + padding + CANCEL); the list
-        // then scrolls inside it and CANCEL stays pinned at
-        // the bottom. Short lists are untouched — the dialog
-        // stays wrap_content and no empty space appears.
-        final android.widget.ScrollView favScroll =
-                dialog.findViewById(R.id.favScroll);
+        // Cap the dialog at 80% of the screen; the list scrolls inside.
+        final android.widget.ScrollView favScroll = dialog.findViewById(R.id.favScroll);
         favScroll.post(new Runnable() {
             @Override public void run() {
                 if (!dialog.isShowing()) return;
                 android.view.Window w = dialog.getWindow();
                 if (w == null) return;
-                int maxDialogH = (int) (getResources()
-                        .getDisplayMetrics().heightPixels * 0.80f);
+                int maxDialogH = (int) (getResources().getDisplayMetrics().heightPixels * 0.80f);
                 int dialogH = w.getDecorView().getHeight();
                 if (dialogH > maxDialogH) {
                     int chrome = dialogH - favScroll.getHeight();
-                    android.view.ViewGroup.LayoutParams lp =
-                            favScroll.getLayoutParams();
+                    android.view.ViewGroup.LayoutParams lp = favScroll.getLayoutParams();
                     lp.height = Math.max(0, maxDialogH - chrome);
                     favScroll.setLayoutParams(lp);
                 }
@@ -437,8 +364,6 @@ public class HomeActivity extends AppCompatActivity {
         });
     }
 
-    /** Open one pinned favourite ("label|uri") in the browser,
-     *  reusing the saved server login for SMB folders. */
     private void openFavorite(String entry) {
         String label = Prefs.favoriteLabel(entry);
         String uri = entry.equals(label) ? "" : Prefs.favoriteUri(entry);
@@ -458,25 +383,125 @@ public class HomeActivity extends AppCompatActivity {
         startActivity(i);
     }
 
-    /** Count videos under internal storage (VideoIndex, v3.4).
-     *  @param fromRefresh true when the user tapped refresh — on completion
-     *  the spin stops and the status line is updated (v7). */
-    private void countVideos(final boolean fromRefresh) {
-        countedWithNomedia = prefs.showNomediaVideos();
-        new Thread(new Runnable() {
-            @Override public void run() {
-                // v3.4: the same source as the All Videos list
-                // (VideoIndex), so the two numbers always agree.
-                final int[] count = {VideoIndex.count(HomeActivity.this)};
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        // v3.4: Home may have closed while counting.
-                        if (isFinishing() || isDestroyed()) return;
-                        allVideosCount.setText(count[0] + " videos");
-                        if (fromRefresh) finishRefreshFeedback(count[0]);
-                    }
-                });
+    // ---- Continue watching ------------------------------------------------------
+
+    private void loadContinue() {
+        View section = findViewById(R.id.sectionContinue);
+        Object[] e = prefs.historyEnabled() ? history.latestInProgress() : null;
+        if (e == null) { section.setVisibility(View.GONE); return; }
+        final String uri = (String) e[0];
+        long pos = (Long) e[1], dur = (Long) e[2];
+        boolean smb = uri.startsWith("smb://");
+        // A local file that was deleted or moved away: nothing to resume.
+        if (!smb && !new File(uri).isFile()) { section.setVisibility(View.GONE); return; }
+        section.setVisibility(View.VISIBLE);
+        MediaItem item = new MediaItem(lastSegment(uri), uri, false, smb, 0);
+        String name = item.displayName();
+        long leftMin = Math.max(1, (dur - pos) / 60000);
+        String left = getString(R.string.home_min_left, (int) leftMin);
+        ((TextView) findViewById(R.id.continueName)).setText(name);
+        ((TextView) findViewById(R.id.continueSub)).setText(
+                lastSegment(parentOf(uri)) + " · " + left);
+        ((ProgressBar) findViewById(R.id.continueProgress))
+                .setProgress((int) Math.max(1, Math.min(100, pos * 100 / dur)));
+        findViewById(R.id.continueFrame).setClipToOutline(true);
+        String[] creds = smb ? prefs.credsFor(SmbClient.hostOf(uri)) : null;
+        thumbs.load(item, (ImageView) findViewById(R.id.continueThumb),
+                creds == null ? "" : creds[0], creds == null ? "" : creds[1]);
+        View card = findViewById(R.id.cardContinue);
+        card.setContentDescription(getString(R.string.home_continue) + ": " + name + ", " + left);
+        card.setOnClickListener(v -> openAndPlay(uri));
+    }
+
+    // ---- Recently added ---------------------------------------------------------
+
+    /** Last Recently added list, so onResume can re-apply the Settings toggle. */
+    private List<MediaItem> lastRecent;
+
+    private void showRecent(List<MediaItem> recent) {
+        lastRecent = recent;
+        findViewById(R.id.sectionRecent).setVisibility(
+                recent.isEmpty() || !prefs.homeRecentEnabled() ? View.GONE : View.VISIBLE);
+        LinearLayout list = findViewById(R.id.recentList);
+        list.removeAllViews();
+        LayoutInflater inflater = LayoutInflater.from(this);
+        for (final MediaItem it : recent) {
+            View row = inflater.inflate(R.layout.item_home_recent, list, false);
+            String name = it.displayName();
+            ((TextView) row.findViewById(R.id.recentName)).setText(name);
+            StringBuilder sub = new StringBuilder(lastSegment(parentOf(it.uri)));
+            long dur = history.durationMs(it.uri);
+            if (dur > 0) sub.append(" · ").append(durationLabel(dur));
+            ((TextView) row.findViewById(R.id.recentSub)).setText(sub);
+            final TextView res = row.findViewById(R.id.recentRes);
+            ImageView thumb = row.findViewById(R.id.recentThumb);
+            row.findViewById(R.id.recentFrame).setClipToOutline(true);
+            thumbs.load(it, thumb, "", "");
+            showRes(res, it.uri);
+            // The resolution is cached once the thumbnail has been read.
+            thumb.postDelayed(() -> showRes(res, it.uri), 1500);
+            row.setContentDescription(name + ", " + sub);
+            row.setOnClickListener(v -> openAndPlay(it.uri));
+            list.addView(row);
+        }
+    }
+
+    private void showRes(TextView res, String uri) {
+        String r = thumbs.resolutionFor(uri);
+        if (r != null && !r.isEmpty()) {
+            res.setText(r);
+            res.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /** "52 min" / "2 h 46 min". */
+    static String durationLabel(long ms) {
+        long min = Math.max(1, ms / 60000);
+        if (min < 60) return min + " min";
+        return (min / 60) + " h " + (min % 60) + " min";
+    }
+
+    // ---- Opening a video from Home ----------------------------------------------
+
+    /** Parent folder: a path locally; for SMB, the URI with its trailing "/". */
+    private static String parentOf(String uri) {
+        boolean smb = uri.startsWith("smb://");
+        String u = uri.endsWith("/") ? uri.substring(0, uri.length() - 1) : uri;
+        int i = u.lastIndexOf('/');
+        if (i <= 0) return u;
+        return smb ? u.substring(0, i + 1) : u.substring(0, i);
+    }
+
+    /** Last path segment, percent-decoded for SMB URIs. */
+    private static String lastSegment(String uri) {
+        String u = uri.endsWith("/") ? uri.substring(0, uri.length() - 1) : uri;
+        String seg = u.substring(u.lastIndexOf('/') + 1);
+        if (uri.startsWith("smb://")) {
+            try {
+                seg = java.net.URLDecoder.decode(seg.replace("+", "%2B"), "UTF-8");
+            } catch (Exception ignored) {}
+        }
+        return seg;
+    }
+
+    /** Open the video's folder and play it there, so its subtitles,
+     *  track memory, resume prompt and Up next work as usual. */
+    private void openAndPlay(String uri) {
+        String folder = parentOf(uri);
+        Intent i = new Intent(this, BrowserActivity.class);
+        if (uri.startsWith("smb://")) {
+            i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_SMB);
+            String[] creds = prefs.credsFor(SmbClient.hostOf(uri));
+            if (creds != null) {
+                i.putExtra(BrowserActivity.EXTRA_SMB_USER, creds[0]);
+                i.putExtra(BrowserActivity.EXTRA_SMB_PASS, creds[1]);
             }
-        }).start();
+        } else {
+            i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_INTERNAL);
+        }
+        i.putExtra(BrowserActivity.EXTRA_URI, folder);
+        i.putExtra(BrowserActivity.EXTRA_TITLE, lastSegment(folder));
+        i.putExtra(BrowserActivity.EXTRA_PLAY_URI, uri);
+        startActivity(i);
     }
 }
