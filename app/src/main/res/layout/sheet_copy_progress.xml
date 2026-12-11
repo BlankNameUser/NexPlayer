@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: copy progress sheet (design §4.14): icon tile, "Copying 3
+     items" + "Now: … · 2 of 3", percent; 6dp bar; bytes · speed and
+     time left; Cancel / Hide; background note. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:background="@drawable/sheet_bg"
+    android:paddingStart="20dp" android:paddingEnd="20dp"
+    android:paddingTop="18dp" android:paddingBottom="24dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical">
+        <ImageView android:id="@+id/copyIcon"
+            android:layout_width="40dp" android:layout_height="40dp"
+            android:background="@drawable/icon_bg" android:padding="9dp"
+            android:src="@drawable/ic_copy" app:tint="?attr/nexAccentFg"
+            android:importantForAccessibility="no"/>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp" android:orientation="vertical">
+            <TextView android:id="@+id/copyTitle" style="@style/NexText.RowTitle"
+                android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <TextView android:id="@+id/copyNow" style="@style/NexText.Caption"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="2dp" android:maxLines="1" android:ellipsize="middle"/>
+        </LinearLayout>
+        <TextView android:id="@+id/copyPct"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textSize="15sp" android:textStyle="bold"
+            android:textColor="?attr/nexAccentInk"/>
+    </LinearLayout>
+    <ProgressBar android:id="@+id/copyBar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="6dp"
+        android:layout_marginTop="14dp" android:max="1000"
+        android:progressDrawable="@drawable/progress_track"
+        android:indeterminateTint="?attr/nexAccent"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="8dp" android:orientation="horizontal">
+        <TextView android:id="@+id/copyBytes" style="@style/NexText.Caption"
+            android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:maxLines="1"/>
+        <TextView android:id="@+id/copyEta" style="@style/NexText.Caption"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="8dp" android:maxLines="1"/>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="16dp" android:orientation="horizontal">
+        <Button android:id="@+id/copyCancel" style="@style/NexButton"
+            android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1"
+            android:background="@drawable/btn_muted" android:textColor="?attr/nexText"
+            android:textSize="14sp" android:text="@android:string/cancel"/>
+        <Button android:id="@+id/copyHide" style="@style/NexButton"
+            android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/pill_bg" android:textColor="?attr/nexAccentInk"
+            android:textSize="14sp" android:text="@string/copy_hide"/>
+    </LinearLayout>
+    <TextView style="@style/NexText.Caption"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="10dp" android:gravity="center"
+        android:text="@string/copy_background_note"/>
+</LinearLayout>
