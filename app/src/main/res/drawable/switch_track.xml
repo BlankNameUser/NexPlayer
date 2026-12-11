@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: 44x26 switch track; accent when on, nexOff when off. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true">
+        <shape android:shape="rectangle">
+            <corners android:radius="13dp"/>
+            <size android:width="44dp" android:height="26dp"/>
+            <solid android:color="?attr/nexAccentFg"/>
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="13dp"/>
+            <size android:width="44dp" android:height="26dp"/>
+            <solid android:color="?attr/nexOff"/>
+        </shape>
+    </item>
+</selector>

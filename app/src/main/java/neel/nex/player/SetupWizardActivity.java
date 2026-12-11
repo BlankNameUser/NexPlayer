@@ -44,7 +44,7 @@ import java.util.List;
  * steps are plain Buttons, and the primary button of the shown step
  * takes focus when the step appears.
  */
-public class SetupWizardActivity extends AppCompatActivity {
+public class SetupWizardActivity extends ThemedActivity {
 
     private static final int REQ_MEDIA = 2001;
 

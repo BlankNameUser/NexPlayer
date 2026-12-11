@@ -50,7 +50,7 @@ import java.util.Set;
  *  the dialog again with Cancel, and saved entries are deduped by host
  *  (Prefs.saveServer) so a stale empty entry can never shadow real creds.
  */
-public class SmbSetupActivity extends AppCompatActivity {
+public class SmbSetupActivity extends ThemedActivity {
     private static final int LEVEL_SERVERS = 0;
     private static final int LEVEL_SHARES = 1;
 
@@ -165,6 +165,10 @@ public class SmbSetupActivity extends AppCompatActivity {
         });
         findViewById(R.id.btnSkip).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finishSetup(); }
+        });
+        // 4.1: header back arrow (design §4.3).
+        findViewById(R.id.btnBack).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onBackPressed(); }
         });
         // v2.5.6: NO prefill here any more — the old code prefilled the
         // manual form with the login saved for one fixed address, which

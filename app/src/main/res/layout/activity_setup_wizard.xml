@@ -4,16 +4,16 @@
      Plain Buttons throughout so D-pad focus always works. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@color/nex_bg">
+    android:background="?attr/nexBg">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:orientation="vertical" android:padding="24dp">
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="@string/wizard_title" android:textSize="24sp" android:textStyle="bold"
-            android:textColor="@color/nex_text"/>
+            android:textColor="?attr/nexText"/>
         <TextView android:id="@+id/wizardStepTitle"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:textSize="16sp" android:textStyle="bold"
-            android:textColor="@color/nex_blue"/>
+            android:textColor="?attr/nexAccentInk"/>
 
         <!-- Step 1: Storage -->
         <LinearLayout android:id="@+id/wizardStepStorage"
@@ -21,19 +21,19 @@
             android:orientation="vertical" android:layout_marginTop="16dp">
             <TextView android:id="@+id/wizardStorageState"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:textSize="15sp" android:textColor="@color/nex_text"/>
-            <Button android:id="@+id/wizardGrantAllFiles"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="15sp" android:textColor="?attr/nexText"/>
+            <Button android:id="@+id/wizardGrantAllFiles" style="@style/NexButton.Primary"
+                android:layout_width="match_parent" 
                 android:layout_marginTop="16dp"
                 android:text="@string/wizard_grant_all_files"/>
-            <Button android:id="@+id/wizardGrantMedia"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
+            <Button android:id="@+id/wizardGrantMedia" style="@style/NexButton.Card"
+                android:layout_width="match_parent" 
                 android:layout_marginTop="8dp"
                 android:text="@string/wizard_grant_media"/>
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="12dp" android:textSize="13sp"
                 android:text="@string/wizard_storage_note"
-                android:textColor="@color/nex_text_secondary"/>
+                android:textColor="?attr/nexText2"/>
         </LinearLayout>
 
         <!-- Step 2: SMB User Mode -->
@@ -43,15 +43,15 @@
             android:visibility="gone">
             <TextView android:id="@+id/wizardSmbState"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:textSize="15sp" android:textColor="@color/nex_text"/>
-            <Button android:id="@+id/wizardSmbSetup"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="15sp" android:textColor="?attr/nexText"/>
+            <Button android:id="@+id/wizardSmbSetup" style="@style/NexButton.Primary"
+                android:layout_width="match_parent" 
                 android:layout_marginTop="16dp"
                 android:text="@string/wizard_smb_setup"/>
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="12dp" android:textSize="13sp"
                 android:text="@string/wizard_smb_note"
-                android:textColor="@color/nex_text_secondary"/>
+                android:textColor="?attr/nexText2"/>
         </LinearLayout>
 
         <!-- Step 3: USB / OTG -->
@@ -61,35 +61,35 @@
             android:visibility="gone">
             <TextView android:id="@+id/wizardUsbState"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:textSize="15sp" android:textColor="@color/nex_text"/>
-            <Button android:id="@+id/wizardUsbRefresh"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:textSize="15sp" android:textColor="?attr/nexText"/>
+            <Button android:id="@+id/wizardUsbRefresh" style="@style/NexButton.Primary"
+                android:layout_width="match_parent" 
                 android:layout_marginTop="16dp"
                 android:text="@string/wizard_usb_refresh"/>
-            <Button android:id="@+id/wizardUsbSettings"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
+            <Button android:id="@+id/wizardUsbSettings" style="@style/NexButton.Card"
+                android:layout_width="match_parent" 
                 android:layout_marginTop="8dp"
                 android:text="@string/wizard_usb_settings"/>
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="12dp" android:textSize="13sp"
                 android:text="@string/wizard_usb_note"
-                android:textColor="@color/nex_text_secondary"/>
+                android:textColor="?attr/nexText2"/>
         </LinearLayout>
 
         <!-- Navigation -->
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:layout_marginTop="24dp">
-            <Button android:id="@+id/wizardBack"
+            <Button android:id="@+id/wizardBack" style="@style/NexButton.Card"
                 android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content"
+                
                 android:text="Close"/>
-            <Button android:id="@+id/wizardNext"
-                android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content"
+            <Button android:id="@+id/wizardNext" style="@style/NexButton.Primary"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="8dp"
+                
                 android:text="Next"/>
-            <Button android:id="@+id/wizardDone"
-                android:layout_width="0dp" android:layout_weight="1"
-                android:layout_height="wrap_content"
+            <Button android:id="@+id/wizardDone" style="@style/NexButton.Primary"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="8dp"
+                
                 android:text="Done" android:visibility="gone"/>
         </LinearLayout>
     </LinearLayout>

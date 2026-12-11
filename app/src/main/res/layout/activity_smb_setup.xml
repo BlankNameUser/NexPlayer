@@ -1,92 +1,116 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 4.1: Add SMB server, the design (docs/DESIGN_SPEC.md §4.3): back +
+     title, "Found on your Wi-Fi" card with a Scan again pill and the
+     server/share list, labelled manual fields, the encryption note and
+     Connect. Sign in / Details / Skip keep their existing roles. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@color/nex_bg">
+    android:orientation="vertical" android:background="?attr/nexBg">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="24dp">
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:text="@string/smb_title" android:textSize="24sp" android:textStyle="bold"
-            android:textColor="@color/nex_text"/>
-        <!-- Scan button + spinner (v7): the ~12 s scan used to give no
-             feedback at all. The spinner spins while scanning and the
-             button is disabled, so it is obvious the scan is running. -->
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:orientation="horizontal" android:gravity="center_vertical">
-            <Button android:id="@+id/btnScan"
-                android:layout_width="0dp" android:layout_height="52dp"
-                android:layout_weight="1"
-                android:background="@drawable/btn_primary"
-                android:text="@string/smb_scan"
-                android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold"/>
-            <ImageView android:id="@+id/scanSpinner"
-                android:layout_width="32dp" android:layout_height="32dp"
-                android:layout_marginStart="12dp"
-                android:src="@drawable/ic_refresh"
-                android:visibility="gone"
-                android:contentDescription="Scanning"/>
-        </LinearLayout>
-        <TextView android:id="@+id/scanStatus"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:textSize="13sp" android:textColor="@color/nex_text_secondary"/>
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/serverList"
-            android:layout_width="match_parent" android:layout_height="220dp"
-            android:layout_marginTop="12dp"/>
-        <!-- v11 fix 1: explicit "Sign in" action — shown after a failed
-             share listing that needs credentials, so the user can retry
-             even if the sign-in dialog was dismissed. -->
-        <Button android:id="@+id/btnSignIn"
-            android:layout_width="match_parent" android:layout_height="52dp"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/btn_primary"
-            android:text="Sign in"
-        android:drawableStart="@drawable/ic_key"
-        android:drawablePadding="8dp" android:textColor="#FFFFFF"
-            android:textSize="16sp" android:textStyle="bold"
-            android:visibility="gone"/>
-        <!-- v13: "Details" — full diagnostics in a dialog (with Copy)
-             instead of a wall of text in the status line. -->
-        <Button android:id="@+id/btnDetails"
-            android:layout_width="match_parent" android:layout_height="48dp"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/card_bg"
-            android:text="Details"
-            android:textColor="@color/nex_blue"
-            android:textSize="15sp" android:textStyle="bold"
-            android:visibility="gone"/>
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="@string/smb_manual" android:textSize="16sp" android:textStyle="bold"
-            android:textColor="@color/nex_text"/>
-        <EditText android:id="@+id/etHost"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:hint="@string/smb_host_hint"
-            android:inputType="textUri"/>
-        <EditText android:id="@+id/etShare"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:hint="@string/smb_share_hint"
-            android:inputType="text"/>
-        <EditText android:id="@+id/etUser"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:hint="@string/smb_user_hint"
-            android:inputType="text"/>
-        <EditText android:id="@+id/etPass"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="8dp" android:hint="@string/smb_pass_hint"
-            android:inputType="textPassword"/>
-        <Button android:id="@+id/btnConnect"
-            android:layout_width="match_parent" android:layout_height="52dp"
-            android:layout_marginTop="20dp"
-            android:background="@drawable/btn_primary"
-            android:text="@string/smb_connect"
-            android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold"/>
-        <Button android:id="@+id/btnSkip"
-            android:layout_width="match_parent" android:layout_height="48dp"
-            android:layout_marginTop="12dp"
-            android:background="@android:color/transparent"
-            android:text="@string/continue_btn"
-            android:textColor="@color/nex_blue" android:textSize="15sp"/>
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingStart="8dp" android:paddingEnd="8dp"
+        android:paddingTop="14dp" android:paddingBottom="6dp">
+        <ImageButton android:id="@+id/btnBack" style="@style/NexIconButton"
+            android:src="@drawable/ic_back" android:contentDescription="Back"/>
+        <TextView style="@style/NexText.ToolbarTitle"
+            android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="4dp"
+            android:text="@string/smb_title"/>
     </LinearLayout>
-</ScrollView>
+
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="8dp">
+
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:background="@drawable/card_bg"
+                android:paddingTop="6dp" android:paddingBottom="6dp">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="horizontal" android:gravity="center_vertical"
+                    android:paddingStart="16dp" android:paddingEnd="16dp"
+                    android:paddingTop="8dp" android:paddingBottom="8dp">
+                    <TextView style="@style/NexText.RowTitle"
+                        android:layout_width="0dp" android:layout_height="wrap_content"
+                        android:layout_weight="1" android:text="@string/smb_found"/>
+                    <ImageView android:id="@+id/scanSpinner"
+                        android:layout_width="24dp" android:layout_height="24dp"
+                        android:layout_marginEnd="8dp"
+                        android:src="@drawable/ic_refresh" app:tint="?attr/nexAccentFg"
+                        android:visibility="gone" android:contentDescription="Scanning"/>
+                    <Button android:id="@+id/btnScan" style="@style/NexButton.Soft"
+                        android:layout_width="wrap_content" android:layout_height="32dp"
+                        android:paddingStart="12dp" android:paddingEnd="12dp"
+                        android:text="@string/smb_scan"/>
+                </LinearLayout>
+                <TextView android:id="@+id/scanStatus" style="@style/NexText.Caption"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:paddingStart="16dp" android:paddingEnd="16dp"/>
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/serverList"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:nestedScrollingEnabled="false"/>
+            </LinearLayout>
+
+            <Button android:id="@+id/btnSignIn" style="@style/NexButton.Primary"
+                android:layout_width="match_parent" android:layout_marginTop="12dp"
+                android:text="Sign in" android:visibility="gone"/>
+            <Button android:id="@+id/btnDetails" style="@style/NexButton.Card"
+                android:layout_width="match_parent" android:layout_marginTop="12dp"
+                android:text="Details" android:visibility="gone"/>
+
+            <TextView style="@style/NexText.RowTitle"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="20dp" android:text="@string/smb_manual"/>
+            <TextView style="@style/NexFieldLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:labelFor="@id/etHost"
+                android:text="@string/smb_label_host"/>
+            <EditText android:id="@+id/etHost" style="@style/NexInput"
+                android:layout_width="match_parent"
+                android:hint="@string/smb_host_hint" android:imeOptions="actionNext"
+                android:inputType="textUri"/>
+            <TextView style="@style/NexFieldLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:labelFor="@id/etShare"
+                android:text="@string/smb_label_share"/>
+            <EditText android:id="@+id/etShare" style="@style/NexInput"
+                android:layout_width="match_parent"
+                android:hint="@string/smb_share_hint" android:imeOptions="actionNext"
+                android:inputType="text"/>
+            <TextView style="@style/NexFieldLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:labelFor="@id/etUser"
+                android:text="@string/smb_label_user"/>
+            <EditText android:id="@+id/etUser" style="@style/NexInput"
+                android:layout_width="match_parent"
+                android:hint="@string/smb_user_hint" android:imeOptions="actionNext"
+                android:inputType="text"/>
+            <TextView style="@style/NexFieldLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:labelFor="@id/etPass"
+                android:text="@string/smb_label_pass"/>
+            <EditText android:id="@+id/etPass" style="@style/NexInput"
+                android:layout_width="match_parent"
+                android:hint="@string/smb_pass_hint" android:imeOptions="actionDone"
+                android:inputType="textPassword"/>
+            <TextView style="@style/NexText.Caption"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:lineSpacingMultiplier="1.15"
+                android:text="@string/smb_login_note"/>
+        </LinearLayout>
+    </ScrollView>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="16dp" android:paddingEnd="16dp"
+        android:paddingTop="16dp" android:paddingBottom="20dp">
+        <Button android:id="@+id/btnConnect" style="@style/NexButton.Primary"
+            android:layout_width="match_parent" android:text="@string/smb_connect"/>
+        <Button android:id="@+id/btnSkip" style="@style/NexButton.Text"
+            android:layout_width="match_parent" android:layout_marginTop="4dp"
+            android:text="@string/continue_btn"/>
+    </LinearLayout>
+</LinearLayout>
