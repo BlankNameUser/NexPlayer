@@ -15,7 +15,7 @@ on a Wi-Fi 5 link, with transfers that keep going in the background
 even with the screen off.
 
 Package: `neel.nex.player` · Current version: **4.5.1** (Dec 2026,
-versionCode 50) · Latest release: [v4.0.3](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.0.3) — the 4.5.1 source is on `main`, a 4.5.1 release is not published yet.
+versionCode 50) · Latest release: [v4.5.1](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.5.1).
 
 The Google TV version lives in the separate [NexPlayerTV](https://github.com/BlankNameUser/NexPlayerTV) repo.
 
