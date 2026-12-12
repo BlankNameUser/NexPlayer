@@ -130,7 +130,6 @@
     <!-- v2.2-phone: dedicated audio player. -->
     <string name="audio_now_playing">Now playing</string>
     <string name="audio_unknown_artist">Unknown artist</string>
-    <string name="audio_unknown_album">Unknown album</string>
     <string name="audio_playback_error">Playback error — this file may need a different decoder</string>
     <string name="audio_queue">Up next in this folder</string>
     <!-- v2.4-phone: copy one file to another folder (long-press a
@@ -257,6 +256,9 @@
     <string name="settings_home_recent_note">Newest videos on the Home screen</string>
     <string name="settings_nomedia_short">Show hidden media folders</string>
     <string name="settings_nomedia_note">Also shows dot folders (.folder) while browsing</string>
+    <string name="settings_hidden_private">Keep hidden folders private</string>
+    <string name="settings_hidden_private_note">Hidden-folder videos stay out of Home, All Videos and history</string>
+    <string name="settings_hidden_private_on">Hidden folders are private now</string>
     <string name="settings_smb1_short_note">For old servers</string>
     <string name="settings_about_row">About NexPlayer</string>
     <string name="settings_apply_note">Changes apply to the next video you play.</string>
@@ -268,7 +270,6 @@
     <string name="about_licenses">Open-source licenses</string>
     <string name="about_log">Share debug log</string>
     <string name="about_whats_new_text">The new look: White, Dark and Dimm themes, a ⋮ menu on every video and folder (Play, Resume, Mark watched, Copy, Move, Rename, Share, Details, Delete), Continue watching and Recently added on Home, and a tab bar for Home, Videos, Network and Settings.\n\nAudio and subtitle picks are remembered per file and carried across the whole folder.</string>
-    <string name="about_updates_text">NexPlayer doesn’t check the internet for updates. To update, put the new NexPlayer APK in a folder NexPlayer can open (for example on your server) and tap it there — NexPlayer installs it after you confirm.</string>
     <string name="about_licenses_text">libVLC 3.6.5 — VideoLAN, LGPL 2.1 or later\njcifs-ng 2.1.10 — LGPL 2.1\nSMBJ 0.14.0 — Apache License 2.0\nAndroidX (AppCompat, RecyclerView, Core, Media, Security) — Apache License 2.0\nRoboto — Apache License 2.0</string>
     <string name="about_log_none">No debug log yet. Turn on Settings › Advanced › Verbose / debug logs, play a video, then share it from here.</string>
     <string name="about_log_warn">The debug log can contain server addresses and network logins. Only share it with someone you trust.</string>
@@ -392,10 +393,22 @@
     <string name="about_update_checking">Checking…</string>
     <string name="about_update_up_to_date">Up to date (%1$s)</string>
     <string name="about_update_available">%1$s available</string>
-    <string name="about_update_available_msg">NexPlayer %1$s is available (you have %2$s). Tap Open release page to download the new APK, then open it from a folder NexPlayer can reach to install it.</string>
-    <string name="about_update_open_release">Open release page</string>
+    <string name="about_update_available_msg">NexPlayer %1$s is available (installed: %2$s). Download the new APK and install it from here, or open the release page.</string>
+    <string name="about_update_open_release">Release page</string>
     <string name="about_update_failed">Check failed — tap to retry</string>
     <string name="about_update_failed_msg">Couldn\'t check for updates. Check your internet connection and try again.</string>
+    <string name="about_update_download">Download now</string>
+    <string name="about_update_size">%1$s · %2$s</string>
+    <string name="about_update_no_changelog">No changelog was published for this release.</string>
+    <string name="about_update_downloading">Downloading %1$s to Downloads…</string>
+    <string name="about_update_download_failed">Download could not start. Check the connection and try again.</string>
+    <string name="about_update_install">Install now</string>
+    <string name="about_update_downloading_progress">Downloading… %1$d%% (%2$s of %3$s)</string>
+    <string name="about_update_download_complete">Download complete — ready to install</string>
+    <string name="about_update_install_permission">Allow NexPlayer to install apps, then tap Install now again</string>
+    <string name="about_update_install_failed">Install could not start. Open the APK from Downloads to install it.</string>
+    <string name="nav_update_available">Update available</string>
+    <string name="about_update_no_apk">No APK is attached to this release. Open the release page instead.</string>
     <string name="audio_back">Back</string>
     <string name="audio_album_art">Album art</string>
     <string name="audio_previous_track">Previous track</string>
@@ -448,10 +461,6 @@
     <string name="wizard_all_files_come_back">Allow all file access, then come back here</string>
     <string name="wizard_media_already">Media access is already granted</string>
     <string name="about_app_icon">NexPlayer icon</string>
-
-    <string name="smb_saved_login_for">Saved login for %1$s.</string>
-    <string name="smb_forget_login">Forget login</string>
-    <string name="smb_saved_login_forgotten">Saved login forgotten for %1$s.</string>
     <string name="smb_sign_in_different">Sign in as different user</string>
     <string name="smb_shares_on">Shares on %1$s…</string>
     <string name="smb_something_wrong">Something went wrong — please try again.</string>

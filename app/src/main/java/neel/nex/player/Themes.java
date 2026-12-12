@@ -3,10 +3,8 @@ package neel.nex.player;
 import android.app.Activity;
 import android.content.Context;
 import android.content.res.TypedArray;
-import android.graphics.drawable.Drawable;
 
 import androidx.appcompat.app.AppCompatDelegate;
-import androidx.appcompat.content.res.AppCompatResources;
 
 /**
  * 4.1: the three designed themes (docs/DESIGN_SPEC.md §1) plus "follow
@@ -52,8 +50,4 @@ public final class Themes {
         }
     }
 
-    /** A drawable resolved against this context's theme (so ?attr works). */
-    public static Drawable drawable(Context ctx, int res) {
-        return AppCompatResources.getDrawable(ctx, res);
-    }
 }

@@ -390,6 +390,28 @@ final class DataWipe {
         }
     }
 
+    /** 4.5.2: hidden-folder privacy switched on — purge existing
+     *  history and track/folder memory for hidden (dot) paths
+     *  through each store's save(), backups scrubbed, so nothing
+     *  hidden can resurface in a list or from a backup copy.
+     *  Favourites data is kept (display filtering only). Returns
+     *  total entries removed. Call off the UI thread. */
+    static int purgeHiddenPrivate(Context ctx) {
+        if (ctx == null) return 0;
+        Context app = ctx.getApplicationContext();
+        KeyMatcher hidden = new KeyMatcher() {
+            @Override public boolean matches(String key) {
+                return HiddenPaths.isHidden(key);
+            }
+        };
+        int n = 0;
+        n += new HistoryStore(app).purgeMatching(hidden);
+        n += new TrackPrefs(app).purgeMatching(hidden);
+        n += new FolderAudioPrefs(app).purgeMatching(hidden);
+        n += new FolderSubtitlePrefs(app).purgeMatching(hidden);
+        return n;
+    }
+
     // ------------------------------------------------- clear cache/history
 
     /** Every app-owned regenerable cache location, for measuring

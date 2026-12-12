@@ -7,7 +7,7 @@
     android:minHeight="48dp"
     android:orientation="horizontal" android:gravity="center_vertical"
     android:paddingStart="20dp" android:paddingEnd="20dp"
-    android:background="?attr/selectableItemBackground"
+    android:background="@drawable/ripple_r12_inset"
     android:clickable="true" android:focusable="true">
     <ImageView android:id="@+id/actionIcon"
         android:layout_width="22dp" android:layout_height="22dp"

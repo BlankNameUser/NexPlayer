@@ -131,7 +131,23 @@ public class TrackPrefs {
     }
 
     void replaceAll(JSONObject o) {
-        synchronized (LOCK) { if (o != null) save(o); }
+        synchronized (LOCK) { if (o != null) save(stripHidden(o)); }
+    }
+
+    /** 4.5.2: with hidden-folder privacy on, hidden keys never enter
+     *  the store — not by playback, not by mark-watched, not by a
+     *  rename/move rewrite landing in a dot folder. */
+    private boolean recordBlocked(String key) {
+        return prefs.hiddenFoldersPrivate() && HiddenPaths.isHidden(key);
+    }
+
+    private JSONObject stripHidden(JSONObject o) {
+        if (!prefs.hiddenFoldersPrivate() || o == null) return o;
+        java.util.List<String> drop = new java.util.ArrayList<>();
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) { String k = it.next(); if (HiddenPaths.isHidden(k)) drop.add(k); }
+        for (String k : drop) o.remove(k);
+        return o;
     }
 
     /** Stored audio track name for this file, VALUE_OFF, or null if
@@ -168,7 +184,7 @@ public class TrackPrefs {
      *  A stored subtitle choice for the same file is kept. */
     public void setAudio(String fileKey, String trackName) {
         synchronized (LOCK) {
-        if (fileKey == null || fileKey.isEmpty()) return;
+        if (fileKey == null || fileKey.isEmpty() || recordBlocked(fileKey)) return;
         if (trackName == null) return;
         try {
             JSONObject all = load();
@@ -186,7 +202,7 @@ public class TrackPrefs {
      *  A stored audio choice for the same file is kept. */
     public void setSub(String fileKey, String trackName) {
         synchronized (LOCK) {
-        if (fileKey == null || fileKey.isEmpty()) return;
+        if (fileKey == null || fileKey.isEmpty() || recordBlocked(fileKey)) return;
         if (trackName == null) return;
         try {
             JSONObject all = load();

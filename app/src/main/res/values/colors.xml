@@ -40,10 +40,6 @@
          dominating. Every derived colour is a blend of the six role
          colours only, noted per line. -->
     <color name="dimm_coral">#EA9897</color>
-    <color name="dimm_ivory">#F4EFE8</color>
-    <color name="dimm_sage">#A3A88B</color>
-    <color name="dimm_cream">#E5D9CC</color>
-    <color name="dimm_charcoal">#403A35</color>
     <color name="dimm_deep_coral">#BD6868</color>
     <!-- Background: warm ivory, exact. -->
     <color name="dimm_bg">#F4EFE8</color>

@@ -21,13 +21,8 @@ import java.util.List;
  *    box). Videos show a real extracted frame; when no frame can be
  *    extracted they keep a proper blue video icon on a light tile —
  *    never a black box (see ThumbnailLoader).
- *  - "Up next" / "Resume" / "Watched" are proper small PILL badges
- *    (rounded background, coloured per meaning), not floating blue
- *    bold text under the filename.
- *  - Subtitles are short and useful: "Folder", "Video", "Audio",
- *    "File" — the old " • Network" suffix added nothing.
- *  - The "Scan network for servers" pseudo-row gets a server icon and
- *    a real subtitle instead of looking like an empty folder.
+ *  - "Up next" / "Resume" / "Watched" are proper small PILL badges.
+ *  - Subtitles are short and useful: "Folder", "Video", "Audio", "File".
  */
 public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
     public static final int MODE_LIST = 0;
@@ -103,9 +98,34 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
         this.listener = listener;
     }
 
+    /** Prefs booleans + theme colours, read once per list instead
+     *  of per bind. setItems marks them dirty; the first bind
+     *  after it refreshes them from that row's context. */
+    private boolean cacheDirty = true, cachedPrivacy, cachedShowHidden;
+    private android.content.res.ColorStateList cachedAccentFg;
+    private int cachedAccentInk, cachedText2, cachedGreenInk;
+    /** URIs in the current list (drops queued counts for folders no longer bound). */
+    private volatile java.util.Set<String> boundUris = java.util.Collections.emptySet();
+
+    private void refreshCached(android.content.Context ctx) {
+        if (!cacheDirty) return;
+        cacheDirty = false; // refreshed once, then per-bind free
+        Prefs prefs = new Prefs(ctx);
+        cachedPrivacy = prefs.hiddenFoldersPrivate();
+        cachedShowHidden = prefs.showNomediaVideos();
+        cachedAccentFg = android.content.res.ColorStateList.valueOf(Themes.color(ctx, R.attr.nexAccentFg));
+        cachedAccentInk = Themes.color(ctx, R.attr.nexAccentInk);
+        cachedText2 = Themes.color(ctx, R.attr.nexText2);
+        cachedGreenInk = androidx.core.content.ContextCompat.getColor(ctx, R.color.nex_green_ink);
+    }
+
     public void setItems(List<MediaItem> list) {
         items.clear();
         items.addAll(list);
+        cacheDirty = true;
+        java.util.Set<String> uris = new java.util.HashSet<>();
+        for (MediaItem it : list) if (it.uri != null) uris.add(it.uri);
+        boundUris = uris;
         nextIndex = nextUnwatchedDisplayIndex();
         notifyDataSetChanged();
     }
@@ -200,8 +220,7 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
         if (mode != MODE_FAV) {
             h.thumb.setBackgroundResource(mode == MODE_GRID ? R.drawable.thumb_bg_tile : R.drawable.thumb_bg_light);
         }
-        androidx.core.widget.ImageViewCompat.setImageTintList(h.thumb,
-                android.content.res.ColorStateList.valueOf(Themes.color(h.itemView.getContext(), R.attr.nexAccentFg)));
+        androidx.core.widget.ImageViewCompat.setImageTintList(h.thumb, cachedAccentFg);
     }
 
     /** Prepare the thumb for a video: 🎬 emoji on the accent-soft
@@ -259,41 +278,69 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
         return age < (e[0] < 0 ? COUNT_FAIL_TTL_MS : COUNT_TTL_MS);
     }
 
+    /** Repaint the row for a URI in the CURRENT list (the queued
+     *  item object may have been replaced by a reload). */
+    private void notifyUri(final String uri) {
+        mainHandler.post(() -> {
+            for (int i = 0; i < items.size(); i++) {
+                if (uri != null && uri.equals(items.get(i).uri)) { notifyItemChanged(i); return; }
+            }
+        });
+    }
+
+    /** Cap the static count caches: sweep expired past 512, clear past 1000. */
+    private static void trimCountCaches() {
+        if (folderCounts.size() <= 512 && pickSubsAt.size() <= 512) return;
+        for (java.util.Map.Entry<String, long[]> e : folderCounts.entrySet())
+            if (!fresh(e.getValue())) folderCounts.remove(e.getKey());
+        for (java.util.Map.Entry<String, long[]> e : pickSubsAt.entrySet())
+            if (!fresh(e.getValue())) { pickSubsAt.remove(e.getKey()); pickSubs.remove(e.getKey()); }
+        if (folderCounts.size() > 1000) folderCounts.clear();
+        if (pickSubsAt.size() > 1000) { pickSubsAt.clear(); pickSubs.clear(); }
+    }
+
     private String folderSub(final MediaItem item, android.content.Context ctx) {
         String folder = ctx.getString(R.string.row_folder);
         if (item.isSmb || item.uri == null || item.uri.isEmpty() || mode == MODE_FAV) return folder;
-        long[] e = folderCounts.get(item.uri);
+        // 4.5.2: privacy state is part of the count identity, so a
+        // count taken before the toggle changed is never served.
+        final boolean privacy = cachedPrivacy;
+        final String countKey = item.uri + (privacy ? "|priv" : "");
+        long[] e = folderCounts.get(countKey);
         if (fresh(e)) {
             return e[0] <= 0 ? folder
                     : ctx.getResources().getQuantityString(R.plurals.n_videos, (int) e[0], (int) e[0]);
         }
-        if (counting.add(item.uri)) {
-            final boolean showHidden = new Prefs(ctx).showNomediaVideos();
+        if (counting.add(countKey)) {
+            final boolean showHidden = cachedShowHidden;
             COUNTER.execute(new Runnable() {
                 @Override public void run() {
+                    // Queued while the user navigated away / another
+                    // adapter counted it: skip the disk walk.
+                    if (!boundUris.contains(item.uri) || fresh(folderCounts.get(countKey))) {
+                        counting.remove(countKey);
+                        if (boundUris.contains(item.uri)) notifyUri(item.uri);
+                        return;
+                    } // else: count below
                     int c = -1;
                     try {
                         java.io.File[] files = new java.io.File(item.uri).listFiles();
                         if (files != null) {
                             c = 0;
                             for (java.io.File f : files) {
-                                if (!showHidden && f.getName().startsWith(".")) continue;
+                                if ((!showHidden || privacy) && f.getName().startsWith(".")) continue;
                                 if (f.isFile() && new MediaItem(f.getName(), f.getAbsolutePath(), false, false, 0).isVideo()) c++;
                             }
                         }
                     } catch (Exception ignored) {
                         c = -1;
                     } finally {
-                        folderCounts.put(item.uri,
+                        folderCounts.put(countKey,
                                 new long[]{c, System.currentTimeMillis()});
-                        counting.remove(item.uri);
+                        counting.remove(countKey);
+                        trimCountCaches();
                     }
-                    mainHandler.post(new Runnable() {
-                        @Override public void run() {
-                            int pos = items.indexOf(item);
-                            if (pos >= 0) notifyItemChanged(pos);
-                        }
-                    });
+                    notifyUri(item.uri);
                 }
             });
         }
@@ -304,6 +351,7 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
     }
 
     @Override public void onBindViewHolder(@NonNull VH h, int position) {
+        refreshCached(h.itemView.getContext());
         final MediaItem item = items.get(position);
         if (mode == MODE_PICK) { bindPick(h, item); return; }
         h.name.setText(item.displayName());
@@ -395,17 +443,17 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
                 h.badge.setVisibility(View.VISIBLE);
                 h.badge.setText(R.string.row_badge_up_next);
                 h.badge.setBackgroundResource(R.drawable.badge_bg);
-                h.badge.setTextColor(Themes.color(ctx, R.attr.nexAccentInk));
+                h.badge.setTextColor(cachedAccentInk);
             } else if (history.resumePosition(item.uri) > 0) {
                 h.badge.setVisibility(View.VISIBLE);
                 h.badge.setText(R.string.row_badge_resume);
                 h.badge.setBackgroundResource(R.drawable.badge_bg_green);
-                h.badge.setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.nex_green_ink));
+                h.badge.setTextColor(cachedGreenInk);
             } else if (history.isWatched(item.uri)) {
                 h.badge.setVisibility(View.VISIBLE);
                 h.badge.setText(R.string.row_badge_watched);
                 h.badge.setBackgroundResource(R.drawable.badge_bg_grey);
-                h.badge.setTextColor(Themes.color(ctx, R.attr.nexText2));
+                h.badge.setTextColor(cachedText2);
             }
         }
         // v1.0 FINAL: the click listeners live on the ViewHolder
@@ -447,9 +495,14 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
         long[] at = pickSubsAt.get(item.uri);
         if ((sub != null && fresh(at)) || !counting.add("pick:" + item.uri)) return;
         final android.content.res.Resources res = ctx.getResources();
-        final boolean showHidden = new Prefs(ctx).showNomediaVideos();
+        final boolean showHidden = cachedShowHidden;
         COUNTER.execute(new Runnable() {
             @Override public void run() {
+                if (!boundUris.contains(item.uri) || fresh(pickSubsAt.get(item.uri))) {
+                    counting.remove("pick:" + item.uri);
+                    if (boundUris.contains(item.uri)) notifyUri(item.uri);
+                    return;
+                } // else: count below
                 String text = null;
                 try {
                     int dirs = 0, videos = 0, files = 0;
@@ -473,13 +526,9 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
                     pickSubsAt.put(item.uri, new long[]{text == null ? -1 : 0,
                             System.currentTimeMillis()});
                     counting.remove("pick:" + item.uri);
+                    trimCountCaches();
                 }
-                mainHandler.post(new Runnable() {
-                    @Override public void run() {
-                        int pos = items.indexOf(item);
-                        if (pos >= 0) notifyItemChanged(pos);
-                    }
-                });
+                notifyUri(item.uri);
             }
         });
     }

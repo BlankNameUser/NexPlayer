@@ -36,9 +36,6 @@
     <string name="sort_largest_short">Largest</string>
 
     <!-- Saved-login / share-name / sign-in dialogs -->
-    <string name="browser_saved_login_title">Saved login</string>
-    <string name="browser_saved_login_msg">Saved login for %1$s.</string>
-    <string name="browser_forget_login">Forget login</string>
     <string name="browser_sign_in_other">Sign in as different user</string>
     <string name="browser_cancel">Cancel</string>
     <string name="browser_share_name_hint">Share name (e.g. Movies)</string>

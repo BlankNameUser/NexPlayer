@@ -1,6 +1,5 @@
 package neel.nex.player;
 
-import android.util.Log;
 import com.hierynomus.msdtyp.AccessMask;
 import com.hierynomus.msfscc.FileAttributes;
 import com.hierynomus.mssmb2.SMB2CreateDisposition;

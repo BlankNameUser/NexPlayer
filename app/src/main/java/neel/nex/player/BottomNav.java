@@ -265,6 +265,18 @@ public final class BottomNav {
                 }
             }
         }
+        View dot = a.findViewById(R.id.navSettingsDot);
+        if (dot != null) {
+            boolean waiting = UpdateChecker.updateWaiting(a);
+            dot.setVisibility(waiting ? View.VISIBLE : View.GONE);
+            View settingsItem = a.findViewById(IDS[SETTINGS]);
+            if (waiting && settingsItem != null
+                    && settingsItem.getContentDescription() != null) {
+                settingsItem.setContentDescription(
+                        settingsItem.getContentDescription() + ", "
+                                + a.getString(R.string.nav_update_available));
+            }
+        }
         applyEdgeToEdge(a, bar);
         if (jelly != null) {
             float[] handover = consumeHandover(a, shownActive);

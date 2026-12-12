@@ -149,6 +149,31 @@ public class SettingsActivity extends ThemedActivity {
                 prefs.showNomediaVideos(), new Toggle() {
             @Override public void set(boolean on) { prefs.setShowNomediaVideos(on); }
         });
+        // 4.5.2: hidden-folder privacy. Switching on also purges
+        // existing hidden-folder history/track memory (backups
+        // scrubbed) so nothing hidden can resurface in a list.
+        switchRow(R.id.rowHiddenPrivate, R.string.settings_hidden_private,
+                R.string.settings_hidden_private_note,
+                prefs.hiddenFoldersPrivate(), new Toggle() {
+            @Override public void set(boolean on) {
+                prefs.setHiddenFoldersPrivate(on);
+                if (!on) return;
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        DataWipe.purgeHiddenPrivate(SettingsActivity.this);
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (isFinishing() || isDestroyed()) return;
+                                android.widget.Toast.makeText(SettingsActivity.this,
+                                        R.string.settings_hidden_private_on,
+                                        android.widget.Toast.LENGTH_SHORT).show();
+                                refresh();
+                            }
+                        });
+                    }
+                }, "nex-hidden-privacy").start();
+            }
+        });
         // 4.5.0: Clear cache — value is the real measured size of
         // the app-owned thumbnail/icon/temp caches (DataWipe).
         valueRow(R.id.rowClearCache, R.string.v450_clear_cache,

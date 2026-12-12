@@ -11,17 +11,12 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.FileProvider;
 
-import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 
 /** About screen — 4.1 redesign (docs/DESIGN_SPEC.md §4.19). The version
  *  is still set DYNAMICALLY at runtime (v11 fix 6) from
@@ -31,16 +26,10 @@ import java.nio.charset.StandardCharsets;
  *  of cache/vlc.log after a warning, since the log can hold logins;
  *  the shared copy is cleaned up on a later About visit). */
 public class AboutActivity extends ThemedActivity {
-    private static final String LATEST_RELEASE_API =
-            "https://api.github.com/repos/BlankNameUser/NexPlayer/releases/latest";
-    private static final String RELEASES_PAGE =
-            "https://github.com/BlankNameUser/NexPlayer/releases/latest";
 
     private String versionName;
     private TextView updateValue;
     private boolean updateChecking = false;
-    private String updateAvailableTag;
-    private String updateReleaseUrl;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -67,6 +56,10 @@ public class AboutActivity extends ThemedActivity {
         View updatesRow = row(R.id.rowUpdates, R.string.about_updates, "",
                 v -> onUpdatesTap());
         updateValue = updatesRow.findViewById(R.id.rowValue);
+        if (UpdateChecker.updateWaiting(this)) {
+            updateValue.setText(getString(R.string.about_update_available,
+                    new Prefs(this).updateTag()));
+        }
         row(R.id.rowLicenses, R.string.about_licenses, "",
                 v -> info(R.string.about_licenses, R.string.about_licenses_text));
         row(R.id.rowLog, R.string.about_log, logFile().exists() ? "vlc.log" : "",
@@ -85,60 +78,30 @@ public class AboutActivity extends ThemedActivity {
     // ------------------------------------------------------------ updates
 
     private void onUpdatesTap() {
-        if (updateAvailableTag != null) {
-            // An update is waiting: tap opens the release page.
-            String url = updateReleaseUrl != null
-                    && updateReleaseUrl.startsWith("https://github.com/")
-                    ? updateReleaseUrl : RELEASES_PAGE;
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-            } catch (Exception e) {
-                Toast.makeText(this, R.string.about_update_failed_msg,
-                        Toast.LENGTH_SHORT).show();
-            }
+        if (UpdateChecker.updateWaiting(this)) {
+            // An update is waiting — changelog, download progress
+            // and Install now live in the dialog.
+            UpdateDialog.show(this);
             return;
         }
         checkForUpdates();
     }
 
-    /** Real update check: GitHub's latest-release API, no auth. */
+    /** Manual check: same GitHub latest-release logic as the daily
+     *  check, with honest checking / up-to-date / failed states. */
     private void checkForUpdates() {
         if (updateChecking) return;
         updateChecking = true;
         if (updateValue != null) updateValue.setText(R.string.about_update_checking);
         new Thread(new Runnable() {
             @Override public void run() {
-                String tag = null;
-                String htmlUrl = null;
-                boolean ok = false;
-                HttpURLConnection conn = null;
-                try {
-                    conn = (HttpURLConnection) new URL(LATEST_RELEASE_API).openConnection();
-                    conn.setConnectTimeout(8000);
-                    conn.setReadTimeout(8000);
-                    conn.setRequestProperty("Accept", "application/vnd.github+json");
-                    conn.setRequestProperty("User-Agent", "NexPlayer/" + versionName);
-                    if (conn.getResponseCode() == HttpURLConnection.HTTP_OK) {
-                        String body = readAll(conn.getInputStream());
-                        JSONObject json = new JSONObject(body);
-                        tag = json.optString("tag_name", null);
-                        htmlUrl = json.optString("html_url", null);
-                        ok = tag != null && !tag.trim().isEmpty();
-                    }
-                } catch (Exception ignored) {
-                    ok = false;
-                } finally {
-                    if (conn != null) conn.disconnect();
-                }
-                final boolean success = ok;
-                final String latestTag = tag == null ? null : tag.trim();
-                final String releaseUrl = htmlUrl;
+                final UpdateChecker.Result r = UpdateChecker.fetch(versionName);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         updateChecking = false;
                         if (isFinishing() || isDestroyed()) return;
-                        if (!success) {
-                            updateAvailableTag = null;
+                        Prefs prefs = new Prefs(AboutActivity.this);
+                        if (!r.ok) {
                             if (updateValue != null) {
                                 updateValue.setText(R.string.about_update_failed);
                             }
@@ -146,24 +109,19 @@ public class AboutActivity extends ThemedActivity {
                                     R.string.about_update_failed_msg);
                             return;
                         }
-                        if (compareVersions(latestTag, versionName) > 0) {
-                            updateAvailableTag = latestTag;
-                            updateReleaseUrl = releaseUrl;
+                        prefs.setUpdateCheckDay(new java.text.SimpleDateFormat(
+                                "yyyy-MM-dd", java.util.Locale.US)
+                                .format(new java.util.Date()));
+                        if (UpdateChecker.compareVersions(r.tag, versionName) > 0) {
+                            prefs.saveUpdateAvailable(r.tag, r.releaseUrl,
+                                    r.changelog, r.apkName, r.apkUrl, r.apkSize);
                             if (updateValue != null) {
                                 updateValue.setText(getString(
-                                        R.string.about_update_available, latestTag));
+                                        R.string.about_update_available, r.tag));
                             }
-                            new AlertDialog.Builder(AboutActivity.this)
-                                    .setTitle(R.string.about_updates)
-                                    .setMessage(getString(
-                                            R.string.about_update_available_msg,
-                                            latestTag, versionName))
-                                    .setNegativeButton(android.R.string.cancel, null)
-                                    .setPositiveButton(R.string.about_update_open_release,
-                                            (d, w) -> onUpdatesTap())
-                                    .show();
+                            UpdateDialog.show(AboutActivity.this);
                         } else {
-                            updateAvailableTag = null;
+                            prefs.clearUpdateAvailable();
                             if (updateValue != null) {
                                 updateValue.setText(getString(
                                         R.string.about_update_up_to_date, versionName));
@@ -173,53 +131,6 @@ public class AboutActivity extends ThemedActivity {
                 });
             }
         }).start();
-    }
-
-    private static String readAll(InputStream in) throws java.io.IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        // Release JSON is small; cap the read so a bad response can
-        // never balloon memory.
-        while ((n = in.read(buf)) > 0 && out.size() < 512 * 1024) {
-            out.write(buf, 0, n);
-        }
-        return new String(out.toByteArray(), StandardCharsets.UTF_8);
-    }
-
-    /**
-     * Numeric version compare: "v4.2" &gt; "4.1.0", "4.10" &gt; "4.9".
-     * Leading v stripped, missing parts count as 0, any non-numeric
-     * suffix on a part (e.g. "-beta") is ignored.
-     */
-    static int compareVersions(String a, String b) {
-        int[] pa = versionParts(a);
-        int[] pb = versionParts(b);
-        int len = Math.max(pa.length, pb.length);
-        for (int i = 0; i < len; i++) {
-            int x = i < pa.length ? pa[i] : 0;
-            int y = i < pb.length ? pb[i] : 0;
-            if (x != y) return x < y ? -1 : 1;
-        }
-        return 0;
-    }
-
-    private static int[] versionParts(String v) {
-        if (v == null) return new int[0];
-        String s = v.trim();
-        if (s.startsWith("v") || s.startsWith("V")) s = s.substring(1);
-        String[] raw = s.split("[.\\-_+]");
-        int[] parts = new int[raw.length];
-        for (int i = 0; i < raw.length; i++) {
-            int value = 0;
-            for (int j = 0; j < raw[i].length(); j++) {
-                char c = raw[i].charAt(j);
-                if (c < '0' || c > '9') break;
-                value = value * 10 + (c - '0');
-            }
-            parts[i] = value;
-        }
-        return parts;
     }
 
     private void info(int title, int text) {

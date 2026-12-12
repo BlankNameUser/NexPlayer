@@ -96,7 +96,7 @@
     <style name="NexButton.Primary">
         <item name="android:layout_height">52dp</item>
         <item name="android:background">@drawable/btn_primary</item>
-        <item name="android:textColor">?attr/nexOnAccent</item>
+        <item name="android:textColor">@color/btn_text_on_accent</item>
         <item name="android:textSize">16sp</item>
             <item name="android:foreground">@drawable/ripple_white_r24</item>
     </style>
@@ -104,7 +104,7 @@
     <style name="NexButton.Soft">
         <item name="android:layout_height">36dp</item>
         <item name="android:background">@drawable/pill_bg</item>
-        <item name="android:textColor">?attr/nexAccentInk</item>
+        <item name="android:textColor">@color/btn_text_accent_ink</item>
         <item name="android:textSize">13sp</item>
         <item name="android:paddingStart">14dp</item>
         <item name="android:paddingEnd">14dp</item>
@@ -114,7 +114,7 @@
     <style name="NexButton.Text">
         <item name="android:layout_height">44dp</item>
         <item name="android:background">@android:color/transparent</item>
-        <item name="android:textColor">?attr/nexText2</item>
+        <item name="android:textColor">@color/btn_text_secondary</item>
         <item name="android:textSize">15sp</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textStyle">normal</item>
@@ -124,7 +124,7 @@
     <style name="NexButton.Card">
         <item name="android:layout_height">48dp</item>
         <item name="android:background">@drawable/btn_card</item>
-        <item name="android:textColor">?attr/nexAccentInk</item>
+        <item name="android:textColor">@color/btn_text_accent_ink</item>
         <item name="android:textSize">15sp</item>
         <item name="android:paddingStart">18dp</item>
         <item name="android:paddingEnd">18dp</item>

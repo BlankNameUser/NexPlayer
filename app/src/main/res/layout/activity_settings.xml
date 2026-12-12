@@ -95,6 +95,9 @@
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>
             <include android:id="@+id/rowNomedia" layout="@layout/item_setting_row"/>
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>
+            <!-- 4.5.2: hidden-folder privacy -->
+            <include android:id="@+id/rowHiddenPrivate" layout="@layout/item_setting_row"/>
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>
             <!-- 4.5.0: clear cache (real measured size) / clear history -->
             <include android:id="@+id/rowClearCache" layout="@layout/item_setting_row"/>
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>

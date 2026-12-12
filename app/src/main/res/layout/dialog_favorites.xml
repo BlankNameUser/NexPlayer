@@ -15,12 +15,15 @@
      and behaviour are identical to before: same list, tap opens
      the favourite, CANCEL / Back / tap-outside dismisses. The
      window background is set transparent in code so the card
-     corners show. -->
+     corners show. The surface is now favorites_dialog_bg (r24
+     nexCard, matching the other dialogs' frame) with nexBg rows
+     and an accent-tinted star; geometry and behaviour unchanged. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@drawable/card_bg" android:clipToOutline="true"
+    android:background="@drawable/favorites_dialog_bg" android:clipToOutline="true"
     android:padding="20dp">
 
     <LinearLayout
@@ -32,7 +35,7 @@
         <ImageView
             android:layout_width="28dp"
             android:layout_height="28dp"
-            android:src="@drawable/ic_star"
+            android:src="@drawable/ic_star" app:tint="?attr/nexAccentFg"
             android:contentDescription="Favorites" />
 
         <TextView

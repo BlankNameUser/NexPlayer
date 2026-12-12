@@ -412,12 +412,14 @@ final class FileOps {
         if (a.isFinishing() || a.isDestroyed()) { l.onCancelled(); return; }
         LinearLayout layout = new LinearLayout(a);
         layout.setOrientation(LinearLayout.VERTICAL);
-        int pad = Math.round(20 * a.getResources().getDisplayMetrics().density);
-        layout.setPadding(pad, pad / 2, pad, 0);
+        DialogInputs.padDialog(layout);
         final EditText etUser = new EditText(a);
+        DialogInputs.style(etUser);
         etUser.setHint(R.string.signin_username);
         etUser.setSingleLine(true);
         final EditText etPass = new EditText(a);
+        DialogInputs.style(etPass);
+        DialogInputs.topMargin(etPass, 12);
         etPass.setHint(R.string.signin_password);
         etPass.setSingleLine(true);
         etPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);

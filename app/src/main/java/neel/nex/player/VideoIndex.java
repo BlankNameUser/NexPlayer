@@ -5,7 +5,6 @@ import android.database.Cursor;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Log;
 
@@ -61,9 +60,19 @@ final class VideoIndex {
         // still skipped every dot-name, so .folder never showed
         // anywhere). With it off, MediaStore answers; if that query
         // fails, the fallback walk keeps dot-names hidden.
-        boolean showHidden = new Prefs(ctx).showNomediaVideos();
+        Prefs prefs = new Prefs(ctx);
+        boolean showHidden = prefs.showNomediaVideos();
         List<Entry> found = showHidden ? null : queryMediaStore(ctx, root);
         if (found == null) found = walk(root, showHidden);
+        // 4.5.2: hidden-folder privacy — dot-path videos never
+        // enter All Videos / Recently added / counts while on,
+        // whatever the browsing toggle says.
+        if (prefs.hiddenFoldersPrivate()) {
+            java.util.Iterator<Entry> it = found.iterator();
+            while (it.hasNext()) {
+                if (HiddenPaths.isHidden(it.next().item.uri)) it.remove();
+            }
+        }
         sortNewestFirst(found);
         List<MediaItem> out = new ArrayList<>(found.size());
         for (Entry e : found) out.add(e.item);

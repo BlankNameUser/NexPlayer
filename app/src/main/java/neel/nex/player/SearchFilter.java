@@ -107,8 +107,9 @@ final class SearchFilter {
         String q = query.trim().toLowerCase(java.util.Locale.US);
         List<MediaItem> out = new ArrayList<>();
         for (MediaItem it : src) {
-            String name = it.name == null ? "" : it.name.toLowerCase(java.util.Locale.US);
-            if (name.contains(q) || it.humanizedName().toLowerCase(java.util.Locale.US).contains(q)) {
+            // Cached lowercase forms on the item — no per-keystroke
+            // lowercase allocations; identical matches.
+            if (it.nameLower().contains(q) || it.humanizedLower().contains(q)) {
                 out.add(it);
             }
         }
@@ -121,6 +122,12 @@ final class SearchFilter {
      *  shown as-is. (Was inline in BrowserActivity.load.) */
     List<MediaItem> shownItemsFor(int mode, List<MediaItem> items) {
         if (mode == BrowserActivity.MODE_ALL_VIDEOS) {
+            // 4.5.2: privacy filter at the list boundary too, so a
+            // full list loaded before the toggle changed can never
+            // leak hidden-folder videos into search/chips.
+            if (new Prefs(activity).hiddenFoldersPrivate()) {
+                items = HiddenPaths.filterOut(items);
+            }
             allVideosFull = new ArrayList<>(items);
             List<MediaItem> shown = applyChip(filterVideos(items, searchQuery));
             showCount(shown);
@@ -143,7 +150,9 @@ final class SearchFilter {
     void applySearchFilter() {
         if (activity.mode != BrowserActivity.MODE_ALL_VIDEOS
                 || allVideosFull == null || activity.adapter == null) return;
-        List<MediaItem> filtered = applyChip(filterVideos(allVideosFull, searchQuery));
+        List<MediaItem> base = new Prefs(activity).hiddenFoldersPrivate()
+                ? HiddenPaths.filterOut(allVideosFull) : allVideosFull;
+        List<MediaItem> filtered = applyChip(filterVideos(base, searchQuery));
         showCount(filtered);
         activity.adapter.setItems(filtered);
         activity.selection.pruneSelection();

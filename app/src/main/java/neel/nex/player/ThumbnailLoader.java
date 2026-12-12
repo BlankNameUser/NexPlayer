@@ -16,8 +16,12 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -58,7 +62,37 @@ public class ThumbnailLoader {
      *  loader). Same size budget as before, now shared. */
     private static volatile LruCache<String, Bitmap> sharedMemCache;
     private final LruCache<String, Bitmap> memCache;
-    private final ExecutorService pool = Executors.newFixedThreadPool(2);
+    /** One shared daemon pool for the whole app. Before, every
+     *  Home/Browser/Details created its own 2-thread pool that was
+     *  never shut down, so threads (and, via queued tasks, views)
+     *  accumulated for the life of the process. */
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(2, r -> {
+        Thread t = new Thread(r, "nex-thumb");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final android.os.Handler MAIN =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    /** In-flight loads by "uri|user" -> waiting views, coalescing
+     *  duplicate binds of one file into a single load (mirrors
+     *  ApkIconLoader.PENDING). */
+    private static final Map<String, List<Waiter>> PENDING = new HashMap<>();
+    private static final java.util.concurrent.atomic.AtomicBoolean MIGRATED = new java.util.concurrent.atomic.AtomicBoolean();
+
+    private static final class Waiter {
+        final WeakReference<ImageView> view;
+        final WeakReference<TextView> emoji;
+        final String uri;
+        final Runnable onSuccess;
+        Waiter(ImageView v, TextView e, String uri, Runnable ok) {
+            view = new WeakReference<>(v);
+            emoji = e == null ? null : new WeakReference<>(e);
+            this.uri = uri;
+            onSuccess = ok;
+        }
+        boolean stillWanted() { ImageView v = view.get(); return v != null && uri.equals(v.getTag()); }
+    }
+
     private final File diskDir;
     private final SmbClient smb = new SmbClient();
     private final Context appCtx;
@@ -67,9 +101,15 @@ public class ThumbnailLoader {
      *  frame — local files always, SMB head chunks when their header
      *  is present. Persisted in a sidecar file next to the cached
      *  frame so it survives restarts without re-opening the file. */
-    /** 4.5.0: shared like the frame cache, for the same reason. */
+    /** 4.5.0: shared like the frame cache, for the same reason.
+     *  Capped LRU (was unbounded): eldest labels evict past 1000;
+     *  an evicted label re-reads from its ".res" sidecar. */
     private static final Map<String, String> resolutionCache =
-            Collections.synchronizedMap(new HashMap<String, String>());
+            Collections.synchronizedMap(new LinkedHashMap<String, String>(128, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, String> e) {
+                    return size() > 1000;
+                }
+            });
 
     /** 4.5.0: forget a server — drop its frames + resolution
      *  badges from memory (disk side is DataWipe's host-tag scan). */
@@ -86,13 +126,21 @@ public class ThumbnailLoader {
                 if (DataWipe.keyMatchesHosts(it.next(), normalizedHosts)) it.remove();
             }
         }
+        synchronized (PENDING) {
+            java.util.Iterator<String> it = PENDING.keySet().iterator();
+            while (it.hasNext()) {
+                if (DataWipe.keyMatchesHosts(it.next(), normalizedHosts)) it.remove();
+            }
+        }
     }
 
-    /** 4.5.0: Settings > Clear cache — memory side. */
+    /** 4.5.0: Settings > Clear cache — memory side. Waiting rows
+     *  are dropped too; their loads re-check and do no work. */
     static void clearMemoryCache() {
         LruCache<String, Bitmap> mem = sharedMemCache;
         if (mem != null) mem.evictAll();
         resolutionCache.clear();
+        synchronized (PENDING) { PENDING.clear(); }
     }
 
     /** Resolution label for a URI, or null when not known (yet). */
@@ -193,11 +241,9 @@ public class ThumbnailLoader {
     }
 
     public ThumbnailLoader(Context ctx) {
-        // v16: plain context — nothing in this class needs an Activity
-        // any more (the v15 thumbnailer's hidden TextureView is gone
-        // with it). This loader is owned by the activity and dies
-        // with it, so no leak.
-        appCtx = ctx;
+        // Application context only: queued loads on the shared pool
+        // must never keep a finished Activity alive.
+        appCtx = ctx.getApplicationContext();
         if (sharedMemCache == null) {
             int maxMem = (int) (Runtime.getRuntime().maxMemory() / 1024);
             sharedMemCache = new LruCache<String, Bitmap>(Math.min(maxMem / 8, 8 * 1024)) {
@@ -210,15 +256,17 @@ public class ThumbnailLoader {
         // thumbs_v9 before it) cannot be attributed to a host, so
         // they are deleted whole here once; frames/badges are
         // regenerated into the tagged cache as needed.
-        diskDir = new File(ctx.getCacheDir(), DISK_DIR);
+        diskDir = new File(appCtx.getCacheDir(), DISK_DIR);
         if (!diskDir.exists()) diskDir.mkdirs();
-        final File cacheDir = ctx.getCacheDir();
-        new Thread(new Runnable() {
-            @Override public void run() {
+        if (MIGRATED.compareAndSet(false, true)) {
+            final File cacheDir = appCtx.getCacheDir();
+            Thread t = new Thread(() -> {
                 deleteTreeQuietly(new File(cacheDir, "thumbs_v10"));
                 deleteTreeQuietly(new File(cacheDir, "thumbs_v9"));
-            }
-        }).start();
+            }, "nex-thumb-migrate");
+            t.setDaemon(true);
+            t.start();
+        }
     }
 
     public void load(final MediaItem item, final ImageView view, final String user, final String pass) {
@@ -257,6 +305,7 @@ public class ThumbnailLoader {
         if (cached != null) {
             if (item.uri.equals(view.getTag())) {
                 if (placeholderEmoji != null) placeholderEmoji.setVisibility(View.GONE);
+                ImageViewCompat.setImageTintList(view, null);
                 view.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 view.setPadding(0, 0, 0, 0);
                 view.setImageBitmap(cached);
@@ -274,41 +323,83 @@ public class ThumbnailLoader {
             view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             view.setPadding(pad, pad, pad, pad);
             view.setImageResource(R.drawable.ic_video);
+            // The glyph's own fill is a fixed blue (wrong in Dimm);
+            // tint it with the theme accent like every other tile
+            // icon. Cleared again when a real frame lands.
+            ImageViewCompat.setImageTintList(view,
+                    android.content.res.ColorStateList.valueOf(
+                            Themes.color(view.getContext(), R.attr.nexAccentFg)));
         }
+        // Coalesce duplicate binds of one file (same login) into a
+        // single load; later waiters are delivered with the first.
+        final String key = item.uri + "|" + (user == null ? "" : user);
+        final List<Waiter> waiters;
+        final boolean first;
+        synchronized (PENDING) {
+            List<Waiter> list = PENDING.get(key);
+            first = list == null;
+            if (first) { list = new ArrayList<>(); PENDING.put(key, list); }
+            list.add(new Waiter(view, placeholderEmoji, item.uri, onSuccess));
+            waiters = list;
+        }
+        if (!first) return;
         final long gen = DataWipe.generation();
-        pool.execute(new Runnable() {
+        POOL.execute(new Runnable() {
             @Override public void run() {
+                // Nobody is looking at this file any more (scrolled
+                // past / left the screen): do no work at all.
+                if (!anyWanted(waiters)) {
+                    removePending(key, waiters);
+                    return;
+                }
                 final Bitmap bmp = loadBackground(item, user, pass, gen);
                 // 4.5.0: forgotten/cleared while loading — never
                 // re-cache or show the stale frame/badge.
                 final boolean stale = DataWipe.isStale(item.uri, gen);
                 if (bmp != null && !stale) memCache.put(item.uri, bmp);
-                view.post(new Runnable() {
+                removePending(key, waiters);
+                if (stale) return;
+                MAIN.post(new Runnable() {
                     @Override public void run() {
-                        if (stale) return;
-                        if (!item.uri.equals(view.getTag())) return;
-                        if (bmp != null) {
-                            if (placeholderEmoji != null) {
-                                placeholderEmoji.setVisibility(View.GONE);
+                        for (Waiter w : waiters) {
+                            if (!w.stillWanted()) continue;
+                            ImageView v = w.view.get();
+                            if (bmp != null) {
+                                if (w.emoji != null && w.emoji.get() != null) {
+                                    w.emoji.get().setVisibility(View.GONE);
+                                }
+                                ImageViewCompat.setImageTintList(v, null);
+                                v.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                                v.setPadding(0, 0, 0, 0);
+                                v.setImageBitmap(bmp);
+                                if (w.onSuccess != null) w.onSuccess.run();
+                            } else if (w.onSuccess != null
+                                    && resolutionFor(item.uri) != null) {
+                                // v16: no frame, but the resolution IS
+                                // now known (parsed from the video
+                                // track) — the badge still shows. The
+                                // callback reads resolutionFor itself.
+                                w.onSuccess.run();
                             }
-                            view.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                            view.setPadding(0, 0, 0, 0);
-                            view.setImageBitmap(bmp);
-                            if (onSuccess != null) onSuccess.run();
-                        } else if (onSuccess != null
-                                && resolutionFor(item.uri) != null) {
-                            // v16: no frame, but the resolution IS now
-                            // known (parsed from the video track) — the
-                            // badge still shows. The adapter's callback
-                            // reads resolutionFor itself.
-                            onSuccess.run();
+                            // bmp == null and no resolution: keep the
+                            // placeholder. Never a black box.
                         }
-                        // bmp == null and no resolution: keep the placeholder
-                        // (🎬 emoji, or the video icon). Never a black box.
                     }
                 });
             }
         });
+    }
+
+    private static boolean anyWanted(List<Waiter> waiters) {
+        synchronized (PENDING) { for (Waiter w : waiters) if (w.stillWanted()) return true; }
+        return false;
+    }
+
+    /** Drop only this load's waiter list — a purge/clear may have
+     *  already dropped it and a newer load of the same file may
+     *  have registered its own list under the same key. */
+    private static void removePending(String key, List<Waiter> waiters) {
+        synchronized (PENDING) { if (PENDING.get(key) == waiters) PENDING.remove(key); }
     }
 
     private Bitmap generate(MediaItem item, String user, String pass, long gen) {

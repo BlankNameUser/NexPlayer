@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Details play ring on the light accent-soft hero placeholder:
+     nexCard disc with a 2dp nexAccentFg ring (the white ring on
+     black 20% vanished on the pale placeholder). The play glyph is
+     tinted nexAccentFg to match; once a real frame lands the hero
+     swaps back to play_ring + white glyph. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="?attr/nexCard"/>
+    <stroke android:width="2dp" android:color="?attr/nexAccentFg"/>
+</shape>

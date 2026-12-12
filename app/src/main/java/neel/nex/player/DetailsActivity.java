@@ -76,9 +76,23 @@ public class DetailsActivity extends ThemedActivity {
             // The play ring stays on top either way.
             hero.setBackgroundResource(R.drawable.hero_bg_soft);
             TextView emoji = addHeroEmoji(hero, "\uD83C\uDFAC"); // 🎬
+            // While the light soft placeholder shows, the hero uses
+            // the themed ripple and accent play ring from the layout;
+            // once a real frame lands (emoji hidden by the loader),
+            // swap back to the white ripple/ring that reads on video.
+            // The loader also calls back with the emoji still visible
+            // when only the resolution is known — keep the soft look
+            // then, no frame is showing.
             new ThumbnailLoader(this).load(item, thumb,
                     in.getStringExtra(EXTRA_SMB_USER), in.getStringExtra(EXTRA_SMB_PASS),
-                    null, emoji);
+                    () -> {
+                        if (emoji.getVisibility() == View.VISIBLE) return;
+                        hero.setForeground(getDrawable(R.drawable.ripple_white_r18));
+                        ImageView play = findViewById(R.id.detailsPlay);
+                        play.setBackgroundResource(R.drawable.play_ring);
+                        ImageViewCompat.setImageTintList(play,
+                                android.content.res.ColorStateList.valueOf(0xFFFFFFFF));
+                    }, emoji);
             int pct = history.progressPercent(item.uri);
             ProgressBar pb = findViewById(R.id.detailsProgress);
             pb.setVisibility(pct > 0 ? View.VISIBLE : View.GONE);

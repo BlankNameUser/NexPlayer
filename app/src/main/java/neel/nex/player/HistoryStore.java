@@ -144,13 +144,30 @@ public class HistoryStore {
     }
 
     void replaceAll(JSONObject o) {
-        synchronized (LOCK) { if (o != null) save(o); }
+        synchronized (LOCK) { if (o != null) save(stripHidden(o)); }
+    }
+
+    /** 4.5.2: with hidden-folder privacy on, hidden keys never enter
+     *  the store — not by playback, not by mark-watched, not by a
+     *  rename/move rewrite landing in a dot folder. */
+    private boolean recordBlocked(String key) {
+        return prefs.hiddenFoldersPrivate() && HiddenPaths.isHidden(key);
+    }
+
+    private JSONObject stripHidden(JSONObject o) {
+        if (!prefs.hiddenFoldersPrivate() || o == null) return o;
+        java.util.List<String> drop = new java.util.ArrayList<>();
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) { String k = it.next(); if (HiddenPaths.isHidden(k)) drop.add(k); }
+        for (String k : drop) o.remove(k);
+        return o;
     }
 
     /** Save a playback position. Marks watched if inside the finish tail. */
     public void savePosition(String uri, long positionMs, long durationMs) {
         synchronized (LOCK) {
         if (uri == null || durationMs <= 0 || positionMs < 0) return;
+        if (recordBlocked(uri)) return; // 4.5.2: record nothing at all
         try {
             JSONObject all = load();
             JSONObject e = new JSONObject();
@@ -217,7 +234,7 @@ public class HistoryStore {
             JSONObject all = load();
             long now = System.currentTimeMillis();
             for (String uri : uris) {
-                if (uri == null) continue;
+                if (uri == null || recordBlocked(uri)) continue;
                 if (!watched) { all.remove(uri); continue; }
                 JSONObject old = all.optJSONObject(uri);
                 long dur = old == null ? 0 : old.optLong("dur", 0);
@@ -231,6 +248,19 @@ public class HistoryStore {
                 all.put(uri, e);
             }
             save(all);
+            if (!watched) {
+                // Entries dropped by mark-unwatched are scrubbed
+                // from the backup too (save() backed up the
+                // pre-drop store), so they cannot resurrect.
+                final java.util.Set<String> dropped =
+                        new java.util.HashSet<>(uris);
+                prefs.setHistoryJsonBak(scrubBackup(prefs.historyJsonBak(),
+                        new DataWipe.KeyMatcher() {
+                            @Override public boolean matches(String key) {
+                                return dropped.contains(key);
+                            }
+                        }));
+            }
         } catch (Exception e) { NexLog.survived("mark watched", e); }
             }
     }
@@ -254,13 +284,22 @@ public class HistoryStore {
     /** v2.2-phone: drop one entry — used when a file is deleted, so a
      *  deleted file never comes back as a resume / watched badge /
      *  Last-played chip / Up-next target. No-op when it was never there. */
-    public void remove(String uri) {
+    public void remove(final String uri) {
         synchronized (LOCK) {
         if (uri == null) return;
         try {
             JSONObject all = load();
             all.remove(uri);
             save(all);
+            // Scrub the backup of the same key (save() backed up
+            // the pre-remove store), like purgeMatching, so a
+            // deleted entry cannot resurrect from it.
+            prefs.setHistoryJsonBak(scrubBackup(prefs.historyJsonBak(),
+                    new DataWipe.KeyMatcher() {
+                        @Override public boolean matches(String key) {
+                            return uri.equals(key);
+                        }
+                    }));
         } catch (Exception e) { NexLog.survived("remove history entry", e); }
             }
     }
@@ -279,6 +318,16 @@ public class HistoryStore {
                 if (uri != null) all.remove(uri);
             }
             save(all);
+            // Scrub the backup of the same keys, like
+            // purgeMatching, so deleted entries cannot resurrect.
+            final java.util.Set<String> dropped =
+                    new java.util.HashSet<>(uris);
+            prefs.setHistoryJsonBak(scrubBackup(prefs.historyJsonBak(),
+                    new DataWipe.KeyMatcher() {
+                        @Override public boolean matches(String key) {
+                            return dropped.contains(key);
+                        }
+                    }));
         } catch (Exception e) { NexLog.survived("remove history entries", e); }
             }
     }
@@ -325,7 +374,14 @@ public class HistoryStore {
 
     /** 4.5.0: entry count for the Settings row. */
     public int count() {
-        synchronized (LOCK) { return load().length(); }
+        synchronized (LOCK) {
+            JSONObject all = load();
+            if (!prefs.hiddenFoldersPrivate()) return all.length();
+            int n = 0;
+            java.util.Iterator<String> it = all.keys();
+            while (it.hasNext()) if (!HiddenPaths.isHidden(it.next())) n++;
+            return n;
+        }
     }
 
     private static int removeMatching(JSONObject all, DataWipe.KeyMatcher matcher) {
@@ -351,57 +407,7 @@ public class HistoryStore {
         }
     }
 
-    /**
-     * Next episode to highlight when reopening a folder: the first unwatched
-     * video after the last watched one. E.g. Ep 6 watched -> highlight Ep 7.
-     * Returns the index in the list, or -1 if nothing to highlight.
-     */
-    public int nextUnwatchedIndex(List<MediaItem> items) {
-        synchronized (LOCK) {
-        int lastWatched = -1;
-        for (int i = 0; i < items.size(); i++) {
-            MediaItem it = items.get(i);
-            if (!it.isDirectory && it.isVideo() && isWatched(it.uri)) lastWatched = i;
-        }
-        for (int i = lastWatched + 1; i < items.size(); i++) {
-            MediaItem it = items.get(i);
-            if (!it.isDirectory && it.isVideo()) return i;
-        }
-        return -1;
-            }
-    }
 
-    /**
-     * v1-tv3: the most recently played video in this folder — for the TV
-     * "Last played" chip. The entry with the latest "updated" timestamp
-     * among this folder's videos wins, watched or not (it WAS the last
-     * one played). Returns null when nothing in this folder was played.
-     * Per-folder by construction: only the items passed in are
-     * considered, so each folder shows only its own last-played episode.
-     * Local only — no file is written into the media folder, so it works
-     * on read-only shares and never pollutes the video list.
-     */
-    /** 4.1: Home "Continue watching" — the most recently updated
-     *  entry that is part-way (started, not watched). Returns
-     *  {uri, positionMs, durationMs} or null. Keys are the stored
-     *  credentials-free URIs / file paths. */
-    public Object[] latestInProgress() {
-        synchronized (LOCK) {
-        JSONObject all = load();
-        java.util.Iterator<String> it = all.keys();
-        String best = null; long bestT = -1, bestPos = 0, bestDur = 0;
-        while (it.hasNext()) {
-            String k = it.next();
-            JSONObject e = all.optJSONObject(k);
-            if (e == null || watchedEntry(e)) continue;
-            long pos = e.optLong("pos", 0), dur = e.optLong("dur", 0);
-            if (pos <= 0 || dur <= 0 || pos >= dur - finishTail(dur)) continue;
-            long t = e.optLong("updated", 0);
-            if (t > bestT) { bestT = t; best = k; bestPos = pos; bestDur = dur; }
-        }
-        return best == null ? null : new Object[]{best, bestPos, bestDur};
-            }
-    }
 
     /** 4.1.1: every in-progress VIDEO, newest first, as
      *  {uri, positionMs, durationMs, updatedMs} rows — the single
@@ -415,6 +421,7 @@ public class HistoryStore {
         java.util.Iterator<String> it = all.keys();
         while (it.hasNext()) {
             String k = it.next();
+            if (recordBlocked(k)) continue;
             JSONObject e = all.optJSONObject(k);
             if (e == null || watchedEntry(e)) continue;
             long pos = e.optLong("pos", 0), dur = e.optLong("dur", 0);

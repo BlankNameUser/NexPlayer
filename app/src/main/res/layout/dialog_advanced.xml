@@ -41,9 +41,45 @@
             android:hint="@string/settings_custom_vlc_hint"
             android:inputType="textMultiLine" android:minLines="2" android:textSize="14sp"/>
 
-        <include android:id="@+id/rowVerbose" layout="@layout/item_setting_row"
+        <!-- Verbose row: item_setting_row inlined (same ids) so this
+             row alone gets the r12 ripple background — an <include>
+             cannot override a background. Negative margins pull the
+             ripple 8dp from the dialog edge while the label stays
+             aligned with the fields above. -->
+        <LinearLayout android:id="@+id/rowVerbose"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="12dp" android:layout_marginStart="-16dp" android:layout_marginEnd="-14dp"/>
+            android:layout_marginTop="12dp" android:layout_marginStart="-16dp" android:layout_marginEnd="-16dp"
+            android:minHeight="48dp"
+            android:orientation="horizontal" android:gravity="center_vertical"
+            android:paddingStart="16dp" android:paddingEnd="14dp"
+            android:paddingTop="6dp" android:paddingBottom="6dp"
+            android:background="@drawable/ripple_r12"
+            android:clickable="true" android:focusable="true">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+                android:layout_weight="1" android:orientation="vertical">
+                <TextView android:id="@+id/rowLabel" style="@style/NexText.Body"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"/>
+                <TextView android:id="@+id/rowNote" style="@style/NexText.Caption"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp" android:visibility="gone"/>
+            </LinearLayout>
+            <TextView android:id="@+id/rowValue" style="@style/NexText.Secondary"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginStart="12dp" android:maxLines="1" android:ellipsize="end"
+                android:maxWidth="160dp"/>
+            <ImageView android:id="@+id/rowChevron"
+                android:layout_width="18dp" android:layout_height="18dp"
+                android:layout_marginStart="2dp"
+                android:src="@drawable/ic_chevron_right" app:tint="?attr/nexText2"
+                android:importantForAccessibility="no"/>
+            <androidx.appcompat.widget.SwitchCompat android:id="@+id/rowSwitch"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:clickable="false" android:focusable="false"
+                android:importantForAccessibility="no"
+                android:thumb="@drawable/switch_thumb" app:track="@drawable/switch_track"
+                app:switchMinWidth="44dp" android:visibility="gone"/>
+        </LinearLayout>
         <TextView style="@style/NexText.Caption"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginTop="8dp" android:layout_marginBottom="8dp"

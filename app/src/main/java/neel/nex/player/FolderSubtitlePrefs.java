@@ -55,10 +55,42 @@ public class FolderSubtitlePrefs {
         }
     }
 
-    private void save(JSONObject o) {
-        // Back up the last known-good store BEFORE overwriting it.
-        String raw = prefs.folderSubtitleJson();
-        if (raw != null && !raw.isEmpty()) prefs.setFolderSubtitleJsonBak(raw);
+    private JSONObject loadTs() {
+        try {
+            return new JSONObject(prefs.folderSubtitleJsonTs());
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    private void save(JSONObject o) { save(o, loadTs()); }
+
+    private void save(JSONObject o, JSONObject ts) {
+        // Cap at 1,000 entries, oldest first by the sidecar
+        // use-times; the sidecar is pruned with the store (no
+        // stamp survives for a key that is gone). The main/backup
+        // format (folder URI -> track name) is unchanged.
+        JsonBackupChunk.pruneObjectByTimestamp(
+                o, ts, JsonBackupChunk.MAX_ENTRIES);
+        // Back up the last known-good store BEFORE overwriting it,
+        // only if it still parses as a JSON object — a corrupt
+        // main must not overwrite a good backup. With hidden-folder
+        // privacy on, hidden keys are stripped from the backup
+        // copy as well, so they cannot resurface from it.
+        String candidate = JsonBackupChunk.backupCandidateObject(
+                prefs.folderSubtitleJson());
+        if (candidate != null) {
+            if (prefs.hiddenFoldersPrivate()) {
+                try {
+                    candidate = stripHidden(
+                            new JSONObject(candidate)).toString();
+                } catch (Exception e) {
+                    candidate = "{}";
+                }
+            }
+            prefs.setFolderSubtitleJsonBak(candidate);
+        }
+        prefs.setFolderSubtitleJsonTs(ts.toString());
         prefs.setFolderSubtitleJson(o.toString());
     }
 
@@ -72,7 +104,23 @@ public class FolderSubtitlePrefs {
     }
 
     void replaceAll(JSONObject o) {
-        synchronized (LOCK) { if (o != null) save(o); }
+        synchronized (LOCK) { if (o != null) save(stripHidden(o)); }
+    }
+
+    /** 4.5.2: with hidden-folder privacy on, hidden keys never enter
+     *  the store — not by playback, not by mark-watched, not by a
+     *  rename/move rewrite landing in a dot folder. */
+    private boolean recordBlocked(String key) {
+        return prefs.hiddenFoldersPrivate() && HiddenPaths.isHidden(key);
+    }
+
+    private JSONObject stripHidden(JSONObject o) {
+        if (!prefs.hiddenFoldersPrivate() || o == null) return o;
+        java.util.List<String> drop = new java.util.ArrayList<>();
+        java.util.Iterator<String> it = o.keys();
+        while (it.hasNext()) { String k = it.next(); if (HiddenPaths.isHidden(k)) drop.add(k); }
+        for (String k : drop) o.remove(k);
+        return o;
     }
 
     /** Stored track name for this folder, VALUE_OFF, or null if the
@@ -91,12 +139,15 @@ public class FolderSubtitlePrefs {
     /** Remember a track name (or VALUE_OFF) for this folder. */
     public void set(String folderUri, String trackName) {
         synchronized (LOCK) {
-        if (folderUri == null || folderUri.isEmpty()) return;
+        if (folderUri == null || folderUri.isEmpty() || recordBlocked(folderUri)) return;
         if (trackName == null) return;
         try {
             JSONObject all = load();
             all.put(folderUri, trackName);
-            save(all);
+            JSONObject ts = loadTs();
+            JsonBackupChunk.touchTimestamp(
+                    ts, folderUri, System.currentTimeMillis());
+            save(all, ts);
         } catch (Exception e) { NexLog.survived("save folder subtitle choice", e); }
             }
     }
@@ -116,6 +167,15 @@ public class FolderSubtitlePrefs {
                 int removed = removeMatching(all, matcher);
                 save(all);
                 prefs.setFolderSubtitleJsonBak(scrubBackup(prefs.folderSubtitleJsonBak(), matcher));
+                // Scrub the sidecar use-times of the same keys
+                // (save() already pruned stamps for keys no longer
+                // in the store; this also covers a stamp whose key
+                // only existed there). This is the forget-a-server
+                // and hidden-folder-privacy path, so no purged URI
+                // may linger in any copy.
+                JSONObject ts = loadTs();
+                JsonBackupChunk.removeObjectKeys(ts, matcher);
+                prefs.setFolderSubtitleJsonTs(ts.toString());
                 return removed;
             } catch (Exception e) {
                 NexLog.survived("purge folder subtitle prefs", e);

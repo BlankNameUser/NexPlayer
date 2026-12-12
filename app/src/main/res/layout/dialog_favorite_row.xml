@@ -9,12 +9,14 @@
      radius, no nine-patch padding), so it is a modest rounded
      rectangle with straight edges and the name renders in full:
      16sp dark text on the light card, single line, name only.
-     Inflated once per favourite in HomeActivity.openFavoriteCard. -->
+     Inflated once per favourite in HomeActivity.openFavoriteCard.
+     Fill is now favorite_row_bg (nexBg, same 18dp radius) so rows
+     contrast with the nexCard dialog surface. -->
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="56dp"
     android:layout_marginBottom="8dp"
-    android:background="@drawable/card_bg" android:clipToOutline="true" android:foreground="@drawable/ripple_r18"
+    android:background="@drawable/favorite_row_bg" android:clipToOutline="true" android:foreground="@drawable/ripple_r18"
     android:gravity="center_vertical"
     android:paddingStart="16dp"
     android:paddingEnd="16dp"

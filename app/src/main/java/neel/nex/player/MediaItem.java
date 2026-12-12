@@ -25,16 +25,36 @@ public class MediaItem {
             "mp3", "flac", "wav", "ogg", "m4a", "aac", "opus", "wma"
     };
 
+    private String nameLowerCache;
+    private String humanizedLowerCache;
+
+    /** Lowercase name, computed once (search + type checks run
+     *  this per item per keystroke/bind). "" for a null name. */
+    public String nameLower() {
+        if (nameLowerCache == null) {
+            nameLowerCache = name == null ? "" : name.toLowerCase(Locale.US);
+        }
+        return nameLowerCache;
+    }
+
+    /** Lowercase humanizedName(), computed once for search. */
+    public String humanizedLower() {
+        if (humanizedLowerCache == null) {
+            humanizedLowerCache = humanizedName().toLowerCase(Locale.US);
+        }
+        return humanizedLowerCache;
+    }
+
     public boolean isVideo() {
         if (isDirectory) return false;
-        String n = name.toLowerCase(Locale.US);
+        String n = nameLower();
         for (String e : VIDEO_EXT) if (n.endsWith("." + e)) return true;
         return false;
     }
 
     public boolean isAudio() {
         if (isDirectory) return false;
-        String n = name.toLowerCase(Locale.US);
+        String n = nameLower();
         for (String e : AUDIO_EXT) if (n.endsWith("." + e)) return true;
         return false;
     }
@@ -46,7 +66,7 @@ public class MediaItem {
      *  resolution, never played. */
     public boolean isApk() {
         if (isDirectory) return false;
-        return name.toLowerCase(Locale.US).endsWith(".apk");
+        return nameLower().endsWith(".apk");
     }
 
     /** v1.2: human file size for APK rows ("48.2 MB", "312 KB"). */
