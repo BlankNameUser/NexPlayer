@@ -251,7 +251,7 @@
     <string name="settings_lang_row">Audio &amp; subtitle language</string>
     <string name="settings_audio_lang_short">Audio</string>
     <string name="settings_sub_lang_short">Subtitles</string>
-    <string name="settings_history_short_note">Resume and Up next</string>
+    <string name="settings_history_short_note">Continue watching card on Home</string>
     <string name="settings_home_recent">Recently added on Home</string>
     <string name="settings_home_recent_note">Newest videos on the Home screen</string>
     <string name="settings_nomedia_short">Show hidden media folders</string>
@@ -394,7 +394,7 @@
     <string name="about_update_up_to_date">Up to date (%1$s)</string>
     <string name="about_update_available">%1$s available</string>
     <string name="about_update_available_msg">NexPlayer %1$s is available (installed: %2$s). Download the new APK and install it from here, or open the release page.</string>
-    <string name="about_update_open_release">Release page</string>
+    <string name="about_update_open_release">Release Page</string>
     <string name="about_update_failed">Check failed — tap to retry</string>
     <string name="about_update_failed_msg">Couldn\'t check for updates. Check your internet connection and try again.</string>
     <string name="about_update_download">Download now</string>

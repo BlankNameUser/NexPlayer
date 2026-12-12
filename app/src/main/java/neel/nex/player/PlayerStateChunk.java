@@ -193,6 +193,9 @@ abstract class PlayerStateChunk extends AppCompatActivity {
      *  encoded password is never stored in the history JSON, and so
      *  resume/watched lookups match the clean URIs the browser uses. */
     protected String historyKey;
+    /** 4.5.6: finishing save already flushed; onDestroy must not
+     *  re-save this episode over a newer episode's chip. */
+    protected boolean finalSaveDone;
     /** v9: message from the LibVLC creation failure (full set, then
      *  minimal set) — shown verbatim in the error dialog. */
     protected String libVlcError = null;
@@ -452,8 +455,8 @@ abstract class PlayerStateChunk extends AppCompatActivity {
      *  finish, sleep timer, destroy) — a crash mid-play lost
      *  everything since the last event. This re-posts itself
      *  every 30 s and saves only while actually playing (never
-     *  while paused). Reuses savePosition(), so the history-enabled
-     *  setting and the watched rule are unchanged. No TV gate
+     *  while paused). Reuses savePosition(), so saving always
+     *  happens (4.5.6) and the watched rule is unchanged. No TV gate
      *  here: this IS the phone tree (TV 2.5.3 gated on
      *  TvUtil.isTelevision). Removed in onDestroy. */
     protected static final long AUTO_SAVE_INTERVAL_MS = 30_000L;

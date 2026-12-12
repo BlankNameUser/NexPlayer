@@ -172,6 +172,7 @@ public class AudioPlaybackService extends AudioNotifyChunk {
         cancelSleepTimerInternal(false);
         try { unregisterReceiver(noisyReceiver); } catch (Exception ignored) {}
         savePosition();
+        if (history != null) history.flush();
         releasePlayer();
         releaseWakeLock();
         abandonFocus();

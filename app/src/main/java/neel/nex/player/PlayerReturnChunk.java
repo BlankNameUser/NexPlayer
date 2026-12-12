@@ -271,13 +271,17 @@ abstract class PlayerReturnChunk extends PlayerPanelChunk {
     }
 
     protected void savePosition() {
-        // v8: Playback history off in Settings -> do not save positions.
-        if (prefs != null && !prefs.historyEnabled()) return;
+        // 4.5.6: background saving always happens; the Playback
+        // history toggle only shows/hides the Continue watching card.
         if (player != null && historyKey != null) {
             try {
                 long t = (backgroundPaused && returnPositionMs >= 0)
                         ? returnPositionMs : player.getTime();
                 history.savePosition(historyKey, t, player.getLength());
+                if (isFinishing()) {
+                    finalSaveDone = true;
+                    history.flush();
+                }
             } catch (Exception e) { NexLog.survived("save resume position", e); }
         }
     }

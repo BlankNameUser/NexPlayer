@@ -376,6 +376,7 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         // historyKey) — the play URI itself can carry the encoded
         // userinfo (VLC's method), which must never be stored.
         historyKey = SmbClient.stripCredentials(playUri);
+        finalSaveDone = false;
         // v8: playback uses the SAME SMB engine that browsed the
         // folder successfully (BrowserActivity passes lastEngine).
         // No extra -> Prefer SMB 1, except an external open, which

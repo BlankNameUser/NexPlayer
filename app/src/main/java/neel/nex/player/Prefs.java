@@ -37,7 +37,8 @@ public class Prefs  extends PrefsMigrationChunk {
     public String videoOrientation() { return sp.getString(KEY_ORIENTATION, "landscape"); }
     public void setVideoOrientation(String v) { sp.edit().putString(KEY_ORIENTATION, v == null ? "landscape" : v).apply(); }
 
-    /** Playback history (resume/watched) on/off. Default true. */
+    /** Continue watching card on Home on/off (saving always
+     *  happens in the background). Default true. */
     public boolean historyEnabled() { return sp.getBoolean(KEY_HISTORY_ENABLED, true); }
     public void setHistoryEnabled(boolean v) { sp.edit().putBoolean(KEY_HISTORY_ENABLED, v).apply(); }
     /** 4.1: the player's skip forward / back step, in seconds. */

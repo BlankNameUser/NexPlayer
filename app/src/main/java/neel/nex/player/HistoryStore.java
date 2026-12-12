@@ -94,6 +94,19 @@ public class HistoryStore {
         return cachedHistory;
     }
 
+    /** 4.5.6: synchronously commit main + backup so process
+     *  death right after leaving the player cannot lose the
+     *  final position (normal saves stay async apply()). */
+    public void flush() {
+        synchronized (LOCK) {
+            try {
+                if (cachedRaw != null && !cachedRaw.isEmpty()) {
+                    prefs.commitHistoryJson(cachedRaw, prefs.historyJsonBak());
+                }
+            } catch (Exception e) { NexLog.survived("flush history", e); }
+        }
+    }
+
     private void save(JSONObject o) {
         prune(o);
         String newRaw = o.toString();
@@ -166,10 +179,20 @@ public class HistoryStore {
     /** Save a playback position. Marks watched if inside the finish tail. */
     public void savePosition(String uri, long positionMs, long durationMs) {
         synchronized (LOCK) {
-        if (uri == null || durationMs <= 0 || positionMs < 0) return;
+        if (uri == null || positionMs < 0) return;
         if (recordBlocked(uri)) return; // 4.5.2: record nothing at all
         try {
             JSONObject all = load();
+            if (durationMs <= 0) {
+                // 4.5.6: unknown length falls back to the stored
+                // duration instead of dropping the save entirely.
+                JSONObject old = all.optJSONObject(uri);
+                if (old != null) durationMs = old.optLong("dur", 0);
+                if (durationMs <= 0) {
+                    NexLog.note("history save dropped, duration unknown");
+                    return;
+                }
+            }
             JSONObject e = new JSONObject();
             e.put("pos", positionMs);
             e.put("dur", durationMs);

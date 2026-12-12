@@ -28,7 +28,7 @@ import androidx.core.widget.CompoundButtonCompat;
  *  - Playback: Hardware acceleration, Audio &amp; subtitle language
  *    (both preferred languages in one dialog), Subtitle size, Bold
  *    subtitles, Screen orientation (video).
- *  - Library: Playback history (resume / Up next), Show hidden media
+ *  - Library: Playback history card, Show hidden media
  *    folders (.nomedia, All videos), Clear cache (real measured
  *    size), Clear history (4.5.0 — see DataWipe; neither touches
  *    logins, favourites, track memory or settings).
@@ -303,6 +303,35 @@ public class SettingsActivity extends ThemedActivity {
         setValue(R.id.rowSetup, "");
         setValue(R.id.rowAdvanced, "");
         setValue(R.id.rowAbout, BuildConfig.VERSION_NAME);
+        // 4.5.6: update red dot on the About row too (tab dot
+        // already existed), same source of truth, clears when
+        // current. Dot itself is not a TalkBack stop; the row
+        // description carries "Update available" once.
+        boolean updateWaiting = UpdateChecker.updateWaiting(this);
+        View aboutRow = findViewById(R.id.rowAbout);
+        if (aboutRow != null) {
+            View dot = aboutRow.findViewById(R.id.rowUpdateDot);
+            if (dot != null) dot.setVisibility(
+                    updateWaiting ? View.VISIBLE : View.GONE);
+            View label = aboutRow.findViewById(R.id.rowLabel);
+            View value = aboutRow.findViewById(R.id.rowValue);
+            if (updateWaiting) {
+                aboutRow.setContentDescription(
+                        getString(R.string.settings_about_row) + ", "
+                        + BuildConfig.VERSION_NAME + ", "
+                        + getString(R.string.nav_update_available));
+                if (label != null) label.setImportantForAccessibility(
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                if (value != null) value.setImportantForAccessibility(
+                        View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            } else {
+                aboutRow.setContentDescription(null);
+                if (label != null) label.setImportantForAccessibility(
+                        View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+                if (value != null) value.setImportantForAccessibility(
+                        View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+            }
+        }
         setValue(R.id.rowClearCache, cacheBytes < 0
                 ? "\u2026" : MediaItem.formatSize(cacheBytes));
         measureCache();
@@ -553,6 +582,8 @@ public class SettingsActivity extends ThemedActivity {
     @Override protected void onResume() {
         super.onResume();
         // 4.5.0: cache size / history count are live values.
+        // 4.5.6: re-attach nav so the tab dot syncs after About.
+        BottomNav.attach(this, BottomNav.SETTINGS);
         if (prefs != null) refresh();
     }
 

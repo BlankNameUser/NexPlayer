@@ -509,7 +509,7 @@ abstract class AudioNotifyChunk extends AudioQualityChunk {
     }
 
     protected void savePosition() {
-        if (prefs != null && !prefs.historyEnabled()) return;
+        // 4.5.6: saving always happens; toggle only hides the card.
         if (player != null && historyKey != null) {
             try {
                 history.savePosition(historyKey, player.getTime(), player.getLength());

@@ -11,8 +11,13 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -21,6 +26,8 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.content.FileProvider;
+import androidx.core.view.ViewCompat;
+import androidx.core.widget.ImageViewCompat;
 
 import java.io.File;
 
@@ -56,6 +63,36 @@ final class UpdateDialog {
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
+
+        // 4.5.6: own header row — title + X cross top-right acting
+        // as Cancel (dismiss only; download continues), replacing
+        // the crowded stock Cancel button in the button bar.
+        LinearLayout header = new LinearLayout(activity);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(pad, Math.round(14 * d), Math.round(12 * d), 0);
+        TextView title = new TextView(activity);
+        title.setText(activity.getString(R.string.about_update_available, tag));
+        title.setTextSize(20f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(Themes.color(activity, R.attr.nexText));
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        ViewCompat.setAccessibilityHeading(title, true);
+        header.addView(title, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        ImageButton close = new ImageButton(activity);
+        close.setImageResource(R.drawable.ic_close);
+        ImageViewCompat.setImageTintList(close, ColorStateList.valueOf(
+                Themes.color(activity, R.attr.nexText)));
+        close.setBackgroundResource(R.drawable.ripple_oval);
+        close.setContentDescription(activity.getString(android.R.string.cancel));
+        int closeSize = Math.round(44 * d);
+        close.setPadding(Math.round(10 * d), Math.round(10 * d),
+                Math.round(10 * d), Math.round(10 * d));
+        close.setOnClickListener(v -> { if (dialog != null) dialog.dismiss(); });
+        header.addView(close, new LinearLayout.LayoutParams(closeSize, closeSize));
+        root.addView(header);
 
         StringBuilder sb = new StringBuilder();
         sb.append(activity.getString(R.string.about_update_available_msg,
@@ -110,9 +147,7 @@ final class UpdateDialog {
         root.addView(status);
 
         AlertDialog.Builder b = new AlertDialog.Builder(activity)
-                .setTitle(activity.getString(R.string.about_update_available, tag))
                 .setView(root)
-                .setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton(R.string.about_update_open_release,
                         (dlg, w) -> openReleasePage());
         if (!prefs.updateApkUrl().isEmpty() && !apkName.isEmpty()) {

@@ -90,11 +90,11 @@
     <!-- Player palette (always dark; accents follow the theme). -->
     <color name="player_muted">#AAAAAA</color>
     <color name="player_sub">#CCCCCC</color>
-    <color name="player_track_on_bg">#2E0084FF</color>
+    <color name="player_track_on_bg">#25364B</color>
     <color name="player_track_on_fg">#4DA3FF</color>
     <!-- Dimm player accents: exact coral pink at 18% for the selected
          track fill, solid coral pink for selected text/check. -->
-    <color name="player_track_on_bg_dimm">#2EEA9897</color>
+    <color name="player_track_on_bg_dimm">#463336</color>
     <color name="player_track_on_fg_dimm">#EA9897</color>
 
     <color name="black">#000000</color>

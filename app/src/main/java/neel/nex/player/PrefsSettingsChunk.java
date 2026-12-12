@@ -37,6 +37,11 @@ abstract class PrefsSettingsChunk extends PrefsKeysChunk {
 
     /** v3.5.5: the backup history string (last known-good). "{}"
      *  when nothing was ever backed up. */
+    /** 4.5.6: synchronous history commit for player finish. */
+    public void commitHistoryJson(String json, String bak) {
+        sp.edit().putString(KEY_HISTORY, json)
+                .putString(KEY_HISTORY_BAK, bak).commit();
+    }
     public String historyJsonBak() { return sp.getString(KEY_HISTORY_BAK, "{}"); }
     public void setHistoryJsonBak(String json) { sp.edit().putString(KEY_HISTORY_BAK, json).apply(); }
 

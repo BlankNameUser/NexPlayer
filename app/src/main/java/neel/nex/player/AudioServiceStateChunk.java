@@ -150,8 +150,8 @@ abstract class AudioServiceStateChunk extends Service {
      *  destroy, track end) — a crash mid-play lost everything
      *  since the last event. This re-posts itself every 30 s and
      *  saves only while actually playing (never while paused).
-     *  Reuses savePosition(), so the history-enabled setting and
-     *  the watched rule are unchanged. Removed in onDestroy. */
+     *  Reuses savePosition(), so saving always happens
+     *  (4.5.6) and the watched rule is unchanged. Removed in onDestroy. */
     protected static final long AUTO_SAVE_INTERVAL_MS = 30_000L;
     protected final Runnable autoSaveRunnable = new Runnable() {
         @Override public void run() {

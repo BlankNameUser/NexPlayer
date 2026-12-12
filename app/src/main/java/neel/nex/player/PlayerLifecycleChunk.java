@@ -289,7 +289,7 @@ abstract class PlayerLifecycleChunk extends PlayerReturnChunk {
         // handler work is dropped so nothing can touch the released
         // player afterwards.
         trackSwitching = false;
-        savePosition();
+        if (!finalSaveDone) savePosition();
         cancelSeekPreview(true);
         backgroundPaused = false;
         returnPositionMs = -1;

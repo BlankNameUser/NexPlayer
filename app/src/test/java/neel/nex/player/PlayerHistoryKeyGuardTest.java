@@ -1,0 +1,107 @@
+package neel.nex.player;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+import org.junit.Test;
+
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
+/** Regression guard for the historyKey deletion (TV 4.5.5 port).
+ *
+ *  applyIntentExtras needs a real Intent, so it cannot run on the
+ *  JVM without Robolectric (not in this tree). The bug was a deleted
+ *  source line, so this test pins that line in the source — the
+ *  grep-assert form — plus the stripCredentials behaviour it relies
+ *  on. It also pins the aspect poison: player.setScale( flips
+ *  libVLC into custom-scale mode and undoes setVideoScale, so no
+ *  player chunk may call it (comments mentioning it are stripped
+ *  before the check). */
+public class PlayerHistoryKeyGuardTest {
+
+    private static String source(String fileName) throws Exception {
+        String rel = "src/main/java/neel/nex/player/" + fileName;
+        String[] candidates = {
+                rel,
+                "app/" + rel,
+                "../app/" + rel,
+                "nexplayer/app/" + rel,
+        };
+        for (String c : candidates) {
+            File f = new File(c);
+            if (f.isFile()) {
+                return new String(Files.readAllBytes(f.toPath()),
+                        StandardCharsets.UTF_8);
+            }
+        }
+        fail("cannot locate " + fileName + " from working dir "
+                + new File(".").getAbsolutePath());
+        return "";
+    }
+
+    /** Remove // and block comments so prose about a call does not
+     *  trip the call check. Good enough for these sources (no
+     *  comment markers inside string literals on the checked lines). */
+    private static String stripComments(String s) {
+        s = s.replaceAll("(?s)/\\*.*?\\*/", "");
+        return s.replaceAll("(?m)//.*$", "");
+    }
+
+    @Test public void applyIntentExtrasAssignsHistoryKey() throws Exception {
+        String code = stripComments(source("PlayerActivity.java"));
+        int start = code.indexOf("void applyIntentExtras");
+        assertTrue("applyIntentExtras not found", start >= 0);
+        int end = code.indexOf("\n    }", start);
+        assertTrue("applyIntentExtras end not found", end > start);
+        String body = code.substring(start, end);
+        assertTrue("historyKey assignment deleted again — save/"
+                        + "resume/up-next/track memory would no-op",
+                body.contains("historyKey = SmbClient.stripCredentials(playUri);"));
+    }
+
+    @Test public void noPlayerChunkCallsSetScale() throws Exception {
+        String[] chunks = {
+                "PlayerActivity.java", "PlayerDialogsChunk.java",
+                "PlayerReturnChunk.java", "PlayerStartChunk.java",
+                "PlayerPanelChunk.java", "PlayerLifecycleChunk.java",
+        };
+        for (String chunk : chunks) {
+            String code = stripComments(source(chunk));
+            assertFalse(chunk + " calls .setScale( — custom-scale mode "
+                    + "undoes setVideoScale (aspect no-op)",
+                    code.contains(".setScale("));
+            assertFalse(chunk + " calls .setAspectRatio( by hand — "
+                    + "setVideoScale owns the native aspect",
+                    code.contains(".setAspectRatio("));
+        }
+    }
+
+    /** 4.5.6: the Playback history toggle hides the Continue
+     *  watching card only — recording/resume must never consult it. */
+    @Test public void historyToggleNeverBlocksRecording() throws Exception {
+        assertFalse("video save gated by history toggle again",
+                stripComments(source("PlayerReturnChunk.java"))
+                        .contains("historyEnabled"));
+        assertFalse("audio save gated by history toggle again",
+                stripComments(source("AudioNotifyChunk.java"))
+                        .contains("historyEnabled"));
+        assertTrue("Continue watching card no longer gated by toggle",
+                stripComments(source("HomeContinueChunk.java"))
+                        .contains("prefs.historyEnabled()"));
+    }
+
+    @Test public void stripCredentialsKeysHistorySafely() {
+        assertEquals("smb://host/share/movie.mkv",
+                SmbClient.stripCredentials("smb://user:pass@host/share/movie.mkv"));
+        assertEquals("smb://host/share/movie.mkv",
+                SmbClient.stripCredentials("smb://host/share/movie.mkv"));
+        assertEquals("/storage/emulated/0/Movies/a@b.mkv",
+                SmbClient.stripCredentials("/storage/emulated/0/Movies/a@b.mkv"));
+        assertNull(SmbClient.stripCredentials(null));
+    }
+}

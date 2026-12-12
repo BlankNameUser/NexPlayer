@@ -13,6 +13,10 @@ final class NexLog {
 
     private NexLog() {}
 
+    static void note(String what) {
+        Log.w(TAG, what);
+    }
+
     static void survived(String what, Throwable t) {
         Log.w(TAG, what + ": " + t, t);
     }
