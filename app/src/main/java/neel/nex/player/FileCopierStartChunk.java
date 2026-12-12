@@ -212,6 +212,13 @@ abstract class FileCopierStartChunk {
             return;
         }
         final String destFileUri = FileCopierBatchStartChunk.joinName(destFolderUri, src.name);
+        if (!FileCopierBatchStartChunk.destContained(destFolderUri, destFileUri)
+                || (!destIsSmb && !FileCopierBatchStartChunk
+                        .localDestSymlinkSafe(destFolderUri, destFileUri))) {
+            FileCopier.failOnUi(activity, listener, "This file's name could write outside the "
+                    + "destination folder, so it was not copied.");
+            return;
+        }
         // Same-file guard: copying a file onto itself must never
         // truncate it to zero bytes.
         if (FileCopierBatchStartChunk.sameFile(src, destFileUri)) {

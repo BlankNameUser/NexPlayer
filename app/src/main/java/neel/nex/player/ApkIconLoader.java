@@ -322,7 +322,7 @@ final class ApkIconLoader {
         OutputStream out = null;
         try {
             if (item.isSmb) {
-                in = new SmbClient().openFile(item.uri,
+                in = new SmbClient(appCtx).openFile(item.uri,
                         smbUser == null ? "" : smbUser,
                         smbPass == null ? "" : smbPass).getInputStream();
             } else {

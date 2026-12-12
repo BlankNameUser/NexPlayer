@@ -62,7 +62,10 @@ abstract class SmbScanChunk extends SmbStateChunk {
     protected abstract void discoverMdns(Context ctx, final Map<String, SmbServer> found);
     protected abstract String resolveName(String ip);
     protected abstract String resolveNameToIp(String name);
-    protected SmbScanChunk(boolean preferSmb1) { super(preferSmb1); }
+    protected SmbScanChunk(boolean preferSmb1, String signingMode,
+                      android.content.Context appCtx) {
+        super(preferSmb1, signingMode, appCtx);
+    }
     protected CIFSContext awaitContext() {
         CIFSContext c = baseCtx;
         if (c != null) return c;

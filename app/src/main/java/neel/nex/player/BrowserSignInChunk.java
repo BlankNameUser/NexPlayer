@@ -246,7 +246,7 @@ abstract class BrowserSignInChunk extends BrowserAutoplayChunk {
      *  (the user asked for simple, not huge long lines). Call on the
      *  UI thread. */
     protected void showListingError(String shortText, String details, boolean showSignInHint) {
-        lastErrorDetails = details;
+        lastErrorDetails = SecUtil.redact(details);
         String text = shortText;
         if (showSignInHint) text += "\n" + getString(R.string.browser_sign_in_retry_hint);
         emptyView.setText(text);

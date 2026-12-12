@@ -1,23 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 4.1: Settings › Advanced. Holds the settings the design's Settings
      screen has no row for: audio output, network caching, custom libVLC
-     options and verbose logs (all unchanged in behaviour). -->
+     options and verbose logs (all unchanged in behaviour).
+
+     Press feedback: the radio rows and the verbose row extend 8dp
+     into the dialog's 24dp content padding (negative margins, label
+     padding compensates) so their r12 ripple reads as a rounded
+     inset pill instead of a square block. That only works with
+     clipToPadding="false" on the container: with the default true,
+     the parent square-clips child drawing at the padding box,
+     cutting the ripple's rounded corners and the switch halo at
+     the content edge — the square grey rectangle in Neel's photos. -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent" android:layout_height="wrap_content">
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:clipToPadding="false">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical"
+        android:orientation="vertical" android:clipToPadding="false"
+        android:clipChildren="false"
         android:paddingStart="24dp" android:paddingEnd="24dp" android:paddingTop="8dp">
         <TextView style="@style/NexText.GroupHead"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:text="@string/settings_audio"/>
         <RadioGroup android:id="@+id/audioGroup"
             android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="4dp">
+            android:layout_marginTop="4dp" android:clipToPadding="false"
+            android:clipChildren="false">
             <RadioButton android:id="@+id/audioTrack" android:layout_width="match_parent" android:layout_height="44dp"
+                android:layout_marginStart="-8dp" android:layout_marginEnd="-8dp"
+                android:paddingStart="8dp" android:paddingEnd="8dp"
+                android:background="@drawable/ripple_r12"
                 android:text="@string/settings_audio_track" android:textSize="15sp"
                 android:textColor="?attr/nexText" app:buttonTint="?attr/nexAccentFg"/>
             <RadioButton android:id="@+id/audioOpensles" android:layout_width="match_parent" android:layout_height="44dp"
+                android:layout_marginStart="-8dp" android:layout_marginEnd="-8dp"
+                android:paddingStart="8dp" android:paddingEnd="8dp"
+                android:background="@drawable/ripple_r12"
                 android:text="@string/settings_audio_opensles" android:textSize="15sp"
                 android:textColor="?attr/nexText" app:buttonTint="?attr/nexAccentFg"/>
         </RadioGroup>
@@ -30,6 +48,53 @@
             android:layout_width="match_parent"
             android:hint="@string/settings_caching_hint" android:inputType="number"/>
 
+        <!-- SMB signing: three-way segmented selector, same look as
+             the theme control (seg_track track, seg_on selected
+             segment, ripple_r9 shaped ripple, 32dp segments).
+             Equal thirds so it sits seamless in the dialog width;
+             labels auto-shrink (13sp down to 10sp) instead of
+             ellipsizing at large font scales;
+             the caption under it explains the selected mode. -->
+        <TextView style="@style/NexText.GroupHead"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/settings_smb_signing"/>
+        <LinearLayout android:id="@+id/signGroup"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal" android:padding="3dp"
+            android:background="@drawable/seg_track" android:clipToOutline="true">
+            <androidx.appcompat.widget.AppCompatTextView android:id="@+id/signOff"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="32dp"
+                android:gravity="center" android:paddingStart="2dp" android:paddingEnd="2dp"
+                android:maxLines="1" android:ellipsize="none" android:includeFontPadding="false"
+                app:autoSizeTextType="uniform" app:autoSizeMinTextSize="10sp"
+                app:autoSizeMaxTextSize="13sp" app:autoSizeStepGranularity="1sp"
+                android:textSize="13sp" android:text="@string/settings_sign_off"
+                android:clickable="true" android:focusable="true" android:foreground="@drawable/ripple_r9"/>
+            <androidx.appcompat.widget.AppCompatTextView android:id="@+id/signOn"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="32dp"
+                android:layout_marginStart="4dp"
+                android:gravity="center" android:paddingStart="2dp" android:paddingEnd="2dp"
+                android:maxLines="1" android:ellipsize="none" android:includeFontPadding="false"
+                app:autoSizeTextType="uniform" app:autoSizeMinTextSize="10sp"
+                app:autoSizeMaxTextSize="13sp" app:autoSizeStepGranularity="1sp"
+                android:textSize="13sp" android:text="@string/settings_sign_on"
+                android:clickable="true" android:focusable="true" android:foreground="@drawable/ripple_r9"/>
+            <androidx.appcompat.widget.AppCompatTextView android:id="@+id/signSmart"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="32dp"
+                android:layout_marginStart="4dp"
+                android:gravity="center" android:paddingStart="2dp" android:paddingEnd="2dp"
+                android:maxLines="1" android:ellipsize="none" android:includeFontPadding="false"
+                app:autoSizeTextType="uniform" app:autoSizeMinTextSize="10sp"
+                app:autoSizeMaxTextSize="13sp" app:autoSizeStepGranularity="1sp"
+                android:textSize="13sp" android:text="@string/settings_sign_smart"
+                android:clickable="true" android:focusable="true" android:foreground="@drawable/ripple_r9"/>
+        </LinearLayout>
+        <TextView android:id="@+id/signNote" style="@style/NexText.Caption"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:lineSpacingMultiplier="1.15"/>
+
         <TextView style="@style/NexFieldLabel"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginTop="16dp" android:labelFor="@id/etCustomVlc"
@@ -40,12 +105,18 @@
             android:gravity="top|start" android:singleLine="false"
             android:hint="@string/settings_custom_vlc_hint"
             android:inputType="textMultiLine" android:minLines="2" android:textSize="14sp"/>
+        <TextView style="@style/NexText.Caption"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:lineSpacingMultiplier="1.15"
+            android:text="@string/settings_custom_vlc_warning"/>
 
         <!-- Verbose row: item_setting_row inlined (same ids) so this
              row alone gets the r12 ripple background — an <include>
              cannot override a background. Negative margins pull the
              ripple 8dp from the dialog edge while the label stays
-             aligned with the fields above. -->
+             aligned with the fields above; the container's
+             clipToPadding="false" keeps the rounded ripple and the
+             switch halo unclipped. -->
         <LinearLayout android:id="@+id/rowVerbose"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="12dp" android:layout_marginStart="-16dp" android:layout_marginEnd="-16dp"

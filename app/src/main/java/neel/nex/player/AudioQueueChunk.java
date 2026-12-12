@@ -115,7 +115,7 @@ abstract class AudioQueueChunk extends AudioServiceStateChunk {
         if (smbDomain == null) smbDomain = "";
         if (folderUri == null) folderUri = "";
         if (intent.hasExtra(AudioPlayerActivity.EXTRA_SMB_FORCE_V1)) {
-            forceSmb1 = intent.getBooleanExtra(AudioPlayerActivity.EXTRA_SMB_FORCE_V1, true);
+            forceSmb1 = intent.getBooleanExtra(AudioPlayerActivity.EXTRA_SMB_FORCE_V1, false);
         } else {
             forceSmb1 = prefs.preferSmb1();
         }

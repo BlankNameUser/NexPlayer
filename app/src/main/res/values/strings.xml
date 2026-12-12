@@ -69,6 +69,16 @@
     <string name="settings_advanced">Advanced</string>
     <string name="settings_custom_vlc">Custom libVLC options</string>
     <string name="settings_custom_vlc_hint">One option per line, e.g. --avcodec-hw=any</string>
+    <string name="settings_custom_vlc_warning">Warning: only add options you understand. Malicious options can harm security or cause loss of files. We are not responsible for your loss.</string>
+    <string name="settings_smb_signing">SMB signing</string>
+    <string name="settings_sign_off">Sign Off</string>
+    <string name="settings_sign_on">Sign On</string>
+    <string name="settings_sign_smart">Smart Sign</string>
+    <string name="settings_sign_off_note">Signing off everywhere. Higher speed, but possibly vulnerable on LAN only — use only on a network you trust.</string>
+    <string name="settings_sign_on_note">Signed everywhere, including copies. More security, less speed.</string>
+    <string name="settings_sign_smart_note">Signed browsing/playback, fast copy.</string>
+    <string name="settings_sign_selected">%1$s, selected</string>
+    <string name="settings_sign_name">%1$s</string>
     <string name="settings_verbose">Verbose / debug logs</string>
     <string name="settings_verbose_note">Writes the VLC log to a file in the app cache (vlc.log)</string>
     <string name="smb_title">Add SMB server</string>
@@ -274,6 +284,9 @@
     <string name="about_log_none">No debug log yet. Turn on Settings › Advanced › Verbose / debug logs, play a video, then share it from here.</string>
     <string name="about_log_warn">The debug log can contain server addresses and network logins. Only share it with someone you trust.</string>
     <string name="about_log_share">Share</string>
+    <string name="about_log_save">Save debug log</string>
+    <string name="about_log_saved">Saved to Downloads/%1$s</string>
+    <string name="about_log_save_failed">Couldn\'t save the log to Downloads</string>
     <string name="sel_copy_short">Copy</string>
     <string name="sel_move_short">Move</string>
     <string name="sel_watched_short">Watched</string>
@@ -475,4 +488,8 @@
         <item quantity="one">%d server found — tap one to see its shares.</item>
         <item quantity="other">%d servers found — tap one to see its shares.</item>
     </plurals>
+    <string name="open_with_unsupported">That file type can’t be opened here.</string>
+    <string name="update_apk_refused">%1$s</string>
+    <string name="update_apk_delete_redownload">Delete and download again</string>
+    <string name="smb_pass_saved_hint">Saved password — leave blank to keep it</string>
 </resources>

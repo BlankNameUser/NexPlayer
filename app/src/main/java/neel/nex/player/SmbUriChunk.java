@@ -46,7 +46,10 @@ import jcifs.smb.SmbFile;
 /** Chunk of SmbClient — split for size only; behavior identical to the
  *  original single file. See SmbClient for the assembled class. */
 abstract class SmbUriChunk extends SmbFilesChunk {
-    protected SmbUriChunk(boolean preferSmb1) { super(preferSmb1); }
+    protected SmbUriChunk(boolean preferSmb1, String signingMode,
+                      android.content.Context appCtx) {
+        super(preferSmb1, signingMode, appCtx);
+    }
     public static String decodeSmbPath(String smbUri) {
         if (smbUri == null || !smbUri.startsWith("smb://")) return smbUri;
         int slash = smbUri.indexOf('/', "smb://".length());
@@ -116,7 +119,9 @@ abstract class SmbUriChunk extends SmbFilesChunk {
      *  Built from the SAME SmbClient.defaultProperties() as the shared
      *  context — same minVersion for this client's "Prefer SMB 1"
      *  setting, same no-signing, same timeouts — so a worker never
-     *  negotiates a different dialect than the browser. Same three
+     *  negotiates a different dialect than the browser (signing
+     *  follows the copy decision for the mode — see SmbSigning).
+     *  Same three
      *  attempts as buildContextInBackground
      *  (full properties, minimal properties, SingletonContext) —
      *  except the SingletonContext fallback is useless here (it
@@ -131,21 +136,22 @@ abstract class SmbUriChunk extends SmbFilesChunk {
      *  v3.4 (was static): the worker must use THIS client's
      *  preferSmb1 flag, not a fresh default. */
     public CIFSContext newWorkerContext() {
+        // Copy workers follow the CURRENT mode (re-read from
+        // Prefs): a mode change applies to the next copy even
+        // when this client predates it. Copy signing, not browse
+        // signing — Smart Signing copies unsigned.
+        boolean signing = SmbSigning.copySigned(refreshSigningMode());
         CIFSContext c = null;
         try {
-            c = new BaseContext(new PropertyConfiguration(SmbClient.defaultProperties(preferSmb1)));
+            c = new BaseContext(new PropertyConfiguration(
+                    SmbClient.defaultProperties(preferSmb1, signing)));
         } catch (Throwable th) {
             Log.e(TAG, "Worker context start failed (full properties): " + th);
         }
         if (c == null) {
             try {
-                Properties minimal = new Properties();
-                String lanIp = SmbClient.localLanIpv4();
-                if (lanIp != null) {
-                    minimal.setProperty("jcifs.netbios.laddr", lanIp);
-                    minimal.setProperty("jcifs.smb.client.laddr", lanIp);
-                }
-                c = new BaseContext(new PropertyConfiguration(minimal));
+                c = new BaseContext(new PropertyConfiguration(
+                        SmbClient.minimalProperties(preferSmb1, signing)));
             } catch (Throwable th) {
                 Log.e(TAG, "Worker context start failed (minimal properties): " + th);
             }

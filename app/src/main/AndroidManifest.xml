@@ -3,7 +3,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
@@ -71,27 +70,13 @@
              Direct entry bypasses MainActivity/Welcome on purpose:
              an external open must play straight away. -->
         <activity android:name=".PlayerActivity"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTop"
             android:theme="@style/Theme.NexPlayer.Player"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:screenOrientation="landscape">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" android:mimeType="video/*" />
-                <data android:scheme="file" android:mimeType="video/*" />
-            </intent-filter>
             <!-- MKV is sometimes typed application/x-matroska instead
                  of video/x-matroska by file managers. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" android:mimeType="application/x-matroska" />
-                <data android:scheme="file" android:mimeType="application/x-matroska" />
-            </intent-filter>
         </activity>
         <!-- v2.2-phone: dedicated audio player — portrait, locked.
              No video surface, so audio can never show a black video
@@ -103,22 +88,40 @@
              file:// audio URI; AudioPlayerActivity handles the
              incoming URI itself. -->
         <activity android:name=".AudioPlayerActivity"
-            android:exported="true"
+            android:exported="false"
             android:theme="@style/Theme.NexPlayer.Audio"
             android:launchMode="singleTop"
             android:screenOrientation="portrait">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="content" android:mimeType="audio/*" />
-                <data android:scheme="file" android:mimeType="audio/*" />
-            </intent-filter>
         </activity>
         <!-- v2.3-phone: the audio playback service (VLC's
              PlaybackService pattern) — foreground, mediaPlayback
              type, so audio keeps playing with the screen off and the
              app minimised. Audio ONLY; video never goes through it. -->
+
+        <!-- H2: thin exported Open-with trampoline. PlayerActivity /
+             AudioPlayerActivity are NOT exported; other apps can only
+             hand a content/file media URI to this activity, which
+             strips every internal extra before forwarding. -->
+        <activity android:name=".OpenWithActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:mimeType="video/*" />
+                <data android:scheme="file" android:mimeType="video/*" />
+                <data android:scheme="content" android:mimeType="audio/*" />
+                <data android:scheme="file" android:mimeType="audio/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:mimeType="application/x-matroska" />
+                <data android:scheme="file" android:mimeType="application/x-matroska" />
+            </intent-filter>
+        </activity>
         <service android:name=".AudioPlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />

@@ -36,6 +36,7 @@ public class BrowserActivity extends BrowserSignInChunk {
     @Override protected BrowserActivity selfBrowserActivity() { return this; }
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        smb = new SmbClient(this);
         setContentView(R.layout.activity_browser);
         Intent intent = getIntent();
         mode = intent.getIntExtra(EXTRA_MODE, MODE_INTERNAL);
@@ -151,7 +152,7 @@ public class BrowserActivity extends BrowserSignInChunk {
                                     ClipboardManager cm = (ClipboardManager)
                                             getSystemService(Context.CLIPBOARD_SERVICE);
                                     if (cm != null) cm.setPrimaryClip(
-                                            ClipData.newPlainText(getString(R.string.browser_diagnostics_label),
+                                            SecUtil.sensitiveClip(getString(R.string.browser_diagnostics_label),
                                                     lastErrorDetails));
                                     Toast.makeText(BrowserActivity.this,
                                             R.string.browser_details_copied,

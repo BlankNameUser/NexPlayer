@@ -299,6 +299,13 @@ final class DataWipe {
         // libVLC's own stored credential for this host.
         r.keystoreEntries = VlcSmb.forgetStoredCredential(app, hosts);
 
+        // Live audio queue/notification for this host, clipboard
+        // if it identifiably holds this host's data, and the
+        // recorded network identity.
+        AudioPlaybackService.purgeHostFromQueue(hosts);
+        SecUtil.clearClipboardIfRelated(app, hosts);
+        for (String h : hosts) prefs.setNetIdentityFor(h, "");
+
         // Memory caches.
         ThumbnailLoader.purgeHosts(hosts);
         ApkIconLoader.purgeHosts(hosts);
@@ -360,6 +367,7 @@ final class DataWipe {
             }
         } catch (Exception ignored) {}
         deleteDownloadsDiagnostics(app);
+        SecUtil.deleteDiagnostics(app);
     }
 
     /** The public-Downloads copy of the APK diagnostics file. It is
@@ -430,6 +438,9 @@ final class DataWipe {
                     android.os.Environment.DIRECTORY_DOWNLOADS);
             if (ext != null) out.add(new File(ext, "apk-install"));
         } catch (Exception ignored) {}
+        // M7: private diagnostics are cache-class data — measured
+        // and deleted by clear-cache like everything else here.
+        out.add(new File(app.getFilesDir(), "diagnostics"));
         return out;
     }
 

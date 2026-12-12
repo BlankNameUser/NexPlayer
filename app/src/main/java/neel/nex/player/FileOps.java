@@ -65,6 +65,9 @@ final class FileOps {
     static String validateName(String name, boolean isSmb) {
         if (name == null || name.trim().isEmpty()) return "Type a name.";
         if (name.equals(".") || name.equals("..")) return "That name isn’t allowed.";
+        if (SecUtil.hasBidiControls(name)) {
+            return "A name can’t contain direction-control characters.";
+        }
         for (int i = 0; i < name.length(); i++) {
             char c = name.charAt(i);
             if (c < 32 || FORBIDDEN.indexOf(c) >= 0) {
@@ -142,6 +145,11 @@ final class FileOps {
     }
 
     static String encodeSegment(String s) {
+        // A "." / ".." segment must never reach a server or disk
+        // as navigation: encode its dots so it is a literal name
+        // (copy paths additionally refuse such names outright).
+        if (".".equals(s)) return "%2E";
+        if ("..".equals(s)) return "%2E%2E";
         StringBuilder b = new StringBuilder();
         for (byte by : s.getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
             int c = by & 0xFF;
@@ -191,8 +199,22 @@ final class FileOps {
             }
             segs.add(seg);
         }
-        String joined = prefix + android.text.TextUtils.join("/", segs);
+        StringBuilder jb = new StringBuilder(prefix);
+        for (int i = 0; i < segs.size(); i++) {
+            if (i > 0) jb.append('/');
+            jb.append(segs.get(i));
+        }
+        String joined = jb.toString();
         return smb ? joined.toLowerCase(java.util.Locale.US) : joined;
+    }
+
+    /** True when dest is strictly inside folder, segment-aware
+     *  (normalized: decoded, dot-segments resolved, SMB case-fold).
+     *  "smb://h/share2/x" is NOT inside "smb://h/share". */
+    static boolean isStrictlyInside(String destUri, String folderUri) {
+        String d = normalizeForCompare(destUri);
+        String f = normalizeForCompare(folderUri);
+        return !f.isEmpty() && d.startsWith(f + "/");
     }
 
     /** True when dest is src itself or inside src (both normalized). */

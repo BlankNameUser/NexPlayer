@@ -48,7 +48,10 @@ import jcifs.smb.SmbFile;
 /** Chunk of SmbClient — split for size only; behavior identical to the
  *  original single file. See SmbClient for the assembled class. */
 abstract class SmbNamesChunk extends SmbScanChunk {
-    protected SmbNamesChunk(boolean preferSmb1) { super(preferSmb1); }
+    protected SmbNamesChunk(boolean preferSmb1, String signingMode,
+                      android.content.Context appCtx) {
+        super(preferSmb1, signingMode, appCtx);
+    }
     protected String resolveName(String ip) {
         String cached = NAME_CACHE.get(ip);
         if (cached != null) return cached;
@@ -129,9 +132,23 @@ abstract class SmbNamesChunk extends SmbScanChunk {
             sock.send(new java.net.DatagramPacket(req, req.length, addr, 137));
             byte[] buf = new byte[1024];
             java.net.DatagramPacket pkt = new java.net.DatagramPacket(buf, buf.length);
-            sock.receive(pkt);
-            int len = pkt.getLength();
-            if (len < 12) return null;
+            // Accept only the reply we asked for: same source
+            // address + port 137, matching transaction id, and a
+            // response (QR) flag. Anything else is ignored and we
+            // keep waiting until the socket timeout.
+            int len = -1;
+            while (true) {
+                sock.receive(pkt);
+                if (pkt.getPort() != 137) continue;
+                if (pkt.getAddress() == null
+                        || !addr.equals(pkt.getAddress())) continue;
+                if (pkt.getLength() < 12) continue;
+                int rtid = ((buf[0] & 0xff) << 8) | (buf[1] & 0xff);
+                if (rtid != tid) continue;
+                if ((buf[2] & 0x80) == 0) continue;
+                len = pkt.getLength();
+                break;
+            }
             int qd = ((buf[4] & 0xff) << 8) | (buf[5] & 0xff);
             int an = ((buf[6] & 0xff) << 8) | (buf[7] & 0xff);
             int pos = 12;
@@ -183,7 +200,9 @@ abstract class SmbNamesChunk extends SmbScanChunk {
         int p = pos;
         boolean jumped = false;
         int after = -1;
+        int jumps = 0;
         while (p < len) {
+            if (++jumps > 128) return -1; // compression-pointer loop guard
             int l = buf[p] & 0xff;
             if (l == 0) { return jumped ? after : p + 1; }
             if ((l & 0xc0) == 0xc0) {

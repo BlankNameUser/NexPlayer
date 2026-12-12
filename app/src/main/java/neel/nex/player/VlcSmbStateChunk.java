@@ -203,7 +203,9 @@ abstract class VlcSmbStateChunk {
         options.add("--no-video-title-show");
         options.add("--avcodec-hw=any");
         options.add("--aout=audiotrack");
-        options.add("-v");
+        try {
+            if (new Prefs(ctx).verboseLogs()) options.add("-v");
+        } catch (Exception ignored) {}
         if (forceV1(ctx)) options.add("--smb-force-v1");
         // VLC's keystore (VLCOptions.kt): without this,
         // vlc_credential_store() has nowhere to persist the login

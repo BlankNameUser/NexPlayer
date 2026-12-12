@@ -454,7 +454,7 @@ abstract class PlayerReturnChunk extends PlayerPanelChunk {
                 if (videoLayout != null && !player.getVLCVout().areViewsAttached()) {
                     player.attachViews(videoLayout, null, true, false);
                 }
-                player.setVideoScale(ASPECTS[aspectIndex]);
+                applyAspectMode();
             } catch (Exception e) { NexLog.survived("restore video surface", e); }
             observeVideoSurface();
             boolean pausedReturn = backgroundPaused || userPaused || pausedSeekTarget >= 0;

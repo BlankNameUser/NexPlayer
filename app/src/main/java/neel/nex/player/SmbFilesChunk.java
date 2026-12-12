@@ -45,7 +45,10 @@ import jcifs.smb.SmbFile;
 /** Chunk of SmbClient — split for size only; behavior identical to the
  *  original single file. See SmbClient for the assembled class. */
 abstract class SmbFilesChunk extends SmbSharesChunk {
-    protected SmbFilesChunk(boolean preferSmb1) { super(preferSmb1); }
+    protected SmbFilesChunk(boolean preferSmb1, String signingMode,
+                      android.content.Context appCtx) {
+        super(preferSmb1, signingMode, appCtx);
+    }
     public List<MediaItem> listFiles(Context ctx, String smbUri, String user, String pass) {
         try {
             return listFilesInner(ctx, smbUri, user, pass);

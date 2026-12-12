@@ -267,10 +267,20 @@ abstract class FileCopierRunChunk extends FileCopierStartChunk {
     /** Connects one SmbjCopy for a URI's share, using the resolved
      *  login (never guest). Throws on any failure — the caller
      *  falls back to the jcifs engine. */
-    protected static SmbjCopy connectSmbjFor(String uri, Creds creds) throws Exception {
+    protected static SmbjCopy connectSmbjFor(String uri, Creds creds,
+                                             String signingMode) throws Exception {
         String[] parts = SmbjCopy.split(
                 SmbClient.stripCredentials(SmbClient.decodeSmbPath(uri)));
-        return SmbjCopy.connect(parts[0], parts[1], creds.user, creds.pass);
+        return SmbjCopy.connect(parts[0], parts[1], creds.user, creds.pass,
+                signingMode);
+    }
+
+    /** The signing mode for a copy starting now (fresh from
+     *  Prefs, so a Settings change applies to the next copy in
+     *  either direction). Default Smart on any read failure. */
+    protected static String copySigningMode(Activity activity) {
+        try { return new Prefs(activity).smbSigningMode(); }
+        catch (Exception e) { return SmbSigning.DEFAULT; }
     }
 
     /** Best-effort close of per-worker SMBJ connections. Never

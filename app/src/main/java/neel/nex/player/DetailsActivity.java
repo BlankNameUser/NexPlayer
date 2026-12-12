@@ -238,7 +238,7 @@ public class DetailsActivity extends ThemedActivity {
                     // guest-readable share needs no prompt); only a
                     // logon/access failure earns the sign-in dialog.
                     if (c == null) c = new String[]{"", ""};
-                    SmbClient smb = new SmbClient();
+                    SmbClient smb = new SmbClient(this);
                     SmbFile f = smb.openFile(item.uri, c[0], c[1]);
                     modified = f.lastModified();
                     if (!item.isDirectory && size <= 0) size = f.length();

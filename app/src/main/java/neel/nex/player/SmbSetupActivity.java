@@ -39,6 +39,7 @@ public class SmbSetupActivity extends SmbSetupCredsChunk {
     @Override protected SmbSetupActivity selfSmbSetupActivity() { return this; }
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        smb = new SmbClient(this);
         setContentView(R.layout.activity_smb_setup);
         status = findViewById(R.id.scanStatus);
         list = findViewById(R.id.serverList);
@@ -80,7 +81,7 @@ public class SmbSetupActivity extends SmbSetupCredsChunk {
                                     ClipboardManager cm = (ClipboardManager)
                                             getSystemService(Context.CLIPBOARD_SERVICE);
                                     if (cm != null) cm.setPrimaryClip(
-                                            ClipData.newPlainText("NexPlayer diagnostics",
+                                            SecUtil.sensitiveClip("NexPlayer diagnostics",
                                                     lastErrorDetails));
                                     android.widget.Toast.makeText(SmbSetupActivity.this,
                                             R.string.browser_details_copied,

@@ -76,7 +76,7 @@ public class PlayerHistoryKeyGuardTest {
                     + "undoes setVideoScale (aspect no-op)",
                     code.contains(".setScale("));
             assertFalse(chunk + " calls .setAspectRatio( by hand — "
-                    + "setVideoScale owns the native aspect",
+                    + "applyAspectMode owns the native aspect",
                     code.contains(".setAspectRatio("));
         }
     }
@@ -103,5 +103,31 @@ public class PlayerHistoryKeyGuardTest {
         assertEquals("/storage/emulated/0/Movies/a@b.mkv",
                 SmbClient.stripCredentials("/storage/emulated/0/Movies/a@b.mkv"));
         assertNull(SmbClient.stripCredentials(null));
+    }
+
+    /** 16:9 fix: applyAspectMode (PlayerStateChunk, the one allowed
+     *  place) must set the native "16:9" override in 16:9 mode and
+     *  clear it otherwise; no chunk may call setScale. */
+    @Test public void aspectModeAppliesNative169Override() throws Exception {
+        String state = stripComments(source("PlayerStateChunk.java"));
+        assertTrue(state.contains("player.setVideoScale(ASPECTS[aspectIndex]);"));
+        assertTrue(state.contains("player.setAspectRatio("));
+        assertTrue(state.contains("\"16:9\""));
+        assertFalse(state.contains(".setScale("));
+        for (String chunk : new String[]{"PlayerDialogsChunk.java",
+                "PlayerStartChunk.java", "PlayerReturnChunk.java"}) {
+            assertTrue(chunk + " must route through applyAspectMode",
+                    stripComments(source(chunk)).contains("applyAspectMode();"));
+        }
+    }
+
+    /** Save debug log: redacted copy to Downloads with a stamped
+     *  NexPlayer- name via MediaStore; raw log never written out. */
+    @Test public void saveLogIsRedactedStampedDownloads() throws Exception {
+        String about = stripComments(source("AboutActivity.java"));
+        assertTrue(about.contains("MediaStore.Downloads.EXTERNAL_CONTENT_URI"));
+        assertTrue(about.contains("SecUtil.redact("));
+        assertTrue(about.contains("NexPlayer-"));
+        assertTrue(about.contains("yyyyMMdd-HHmmss"));
     }
 }

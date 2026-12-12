@@ -27,71 +27,74 @@ abstract class PrefsMigrationChunk extends PrefsServersChunk {
         // logins that only survive in the backup. Deliberate clears
         // scrub the backup, so this cannot resurrect a forgotten
         // login. No backup (first migration) — no effect.
-        String bak = secure.getString(KEY_SERVERS_JSON_BAK, null);
+        String bak = safeString(secure, KEY_SERVERS_JSON_BAK, null);
         if (JsonBackupChunk.arrayLength(bak) > 0) {
-            String raw = secure.getString(KEY_SERVERS_JSON, null);
+            String raw = safeString(secure, KEY_SERVERS_JSON, null);
             String resolved = JsonBackupChunk.resolveArray(raw, bak, true);
             if (!resolved.equals(raw)) {
                 secure.edit().putString(KEY_SERVERS_JSON, resolved).commit();
             }
         }
-        // v4.0.1: if a store already exists AND has entries, we are
-        // done. But if it exists yet is EMPTY while the legacy file
-        // is still there, the 4.0 migration wrote an empty store
-        // (its plain-first read came back empty) — drop the empty
-        // store and re-run the migration so the saved servers come
-        // back instead of the Local Network card staying empty.
-        if (secure.contains(KEY_SERVERS_JSON)) {
-            boolean legacyStillThere = new java.io.File(appCtx.getApplicationInfo().dataDir,
-                    "shared_prefs/" + LEGACY_SECURE_NAME + ".xml").exists();
-            if (!legacyStillThere) return;
-            if (!parseServersJson(secure.getString(KEY_SERVERS_JSON, "[]")).isEmpty()) return;
-            secure.edit().remove(KEY_SERVERS_JSON).commit();
-        }
-        java.util.LinkedHashMap<String, SavedServer> byHost = new java.util.LinkedHashMap<>();
-        for (SavedServer s : parseLegacyServers(sp.getStringSet(KEY_SERVERS, null))) {
-            byHost.put(s.host, new SavedServer(s.host, s.share, s.user, SecretStore.seal(s.pass)));
-        }
+        // No early return that strands legacy plaintext: even when
+        // the new store already has entries, any legacy copy still
+        // present (plain string set in the backed-up main prefs, or
+        // the legacy file) is merged (new store wins per host) and
+        // then scrubbed. Only a truly legacy-free state is a no-op.
         boolean hadLegacyFile = new java.io.File(appCtx.getApplicationInfo().dataDir,
                 "shared_prefs/" + LEGACY_SECURE_NAME + ".xml").exists();
+        java.util.Set<String> plainLegacy = safeStringSet(sp, KEY_SERVERS, null);
+        boolean hadPlainLegacy = plainLegacy != null && !plainLegacy.isEmpty();
+        if (!hadLegacyFile && !hadPlainLegacy) {
+            if (secure.contains(KEY_SERVERS_JSON)) return;
+            // First run, nothing anywhere: create the empty store.
+            secure.edit().putString(KEY_SERVERS_JSON, "[]").commit();
+            return;
+        }
+        java.util.LinkedHashMap<String, SavedServer> byHost = new java.util.LinkedHashMap<>();
+        for (SavedServer s : parseServersJson(safeString(secure, KEY_SERVERS_JSON, "[]"))) {
+            byHost.put(s.host, s);
+        }
+        boolean[] sealFailed = {false};
+        for (SavedServer s : parseLegacyServers(plainLegacy)) {
+            if (byHost.containsKey(s.host)) continue;
+            String sealed = SecretStore.seal(s.pass);
+            if (sealed == null) { sealFailed[0] = true; continue; }
+            byHost.put(s.host, new SavedServer(s.host, s.share, s.user, sealed));
+        }
         if (hadLegacyFile) {
-            // v4.0.1: try the RELEASED 3.4-3.5.5 format first — the
-            // EncryptedSharedPreferences string set. The old code
-            // opened this file as a PLAIN prefs first to look for
-            // the unreleased feature-branch JSON; on a 3.5.5 install
-            // that plain open cached a plain instance for this file
-            // and the encrypted read that followed came back empty,
-            // so the Local Network card showed no saved servers.
-            // Only if the encrypted read finds nothing do we try
-            // the plain-JSON (unreleased feature-branch) format.
             java.util.Set<String> encrypted = readEncryptedLegacyServers();
             if (encrypted != null && !encrypted.isEmpty()) {
                 for (SavedServer s : parseLegacyServers(encrypted)) {
-                    byHost.put(s.host, new SavedServer(s.host, s.share, s.user, SecretStore.seal(s.pass)));
+                    if (byHost.containsKey(s.host)) continue;
+                    String sealed = SecretStore.seal(s.pass);
+                    if (sealed == null) { sealFailed[0] = true; continue; }
+                    byHost.put(s.host, new SavedServer(s.host, s.share, s.user, sealed));
                 }
             } else {
                 SharedPreferences plainOld = appCtx.getSharedPreferences(LEGACY_SECURE_NAME, Context.MODE_PRIVATE);
                 String oldJson = plainOld.getString(KEY_SERVERS_JSON, null);
                 if (oldJson != null) {
                     for (SavedServer s : parseServersJson(oldJson)) {
-                        if (!s.user.isEmpty()) byHost.put(s.host, s); // pass already sealed
+                        if (!s.user.isEmpty() && !byHost.containsKey(s.host)) {
+                            byHost.put(s.host, s); // pass already sealed
+                        }
                     }
                 }
             }
         }
-        // v4.0.1: never commit an empty store while a legacy file
-        // still exists — that would wipe the saved logins and leave
-        // the Local Network card empty with nothing to retry from.
-        // Leave the legacy file alone and try again next launch.
+        if (sealFailed[0]) {
+            // Do not scrub the legacy copies — retry next launch
+            // rather than lose the login or store it in plaintext.
+            Log.w(TAG, "server migration: encryption failed; legacy kept for retry");
+            return;
+        }
         if (byHost.isEmpty() && hadLegacyFile) {
             Log.w(TAG, "server migration found no logins but the legacy file exists; retrying next launch");
             return;
         }
-        // commit(), not apply(): the old copies must not be removed
-        // before the new store is safely on disk.
         if (secure.edit().putString(KEY_SERVERS_JSON,
                 serversToJson(new ArrayList<>(byHost.values()))).commit()) {
-            sp.edit().remove(KEY_SERVERS).apply();
+            sp.edit().remove(KEY_SERVERS).commit();
             if (hadLegacyFile) {
                 appCtx.getSharedPreferences(LEGACY_SECURE_NAME, Context.MODE_PRIVATE)
                         .edit().clear().commit();

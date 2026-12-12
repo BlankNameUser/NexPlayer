@@ -43,10 +43,13 @@ final class SecretStore {
         return stored != null && stored.startsWith(PREFIX);
     }
 
-    /** Encrypt for storage. Empty stays empty. */
+    /** Encrypt for storage. Empty stays empty. Returns null on
+     *  failure (after one retry): callers must REFUSE to store
+     *  rather than fall back to plaintext. */
     static String seal(String plain) {
         if (plain == null || plain.isEmpty()) return "";
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return plain;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null;
+        for (int attempt = 0; attempt < 2; attempt++) {
         try {
             Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
             c.init(Cipher.ENCRYPT_MODE, key());
@@ -57,9 +60,10 @@ final class SecretStore {
             System.arraycopy(ct, 0, all, iv.length, ct.length);
             return PREFIX + Base64.encodeToString(all, Base64.NO_WRAP);
         } catch (Exception e) {
-            Log.w("SecretStore", "encrypt failed; storing as-is", e);
-            return plain;
+            Log.w("SecretStore", "encrypt failed (attempt " + attempt + ")", e);
         }
+        }
+        return null;
     }
 
     /** Decrypt a stored value. A value without the prefix is

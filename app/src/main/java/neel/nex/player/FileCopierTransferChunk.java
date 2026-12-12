@@ -97,22 +97,27 @@ abstract class FileCopierTransferChunk extends FileCopierRunChunk {
         SmbjCopy dstSmbj = null;
         java.util.concurrent.atomic.AtomicLong lastReportAt =
                 new java.util.concurrent.atomic.AtomicLong(0);
+        final String signingMode = copySigningMode(activity);
         try {
             // v3.5-phone: try the SMBJ engine first — one
             // connection per SMB side, streams over it. Any
             // failure falls back to the jcifs streams below
             // (the copy still goes, only slower).
             try {
-                if (src.isSmb) srcSmbj = connectSmbjFor(src.uri, srcCreds);
-                if (destIsSmb) dstSmbj = connectSmbjFor(destFileUri, destCreds);
+                if (src.isSmb) srcSmbj = connectSmbjFor(src.uri, srcCreds, signingMode);
+                if (destIsSmb) dstSmbj = connectSmbjFor(destFileUri, destCreds, signingMode);
                 if (srcSmbj != null || dstSmbj != null) {
                     SmbjCopy probe = srcSmbj != null ? srcSmbj : dstSmbj;
                     Log.i("NexPlayer", "copy engine=smbj (sequential)"
+                            + " mode=" + probe.modeLabel()
                             + " dialect=" + probe.dialect()
+                            + " signing=" + probe.signingLabel()
                             + " maxWrite=" + probe.maxWriteSize());
                 }
             } catch (Exception e) {
-                Log.w("NexPlayer", "smbj unavailable, falling back to jcifs: " + e);
+                Log.w("NexPlayer", "smbj unavailable (mode=" + signingMode
+                        + "), falling back to jcifs signing="
+                        + SmbSigning.jcifsSigned(smb.signingMode()) + ": " + e);
                 closeSmbjCopies(new SmbjCopy[]{srcSmbj});
                 closeSmbjCopies(new SmbjCopy[]{dstSmbj});
                 srcSmbj = null;
@@ -165,6 +170,7 @@ abstract class FileCopierTransferChunk extends FileCopierRunChunk {
             final java.util.concurrent.atomic.AtomicBoolean cancelled,
             final java.util.concurrent.atomic.AtomicLong sharedCopied, final long totalBytes,
             final CopySheet progress, final long size) {
+        final String signingMode = copySigningMode(activity);
         // The source must still exist RIGHT NOW: SmbRandomAccessFile
         // opens "r" with O_CREAT, which would create an empty file
         // at the source path if it had just been deleted. A missing
@@ -207,14 +213,18 @@ abstract class FileCopierTransferChunk extends FileCopierRunChunk {
             SmbjCopy srcProbe = null;
             SmbjCopy dstProbe = null;
             try {
-                if (src.isSmb) srcProbe = connectSmbjFor(src.uri, srcCreds);
-                if (destIsSmb) dstProbe = connectSmbjFor(destFileUri, destCreds);
+                if (src.isSmb) srcProbe = connectSmbjFor(src.uri, srcCreds, signingMode);
+                if (destIsSmb) dstProbe = connectSmbjFor(destFileUri, destCreds, signingMode);
                 SmbjCopy probe = srcProbe != null ? srcProbe : dstProbe;
                 Log.i("NexPlayer", "copy engine=smbj"
+                        + " mode=" + probe.modeLabel()
                         + " dialect=" + probe.dialect()
+                        + " signing=" + probe.signingLabel()
                         + " maxWrite=" + probe.maxWriteSize());
             } catch (Exception e) {
-                Log.w("NexPlayer", "smbj unavailable, falling back to jcifs: " + e);
+                Log.w("NexPlayer", "smbj unavailable (mode=" + signingMode
+                        + "), falling back to jcifs copySigning="
+                        + SmbSigning.copySigned(signingMode) + ": " + e);
                 useSmbj = false;
             } finally {
                 closeSmbjCopies(new SmbjCopy[]{srcProbe});
@@ -260,8 +270,8 @@ abstract class FileCopierTransferChunk extends FileCopierRunChunk {
         try {
             if (useSmbj) {
                 for (int i = 0; i < workers; i++) {
-                    if (src.isSmb) srcSmbj[i] = connectSmbjFor(src.uri, srcCreds);
-                    if (destIsSmb) dstSmbj[i] = connectSmbjFor(destFileUri, destCreds);
+                    if (src.isSmb) srcSmbj[i] = connectSmbjFor(src.uri, srcCreds, signingMode);
+                    if (destIsSmb) dstSmbj[i] = connectSmbjFor(destFileUri, destCreds, signingMode);
                 }
             }
             for (int i = 0; i < workers; i++) {

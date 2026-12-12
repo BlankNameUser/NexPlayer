@@ -8,6 +8,7 @@ import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.GestureDetector;
+import android.view.ScaleGestureDetector;
 import android.view.WindowManager;
 import android.view.MotionEvent;
 import android.view.PixelCopy;
@@ -26,103 +27,15 @@ import java.io.File;
 
 /**
  * Video player powered by prebuilt libVLC (VLC 3.6.x).
- * Defaults from spec: Hardware Acceleration = Full, Audio Output =
- * AudioTrack since v7 (was OpenSL ES — see Prefs.audioOut).
- * Subtitles work exactly like VLC: embedded tracks + external .srt/.ass/.vtt
- * next to the video, passed in by BrowserActivity (EXTRA_SUBTITLES).
- *
- * v7 PLAYBACK-QUALITY FIXES (root causes, from the v6 test recording +
- * the libVLC 3.6.5 AAR, verified by decompiling it):
- *  1. REDUNDANT SUBTITLE SURFACE — v6 added its own full-screen
- *     translucent subtitle SurfaceView AND called
- *     getVLCVout().setSubtitlesView() on it. But MediaPlayer.attachViews
- *     takes a DisplayManager as its 2nd argument, not a subtitle view:
- *     VideoHelper (bytecode-verified) creates its OWN video AND subtitle
- *     SurfaceViews inside the VLCVideoLayout and calls
- *     IVLCVout.setVideoView + setSubtitlesView itself. Two full-screen
- *     translucent SurfaceViews forced SurfaceFlinger into GPU composition
- *     instead of the hardware overlay plane for the video -> dropped /
- *     stuck frames and a softer picture than stock VLC on the same file.
- *     FIX: the standalone subtitleView is DELETED (layout + code) and
- *     the setSubtitlesView call is gone; attachViews(..., true, false)
- *     lets VideoHelper own both surfaces inside VLCVideoLayout, exactly
- *     like stock VLC. (Bytecode check, VideoHelper.init: attachViews'
- *     3rd boolean (A) gates the subtitle-surface inflation; its 4th
- *     boolean (B) is NEGATED on the way into init, and init inflates a
- *     video SurfaceView when !B is true and a TextureView when !B is
- *     false — so B=false means SurfaceView (hardware overlay plane),
- *     B=true would mean TextureView (GPU composition). v6 already
- *     passed (true, false), i.e. SurfaceView + VideoHelper subtitle
- *     surface; the v6 bug was ONLY the extra standalone subtitleView
- *     and the setSubtitlesView call on top of it. A first v7 draft
- *     wrongly "fixed" this to (true, true) — TextureView — and was
- *     corrected back to (true, false) before delivery.) No other
- *     surface/view sits over the video.
- *  2. PLAY/PAUSE BACK TO BOTTOM CENTRE — small circle in the middle of
- *     the bottom icon row, like vlc_85. The centre placement was a
- *     workaround for the subtitle overlap; VideoHelper's own subtitle
- *     surface renders subtitles at the bottom of the video frame above
- *     the seek bar, as in VLC, so nothing collides any more.
- *  3. UI-THREAD BLOCK AT PLAYBACK START — v6's attachExternalSubtitles
- *     did a full SMB folder listing synchronously on the UI thread in
- *     onCreate before play() — seconds of network I/O blocking the main
- *     thread at the exact moment playback should start (the black 0:00
- *     screen in the v6 recording). FIX: BrowserActivity already lists
- *     the folder before opening the player, so it passes matching
- *     subtitle file URIs via EXTRA_SUBTITLES and the player attaches
- *     ONLY those as slaves before play. No extras -> no external
- *     subtitles (embedded tracks still work). PlayerActivity NEVER does
- *     a network folder listing any more.
- *  4. CACHING — was --network-caching=1500; router USB-disk SMB reads
- *     are bursty and 1500 ms underruns -> stalls/skips. Now
- *     --network-caching=5000 and --file-caching=3000. VlcSmb browsing
- *     is raised to 3000 ms too.
- *  5. AUDIO OUTPUT — was --aout=opensles (spec default), but stock VLC
- *     Android's default is AudioTrack and OpenSL ES is deprecated on
- *     modern Android; its clock jitter can make libVLC drop video
- *     frames to stay in sync. Prefs.audioOut() now defaults to
- *     "audiotrack" (fresh installs only; a saved choice is untouched),
- *     and Settings shows AudioTrack checked by default. OpenSL ES stays
- *     selectable. Deliberate deviation from spec point 7, recorded here.
- *  6. VIDEO STOPS ON INTERRUPT — onPause() pauses promptly and
- *     NOTHING auto-resumes it (4.1.2 Fix 4): backgroundPaused is set,
- *     the exact position is captured and the frozen frame is retained
- *     (PixelCopy overlay) so returning from Home/lock/recents shows
- *     the paused scene immediately, with a muted same-position
- *     preview redraw underneath. Playback restarts only when the
- *     user presses Play. (This supersedes the old autoPaused
- *     auto-resume.)
- *  7. TRACK-SWITCH WATCHDOG REMOVED — the v6 +150 ms seek nudge caused
- *     a visible frame skip. Only the transient-Paused auto-resume
- *     within the 300 ms switch window remains, and only when the user
- *     did not pause deliberately. No watchdog or seek runs during
- *     normal playback.
- *  8. KEPT: --avcodec-hw=any (Full acceleration), setVideoScale() only
- *     for aspect (never updateVideoSurfaces), 3 s auto-hide, tap to
- *     toggle, immersive fullscreen, no toasts.
- *  9. 4.1.3 START/RESUME JITTER — playback used to start the default
- *     track at 0:00, then switch tracks (unconditionally, even to
- *     the already-current track: decoder restart) and seek to the
- *     resume point on the first Playing event. Now :start-time and
- *     :audio-language/:sub-language media options preselect the
- *     resume point and preferred tracks before play; the post-start
- *     check switches only a track that is not already current
- *     (exact remembered name still wins), and a remembered audio
- *     pick starts muted until that check unmutes it, so no
- *     wrong-track blip is audible. See addTrackPreselectOptions
- *     for why exact-name preselection is not possible pre-play.
- *
- * v7 PLAYER UI — stock VLC faithfully (vlc_85.jpg), NexPlayer blue seek
- * bar instead of VLC orange: filename centred at top (2 lines); bottom
- * row [CC] [audio] [aspect + live Fit/Fill/16:9 label] ... centre small
- * play/pause circle ... [fullscreen-exit] [...] menu. "..." menu is a
- * dark scrollable popup with ONLY working entries (no dead Equalizer /
- * Play as audio / Pop-Up / Bookmarks / A-B repeat / chapter entries —
- * not feasible with the libVLC Java API, so they are omitted, not
- * faked). Audio & Subtitles is ONE panel with TWO COLUMNS, like VLC.
- * Double-tap seek shows "-10s (16:14)" / "+10s (16:34)" — target time
- * included. Video never moves, controls overlay with gradient scrims,
- * auto-hide after 3 s, tap to toggle, immersive fullscreen, no toasts.
+ * Full design/history notes (v7 playback-quality fixes, player UI,
+ * track preselection, retained-frame return) live in the identical
+ * header carried by the Player*Chunk files; this copy was trimmed
+ * in 5.0.2 to keep the file under the 599-line chunk limit.
+ * Gestures (5.0.2): single tap toggles controls, double-tap
+ * seeks/play-pauses, single-finger drag does nothing to the
+ * picture and never seeks, two fingers pinch-zoom about the
+ * focal point and pan the placement together, locked shows only
+ * the lock icon.
  */
 public class PlayerActivity extends PlayerLifecycleChunk {
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -295,6 +208,77 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         // (target time included, like VLC). Single-tap still works
         // because onSingleTapConfirmed only fires when the tap is NOT
         // part of a double-tap.
+        final long[] pinchEndedAt = {0L};
+        // Single-finger drag guard: a drag must NEVER seek. A drag
+        // that lifts and re-touches quickly used to trip the
+        // double-tap detector and seek +-10 s, so any stream that
+        // moved past touch slop poisons tap/double-tap handling
+        // for a short window after it ends. Seek stays on the
+        // seekbar and on genuine stationary double-taps only.
+        final float[] touchDown = {0f, 0f};
+        final boolean[] touchDragged = {false};
+        final long[] dragEndedAt = {0L};
+        final int touchSlop = android.view.ViewConfiguration.get(this)
+                .getScaledTouchSlop();
+        // Two fingers ONLY move the picture: pinch zooms about the
+        // focal point and dragging both fingers pans the placement
+        // in the same gesture. A single finger never pans (5.0.2:
+        // it used to drag the whole frame around at >1x zoom).
+        final float[] prevFocus = {0f, 0f};
+        final boolean[] hasPrevFocus = {false};
+        final ScaleGestureDetector pinch = new ScaleGestureDetector(this,
+                new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                    @Override public boolean onScaleBegin(ScaleGestureDetector d) {
+                        prevFocus[0] = d.getFocusX();
+                        prevFocus[1] = d.getFocusY();
+                        hasPrevFocus[0] = true;
+                        return true;
+                    }
+                    @Override public boolean onScale(ScaleGestureDetector d) {
+                        float focusX = d.getFocusX(), focusY = d.getFocusY();
+                        if (!hasPrevFocus[0]) {
+                            prevFocus[0] = focusX; prevFocus[1] = focusY;
+                            hasPrevFocus[0] = true;
+                        }
+                        float dx = focusX - prevFocus[0];
+                        float dy = focusY - prevFocus[1];
+                        prevFocus[0] = focusX; prevFocus[1] = focusY;
+                        if (locked) return true;
+                        // Pinch out zooms in (past Fill cover if
+                        // wanted); pinch in back to 1.0 resets pan.
+                        float oldZoom = userZoom;
+                        float newZoom = Math.max(1f, Math.min(3f,
+                                oldZoom * d.getScaleFactor()));
+                        if (newZoom <= 1.01f) {
+                            userZoom = 1f; userPanX = 0f; userPanY = 0f;
+                        } else {
+                            // Effective scale (clamped), so hitting
+                            // the 1x/3x limit never jumps the pan;
+                            // at the limit the focal drag still pans.
+                            float s = oldZoom > 0f ? newZoom / oldZoom : 1f;
+                            userPanX += dx;
+                            userPanY += dy;
+                            // Zoom about the focal point, not the
+                            // centre: the picture point under the
+                            // fingers stays under the fingers.
+                            float cx = tapOverlay.getWidth() / 2f;
+                            float cy = tapOverlay.getHeight() / 2f;
+                            userPanX = (focusX - cx)
+                                    - ((focusX - cx) - userPanX) * s;
+                            userPanY = (focusY - cy)
+                                    - ((focusY - cy) - userPanY) * s;
+                            userZoom = newZoom;
+                        }
+                        applyUserZoom();
+                        return true;
+                    }
+                    @Override public void onScaleEnd(ScaleGestureDetector d) {
+                        hasPrevFocus[0] = false;
+                        pinchEndedAt[0] = System.currentTimeMillis();
+                        if (!locked) showCenterChip(
+                                "Zoom " + Math.round(userZoom * 100) + "%", 0, 900);
+                    }
+                });
         final GestureDetector gestures = new GestureDetector(this,
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override public boolean onDown(MotionEvent e) {
@@ -302,12 +286,33 @@ public class PlayerActivity extends PlayerLifecycleChunk {
                         // the rest of the gesture (double-tap would break).
                         return true;
                     }
+                    @Override public boolean onScroll(MotionEvent e1, MotionEvent e2,
+                            float distanceX, float distanceY) {
+                        // Single-finger drag does NOTHING to the
+                        // picture (no pan, no seek); placement is
+                        // two-finger only, in the pinch listener.
+                        // Consume every scroll so a drag never
+                        // seeks and never falls through.
+                        return true;
+                    }
+                    @Override public boolean onFling(MotionEvent e1,
+                            MotionEvent e2, float velocityX, float velocityY) {
+                        // A fling is a drag, never a seek.
+                        return true;
+                    }
                     @Override public boolean onSingleTapConfirmed(MotionEvent e) {
-                        if (!locked) toggleControls();
+                        if (System.currentTimeMillis() - pinchEndedAt[0] < 350) return true;
+                        if (System.currentTimeMillis() - dragEndedAt[0] < 400) return true;
+                        if (locked) showLockTemporarily();
+                        else toggleControls();
                         return true;
                     }
                     @Override public boolean onDoubleTap(MotionEvent e) {
-                        if (locked) return true;
+                        if (locked) { showLockTemporarily(); return true; }
+                        // Second touch right after a drag/pinch is
+                        // its tail, not a double-tap seek.
+                        if (System.currentTimeMillis() - dragEndedAt[0] < 500) return true;
+                        if (System.currentTimeMillis() - pinchEndedAt[0] < 500) return true;
                         if (tapOverlay == null) return true;
                         float x = e.getX();
                         int w = tapOverlay.getWidth();
@@ -318,9 +323,40 @@ public class PlayerActivity extends PlayerLifecycleChunk {
                         return true;
                     }
                 });
+        // No single-finger pan state at all (5.0.2): one finger
+        // only feeds the drag guard below — a drag moves nothing,
+        // never seeks, and poisons tap/double-tap briefly so its
+        // tail cannot seek either. Lifting one pinch finger does
+        // NOT hand the gesture to the remaining finger.
         tapOverlay.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent event) {
-                return gestures.onTouchEvent(event);
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        touchDown[0] = event.getX();
+                        touchDown[1] = event.getY();
+                        touchDragged[0] = false;
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        if (event.getPointerCount() == 1
+                                && Math.hypot(event.getX() - touchDown[0],
+                                        event.getY() - touchDown[1]) > touchSlop) {
+                            touchDragged[0] = true;
+                        }
+                        break;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (touchDragged[0]) {
+                            dragEndedAt[0] = System.currentTimeMillis();
+                            // Drag end may keep controls alive /
+                            // flash the lock icon — nothing else.
+                            if (locked) showLockTemporarily();
+                            else pokeControls();
+                        }
+                        touchDragged[0] = false;
+                        break;
+                }
+                pinch.onTouchEvent(event);
+                return gestures.onTouchEvent(event) || pinch.isInProgress();
             }
         });
         // The progress updater is started in onResume / stopped in
@@ -382,7 +418,7 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         // No extra -> Prefer SMB 1, except an external open, which
         // is never SMB.
         if (intent.hasExtra(EXTRA_SMB_FORCE_V1)) {
-            forceSmb1 = intent.getBooleanExtra(EXTRA_SMB_FORCE_V1, true);
+            forceSmb1 = intent.getBooleanExtra(EXTRA_SMB_FORCE_V1, false);
         } else {
             forceSmb1 = !externalOpen && prefs != null && prefs.preferSmb1();
         }

@@ -65,28 +65,27 @@ import java.util.EnumSet;
 public class SmbjCopy implements Closeable {
     private static final String TAG = "NexPlayer";
 
-    /** One shared config: the 8 MB buffer lets the negotiated max
+    /** Shared configs: the 8 MB buffer lets the negotiated max
      *  be the only cap on request size (Samba negotiates 8 MB;
      *  the Share splits a write at min(config, negotiated)).
-     *
-     *  v3.5.3 — SIGNING OFF, dialects pinned to SMB 2.1. SMBJ
-     *  signs every packet by default (signingEnabled=true), and
-     *  the router's Samba advertises signing, so 3.5/3.5.1/3.5.2
-     *  paid an HMAC-SHA256 over every packet on BOTH the phone
-     *  and the router's weak CPU — the likely hidden tax behind
-     *  the upload stalling at 32-33 while CX reaches 39 (jcifs
-     *  has had signing off since 3.4, and CX does not sign
-     *  against a home Samba either). SMBJ refuses to disable
-     *  signing for SMB3.x dialects (its builder throws), so the
-     *  dialects are pinned to SMB 2.1 — which still supports
-     *  multi-credit large I/O (that arrived in 2.1) and is
-     *  offered by the router. Same tradeoff as the jcifs
-     *  "signing off" decision: no integrity protection on the
-     *  user's own home LAN, credentials still NTLM. If the
-     *  server ever REQUIRED signing, the connect would fail and
-     *  FileCopier falls back to jcifs (which also has signing
-     *  off) — the failure mode is identical to before. */
-    private static final SmbConfig CONFIG = SmbConfig.builder()
+     *  Which one a copy uses is the SMB signing mode's copy
+     *  decision (SmbSigning.copySigned): Sign On copies signed
+     *  (SMB 3.1.1/3.0.2/3.0/2.1, signing enabled); Sign Off and
+     *  Smart Signing copy unsigned on the SMB 2.1 fast path.
+     *  Workers (16) and chunk size (512 KB) are the same in
+     *  every mode. In Sign On, an unsigned retry happens ONLY
+     *  when negotiation itself fails, and is logged loudly, so
+     *  a signed-mode copy is never silently unsigned. */
+    private static final SmbConfig CONFIG_SIGNED = SmbConfig.builder()
+            .withBufferSize(8 * 1024 * 1024)
+            .withDialects(SMB2Dialect.SMB_3_1_1, SMB2Dialect.SMB_3_0_2,
+                    SMB2Dialect.SMB_3_0, SMB2Dialect.SMB_2_1)
+            .withSigningEnabled(true)
+            .build();
+
+    /** Unsigned SMB 2.1 fast path (Sign Off / Smart copy, and
+     *  the logged negotiation-failure fallback in Sign On). */
+    private static final SmbConfig CONFIG_UNSIGNED = SmbConfig.builder()
             .withBufferSize(8 * 1024 * 1024)
             .withDialects(SMB2Dialect.SMB_2_1)
             .withSigningEnabled(false)
@@ -96,24 +95,94 @@ public class SmbjCopy implements Closeable {
     private final Connection connection;
     private final Session session;
     private final DiskShare share;
+    /** True when this connection negotiated with signing on. */
+    private final boolean signed;
+    /** True only for the Sign On negotiation-failure retry. */
+    private final boolean fallback;
+    /** The signing mode this copy was started under. */
+    private final String mode;
 
     private SmbjCopy(SMBClient client, Connection connection,
-                     Session session, DiskShare share) {
+                     Session session, DiskShare share, boolean signed,
+                     boolean fallback, String mode) {
         this.client = client;
         this.connection = connection;
         this.session = session;
         this.share = share;
+        this.signed = signed;
+        this.fallback = fallback;
+        this.mode = mode;
     }
 
-    /** Connects to one share. Throws IOException on ANY failure —
-     *  the caller falls back to jcifs. Never returns a half-open
-     *  connection: a failed connect closes everything it opened. */
+    /** "signed", "unsigned" or "UNSIGNED-fallback" — for copy
+     *  log lines, so a speed measurement always says which
+     *  path actually produced it. */
+    public String signingLabel() {
+        if (signed) return "signed";
+        return fallback ? "UNSIGNED-fallback" : "unsigned";
+    }
+
+    /** The signing mode in effect for this connection. */
+    public String modeLabel() { return mode; }
+
+    /** Negotiation (client.connect) itself failed — the ONLY
+     *  failure Sign On may retry unsigned. An auth or share
+     *  failure after a successful negotiate is a real failure
+     *  and must surface, never downgrade silently. */
+    private static final class NegotiationFailed extends IOException {
+        NegotiationFailed(Throwable cause) { super(String.valueOf(cause), cause); }
+    }
+
+    /** Connects to one share under a signing mode (SmbSigning).
+     *  Sign On: signed config, unsigned SMB 2.1 retry ONLY on
+     *  negotiation failure (logged). Sign Off / Smart: unsigned
+     *  SMB 2.1 fast path directly. Throws IOException on failure
+     *  — the caller then falls back to jcifs. Never returns a
+     *  half-open connection. Every outcome logs mode + dialect
+     *  + signing actually used. */
     public static SmbjCopy connect(String host, String shareName,
-                                   String user, String pass) throws IOException {
-        SMBClient client = new SMBClient(CONFIG);
+                                   String user, String pass,
+                                   String signingMode) throws IOException {
+        String mode = SmbSigning.normalize(signingMode);
+        if (!SmbSigning.copySigned(mode)) {
+            SmbjCopy c = connectWith(CONFIG_UNSIGNED, false, false, mode,
+                    host, shareName, user, pass);
+            NexLog.note("smbj connect mode=" + mode + " dialect=" + c.dialect()
+                    + " signing=" + c.signingLabel()
+                    + " host=" + host + " share=" + shareName);
+            return c;
+        }
+        try {
+            SmbjCopy c = connectWith(CONFIG_SIGNED, true, false, mode,
+                    host, shareName, user, pass);
+            NexLog.note("smbj connect mode=" + mode + " dialect=" + c.dialect()
+                    + " signing=" + c.signingLabel()
+                    + " host=" + host + " share=" + shareName);
+            return c;
+        } catch (NegotiationFailed negotiationFail) {
+            NexLog.survived("smbj SIGNED negotiation failed (mode=" + mode
+                    + "), retrying UNSIGNED SMB2.1 fallback host=" + host
+                    + " share=" + shareName, negotiationFail);
+            SmbjCopy c = connectWith(CONFIG_UNSIGNED, false, true, mode,
+                    host, shareName, user, pass);
+            NexLog.note("smbj connect mode=" + mode + " dialect=" + c.dialect()
+                    + " signing=" + c.signingLabel()
+                    + " host=" + host + " share=" + shareName);
+            return c;
+        }
+    }
+
+    private static SmbjCopy connectWith(SmbConfig config, boolean signed,
+                                        boolean fallback, String mode,
+                                        String host, String shareName,
+                                        String user, String pass)
+            throws IOException {
+        SMBClient client = new SMBClient(config);
         Connection connection = null;
+        boolean negotiating = true;
         try {
             connection = client.connect(host);
+            negotiating = false;
             Session session;
             try {
                 session = connection.authenticate(
@@ -124,10 +193,12 @@ public class SmbjCopy implements Closeable {
                         new AuthenticationContext(user, pass.toCharArray(), "WORKGROUP"));
             }
             DiskShare share = (DiskShare) session.connectShare(shareName);
-            return new SmbjCopy(client, connection, session, share);
+            return new SmbjCopy(client, connection, session, share,
+                    signed, fallback, mode);
         } catch (Exception e) {
             try { if (connection != null) connection.close(); } catch (Exception ignored) {}
             try { client.close(); } catch (Exception ignored) {}
+            if (negotiating) throw new NegotiationFailed(e);
             throw new IOException("smbj connect " + host + "/" + shareName
                     + " failed: " + e, e);
         }

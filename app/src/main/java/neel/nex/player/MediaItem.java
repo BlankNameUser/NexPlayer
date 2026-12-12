@@ -88,7 +88,7 @@ public class MediaItem {
      *  name; the humanized form survives only for search matching
      *  (humanizedName) and inside shortName(). */
     public String displayName() {
-        return name == null ? "" : name;
+        return name == null ? "" : SecUtil.sanitizeDisplay(name);
     }
 
     private String humanizedCache;
@@ -133,7 +133,7 @@ public class MediaItem {
      *  label is never changed — this only shortens it for display. */
     public static String shortName(String rawName) {
         if (rawName == null) return "";
-        String human = new MediaItem(rawName, "", true, false, 0).humanizedName();
+        String human = new MediaItem(SecUtil.sanitizeDisplay(rawName), "", true, false, 0).humanizedName();
         String[] words = human.split(" ");
         StringBuilder sb = new StringBuilder();
         for (String w : words) {

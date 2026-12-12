@@ -43,9 +43,14 @@ final class HiddenPaths {
         path = path.replace('\\', '/');
         for (String raw : path.split("/")) {
             if (raw.isEmpty()) continue;
-            String seg = percentDecode(raw);
-            if (seg.startsWith(".") && !seg.equals(".") && !seg.equals("..")) {
-                return true;
+            // Decode, then re-split: "%2e.hidden", "a%2f.hidden"
+            // and "%252ehidden"-style encodings must not smuggle
+            // a dot segment past the check.
+            String seg = percentDecode(percentDecode(raw));
+            for (String sub : seg.replace('\\', '/').split("/")) {
+                if (sub.startsWith(".") && !sub.equals(".") && !sub.equals("..")) {
+                    return true;
+                }
             }
         }
         return false;

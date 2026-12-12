@@ -179,13 +179,12 @@ abstract class ApkDiagChunk {
 
     /** v1.5: one diagnostics line. Never call with a password. */
     protected static void diag(String line) {
-        diagLines.append(line).append('\n');
+        diagLines.append(SecUtil.redact(line)).append('\n');
     }
 
     /** v1.5: "Class: message" for an exception (message may be null). */
     protected static String errText(Exception e) {
-        String m = e.getMessage();
-        return e.getClass().getSimpleName() + (m == null ? "" : ": " + m);
+        return SecUtil.redactError(e);
     }
 
     /** v1.5: split a smb:// URI (credentials stripped) into
@@ -241,11 +240,15 @@ abstract class ApkDiagChunk {
         b.append('\n').append(diagLines.toString());
         b.append("\nSaved servers in Prefs: ").append(savedHosts(activity)).append('\n');
         boolean preferSmb1 = false;
-        try { preferSmb1 = new Prefs(activity).preferSmb1(); } catch (Exception ignored) {}
-        b.append("JCIFS: ").append(SmbClient.jcifsConfigSummary(preferSmb1)).append('\n');
+        String signingMode = SmbSigning.DEFAULT;
+        try {
+            Prefs p = new Prefs(activity);
+            preferSmb1 = p.preferSmb1();
+            signingMode = p.smbSigningMode();
+        } catch (Exception ignored) {}
+        b.append("JCIFS: ").append(SmbClient.jcifsConfigSummary(preferSmb1, signingMode)).append('\n');
         b.append("\nNo password is shown here or saved anywhere.\n");
-        b.append("Photo this screen, or open Downloads/NexPlayer-apk-diagnostics.txt\n");
-        return b.toString();
+        return SecUtil.redact(b.toString());
     }
 
     /** v1.5: show the diagnostics on the TV — scrollable, D-pad
@@ -285,56 +288,15 @@ abstract class ApkDiagChunk {
         });
     }
 
-    /** v1.5: the same diagnostics as a plain-text file in the public
-     *  Downloads folder (overwritten on each attempt). Falls back to
-     *  the app-private Downloads dir. No passwords in it. */
+    /** M7: diagnostics go to PRIVATE storage only (filesDir/
+     *  diagnostics), redacted — never public Downloads or
+     *  external storage. Clear-cache deletes them. */
     protected static void writeDiagFile(Activity activity, String text) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentResolver resolver = activity.getContentResolver();
-                Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-                // Delete any previous diagnostics file with this name,
-                // so the file always holds the latest attempt.
-                try {
-                    Cursor c = resolver.query(collection,
-                            new String[]{MediaStore.MediaColumns._ID},
-                            MediaStore.MediaColumns.DISPLAY_NAME + "=?",
-                            new String[]{"NexPlayer-apk-diagnostics.txt"}, null);
-                    if (c != null) {
-                        try {
-                            while (c.moveToNext()) {
-                                long id = c.getLong(0);
-                                resolver.delete(ContentUris.withAppendedId(collection, id),
-                                        null, null);
-                            }
-                        } finally { c.close(); }
-                    }
-                } catch (Exception ignored) {}
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.MediaColumns.DISPLAY_NAME,
-                        "NexPlayer-apk-diagnostics.txt");
-                values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
-                values.put(MediaStore.MediaColumns.RELATIVE_PATH,
-                        Environment.DIRECTORY_DOWNLOADS);
-                Uri uri = resolver.insert(collection, values);
-                if (uri != null) {
-                    OutputStream out = resolver.openOutputStream(uri);
-                    if (out != null) {
-                        try { out.write(text.getBytes("UTF-8")); } finally { out.close(); }
-                        return;
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "diag file to public Downloads failed: " + errText(e));
-        }
-        try {
-            File dir = activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-            if (dir != null) {
-                File f = new File(dir, "NexPlayer-apk-diagnostics.txt");
-                FileOutputStream out = new FileOutputStream(f);
-                try { out.write(text.getBytes("UTF-8")); } finally { out.close(); }
-            }
+            File f = SecUtil.diagnosticsFile(activity);
+            FileOutputStream out = new FileOutputStream(f);
+            try { out.write(SecUtil.redact(text).getBytes("UTF-8")); }
+            finally { out.close(); }
         } catch (Exception ignored) {}
     }
 

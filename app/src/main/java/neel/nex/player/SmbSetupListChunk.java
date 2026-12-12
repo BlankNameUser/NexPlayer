@@ -76,7 +76,11 @@ abstract class SmbSetupListChunk extends SmbSetupStateChunk {
         EditText etUser = findViewById(R.id.etUser);
         EditText etPass = findViewById(R.id.etPass);
         if (etUser != null && etUser.getText().toString().isEmpty()) etUser.setText(saved[0]);
-        if (etPass != null && etPass.getText().toString().isEmpty()) etPass.setText(saved[1]);
+        // Password is never prefilled into the field: a placeholder
+        // says one is saved, blank on Connect keeps it.
+        if (etPass != null && etPass.getText().toString().isEmpty()) {
+            etPass.setHint(R.string.smb_pass_saved_hint);
+        }
     }
 
     /** v12: refresh the "Saved login" markers on the server rows. */

@@ -82,9 +82,17 @@ abstract class PrefsServersChunk extends PrefsFavoritesChunk {
             if (!s.host.equals(host)) kept.add(s);
         }
         if (adding) {
-            kept.add(new SavedServer(host, share, user, SecretStore.seal(pass)));
+            String sealed = SecretStore.seal(pass);
+            if (sealed == null) {
+                // Encryption failed: refuse to store plaintext.
+                // Any existing login for this host is kept as-is.
+                Log.w(TAG, "password encryption failed; login not saved");
+                return;
+            }
+            kept.add(new SavedServer(host, share, user, sealed));
         }
         writeServers(kept);
+        if (adding) SecUtil.recordNetworkIdentity(appCtx, host);
     }
 
 
@@ -117,7 +125,7 @@ abstract class PrefsServersChunk extends PrefsFavoritesChunk {
     protected int purgeLegacyServers(DataWipe.KeyMatcher hostMatcher) {
         int removed = 0;
         // Pre-3.4 plain string set in the main prefs file.
-        Set<String> plain = sp.getStringSet(KEY_SERVERS, null);
+        Set<String> plain = safeStringSet(sp, KEY_SERVERS, null);
         if (plain != null && !plain.isEmpty()) {
             Set<String> kept = new HashSet<>();
             for (String e : plain) {
@@ -227,7 +235,7 @@ abstract class PrefsServersChunk extends PrefsFavoritesChunk {
         if (hostMatcher == null) return 0;
         Set<String> kept = new HashSet<>();
         int removed = 0;
-        for (String e : sp.getStringSet(KEY_SAVED_SHARES, new HashSet<>())) {
+        for (String e : safeStringSet(sp, KEY_SAVED_SHARES, new HashSet<>())) {
             String host = e == null ? "" : e.split("\\|", -1)[0];
             if (hostMatcher.matches(host)) removed++;
             else kept.add(e);
@@ -267,10 +275,31 @@ abstract class PrefsServersChunk extends PrefsFavoritesChunk {
         // restored as main. Deliberate clears scrub the backup
         // (see writeServers / removeServersMatching), so an empty
         // main with a non-empty backup means the main was lost.
-        String raw = secure.getString(KEY_SERVERS_JSON, "[]");
+        String raw = safeString(secure, KEY_SERVERS_JSON, "[]");
         String resolved = JsonBackupChunk.resolveArray(
-                raw, secure.getString(KEY_SERVERS_JSON_BAK, null), true);
+                raw, safeString(secure, KEY_SERVERS_JSON_BAK, null), true);
         if (!resolved.equals(raw)) {
+            secure.edit().putString(KEY_SERVERS_JSON, resolved).apply();
+        }
+        // Re-seal any legacy plaintext password on read, so it
+        // does not sit unencrypted in the store indefinitely.
+        java.util.List<SavedServer> parsed =
+                PrefsMigrationChunk.parseServersJson(resolved);
+        boolean dirty = false;
+        java.util.List<SavedServer> resealed = new java.util.ArrayList<>();
+        for (SavedServer s : parsed) {
+            if (!s.pass.isEmpty() && !SecretStore.isSealed(s.pass)) {
+                String sealed = SecretStore.seal(s.pass);
+                if (sealed != null) {
+                    resealed.add(new SavedServer(s.host, s.share, s.user, sealed));
+                    dirty = true;
+                    continue;
+                }
+            }
+            resealed.add(s);
+        }
+        if (dirty) {
+            resolved = PrefsMigrationChunk.serversToJson(resealed);
             secure.edit().putString(KEY_SERVERS_JSON, resolved).apply();
         }
         return resolved;
@@ -279,7 +308,7 @@ abstract class PrefsServersChunk extends PrefsFavoritesChunk {
     /** Scrub matching hosts from the servers backup. */
     protected void scrubServersBak(DataWipe.KeyMatcher hostMatcher) {
         if (hostMatcher == null) return;
-        String bak = secure.getString(KEY_SERVERS_JSON_BAK, null);
+        String bak = safeString(secure, KEY_SERVERS_JSON_BAK, null);
         if (bak == null) return;
         secure.edit().putString(KEY_SERVERS_JSON_BAK,
                 JsonBackupChunk.scrubServerArray(bak, hostMatcher)).apply();
@@ -299,7 +328,7 @@ abstract class PrefsServersChunk extends PrefsFavoritesChunk {
             ed.putString(KEY_SERVERS_JSON_BAK, "[]");
         } else {
             String candidate = JsonBackupChunk.backupCandidateArray(
-                    secure.getString(KEY_SERVERS_JSON, null));
+                    safeString(secure, KEY_SERVERS_JSON, null));
             if (candidate != null) {
                 final java.util.Set<String> keptHosts =
                         new java.util.HashSet<>();

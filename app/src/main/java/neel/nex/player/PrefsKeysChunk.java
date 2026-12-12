@@ -99,6 +99,7 @@ abstract class PrefsKeysChunk {
     public static final String KEY_SUB_BOLD = "sub_bold"; // default false
     public static final String KEY_CUSTOM_VLC = "custom_vlc"; // free-text libVLC options, one per line
     public static final String KEY_VERBOSE = "verbose_logs"; // default false
+    public static final String KEY_SMB_SIGNING = "smb_signing_mode"; // "off"/"on"/"smart" (SmbSigning), default smart
     // v10: servers found by earlier scans, for instant discovery.
     // Entries "name|ip" — shown immediately while a fresh scan runs.
     public static final String KEY_CACHED_SERVERS = "cached_servers";
@@ -108,6 +109,29 @@ abstract class PrefsKeysChunk {
     protected final SharedPreferences sp;
     protected final Context appCtx;
     protected final SharedPreferences secure;
+
+    // Typed getters that survive a wrong-typed stored value
+    // (restored/tampered prefs): ClassCastException -> default.
+    protected static String safeString(SharedPreferences p, String k, String def) {
+        try { String v = p.getString(k, def); return v == null ? def : v; }
+        catch (Exception e) { return def; }
+    }
+    protected static boolean safeBoolean(SharedPreferences p, String k, boolean def) {
+        try { return p.getBoolean(k, def); } catch (Exception e) { return def; }
+    }
+    protected static int safeInt(SharedPreferences p, String k, int def) {
+        try { return p.getInt(k, def); } catch (Exception e) { return def; }
+    }
+    protected static long safeLong(SharedPreferences p, String k, long def) {
+        try { return p.getLong(k, def); } catch (Exception e) { return def; }
+    }
+    protected static java.util.Set<String> safeStringSet(
+            SharedPreferences p, String k, java.util.Set<String> def) {
+        try {
+            java.util.Set<String> v = p.getStringSet(k, def);
+            return v == null ? def : v;
+        } catch (Exception e) { return def; }
+    }
 
     public PrefsKeysChunk(Context ctx) {
         appCtx = ctx.getApplicationContext();

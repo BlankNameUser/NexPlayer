@@ -132,6 +132,19 @@ abstract class AudioEngineChunk extends AudioQueueChunk {
         if (smbDomain != null && !smbDomain.isEmpty()) {
             options.add("--smb-domain=" + smbDomain);
         }
+        // Same verbose set as the video player: --file-logging is
+        // the switch, --logfile only names the file, and
+        // --verbose=-1 makes the higher-ranked Android logcat
+        // logger refuse so the file logger is selected
+        // (--log-verbose=3 sets the file log's verbosity).
+        // Without this no vlc.log is ever written.
+        if (prefs.verboseLogs()) {
+            options.add("--verbose=-1");
+            options.add("--file-logging");
+            options.add("--logmode=text");
+            options.add("--log-verbose=3");
+            options.add("--logfile=" + new File(getCacheDir(), "vlc.log").getAbsolutePath());
+        }
         return options;
     }
 
@@ -245,7 +258,10 @@ abstract class AudioEngineChunk extends AudioQueueChunk {
                     }
                     break;
                 case MediaPlayer.Event.EncounteredError:
-                    if (!smbRetryDone && playUri != null && playUri.startsWith("smb://")) {
+                    // Upward SMB1->SMB2/3 retry always; downward to SMB1
+                    // only when Prefer SMB 1 is ON (no silent downgrade).
+                    if (!smbRetryDone && playUri != null && playUri.startsWith("smb://")
+                            && (forceSmb1 || (prefs != null && prefs.preferSmb1()))) {
                         smbRetryDone = true;
                         forceSmb1 = !forceSmb1;
                         seekedToResume = false;

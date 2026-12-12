@@ -72,5 +72,5 @@ abstract class SmbSetupStateChunk extends ThemedActivity {
     /** 4.5.0: DataWipe generation when the pending login was
      *  obtained (see BrowserActivity.credGen). */
     protected long credGen = DataWipe.generation();
-    protected final SmbClient smb = new SmbClient();
+    protected SmbClient smb; // H1: built in onCreate with Context
 }

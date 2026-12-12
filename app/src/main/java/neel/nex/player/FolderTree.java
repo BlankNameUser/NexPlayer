@@ -54,7 +54,16 @@ public final class FolderTree {
     public static boolean isSafeName(String name) {
         if (name == null || name.isEmpty()) return false;
         if (name.equals(".") || name.equals("..")) return false;
-        return name.indexOf('/') < 0 && name.indexOf('\\') < 0 && name.indexOf('\0') < 0;
+        if (SecUtil.hasBidiControls(name)) return false;
+        if (name.indexOf('/') >= 0 || name.indexOf('\\') >= 0
+                || name.indexOf('\0') >= 0) return false;
+        // A still-encoded name ("%2e%2e", "a%2fb") is refused too:
+        // some layer downstream might decode it into navigation.
+        // (Destination joining re-encodes '%' anyway — defence in
+        // depth, and such a name is never a real media file.)
+        String decoded = decodeName(name);
+        return !decoded.equals(".") && !decoded.equals("..")
+                && decoded.indexOf('/') < 0 && decoded.indexOf('\\') < 0;
     }
 
     /** v3.4: a relative path ("a/b/c.mkv") whose every segment is a

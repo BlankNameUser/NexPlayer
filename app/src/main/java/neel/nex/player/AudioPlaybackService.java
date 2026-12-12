@@ -80,6 +80,7 @@ public class AudioPlaybackService extends AudioNotifyChunk {
     @Override protected AudioPlaybackService selfAudioPlaybackService() { return this; }
     @Override public void onCreate() {
         super.onCreate();
+        liveInstance = this;
         prefs = new Prefs(this);
         history = new HistoryStore(this);
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -167,6 +168,7 @@ public class AudioPlaybackService extends AudioNotifyChunk {
     }
 
     @Override public void onDestroy() {
+        if (liveInstance == this) liveInstance = null;
         super.onDestroy();
         mainHandler.removeCallbacks(autoSaveRunnable);
         cancelSleepTimerInternal(false);

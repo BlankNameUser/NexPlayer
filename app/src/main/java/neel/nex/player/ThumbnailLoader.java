@@ -94,7 +94,7 @@ public class ThumbnailLoader {
     }
 
     private final File diskDir;
-    private final SmbClient smb = new SmbClient();
+    private final SmbClient smb;
     private final Context appCtx;
     /** v12: video resolution label per URI ("4K"/"1080p"/"720p"/"SD"),
      *  read from the same MediaMetadataRetriever that extracts the
@@ -214,13 +214,13 @@ public class ThumbnailLoader {
     private Bitmap loadBackground(MediaItem item, String user, String pass, long gen) {
         if (item.isSmb) {
             if (resolutionFor(item.uri) == null && !DataWipe.isStale(item.uri, gen)) {
-                readResolutionSidecar(diskFile(item.uri), item.uri);
+                readResolutionSidecar(diskFile(cacheKeyFor(item)), item.uri);
             }
             if (resolutionFor(item.uri) == null) {
                 try {
                     int[] dims = VlcSmb.videoDimensions(appCtx, item.uri, user, pass);
                     if (dims != null && !DataWipe.isStale(item.uri, gen)) {
-                        cacheResolutionLabel(dims[0], dims[1], item.uri, diskFile(item.uri));
+                        cacheResolutionLabel(dims[0], dims[1], item.uri, diskFile(cacheKeyFor(item)));
                     }
                 } catch (Exception ignored) {}
             }
@@ -244,6 +244,7 @@ public class ThumbnailLoader {
         // Application context only: queued loads on the shared pool
         // must never keep a finished Activity alive.
         appCtx = ctx.getApplicationContext();
+        smb = new SmbClient(appCtx);
         if (sharedMemCache == null) {
             int maxMem = (int) (Runtime.getRuntime().maxMemory() / 1024);
             sharedMemCache = new LruCache<String, Bitmap>(Math.min(maxMem / 8, 8 * 1024)) {
@@ -301,7 +302,8 @@ public class ThumbnailLoader {
     public void load(final MediaItem item, final ImageView view, final String user, final String pass,
                      final Runnable onSuccess, final TextView placeholderEmoji) {
         view.setTag(item.uri);
-        Bitmap cached = memCache.get(item.uri);
+        final String cacheKey = cacheKeyFor(item);
+        Bitmap cached = memCache.get(cacheKey);
         if (cached != null) {
             if (item.uri.equals(view.getTag())) {
                 if (placeholderEmoji != null) placeholderEmoji.setVisibility(View.GONE);
@@ -356,7 +358,7 @@ public class ThumbnailLoader {
                 // 4.5.0: forgotten/cleared while loading — never
                 // re-cache or show the stale frame/badge.
                 final boolean stale = DataWipe.isStale(item.uri, gen);
-                if (bmp != null && !stale) memCache.put(item.uri, bmp);
+                if (bmp != null && !stale) memCache.put(cacheKey, bmp);
                 removePending(key, waiters);
                 if (stale) return;
                 MAIN.post(new Runnable() {
@@ -404,7 +406,7 @@ public class ThumbnailLoader {
 
     private Bitmap generate(MediaItem item, String user, String pass, long gen) {
         try {
-            File disk = diskFile(item.uri);
+            File disk = diskFile(cacheKeyFor(item));
             if (disk.exists()) {
                 Bitmap b = BitmapFactory.decodeFile(disk.getAbsolutePath());
                 // v8/v9: a previously cached BLACK or UNIFORM-GREY frame
@@ -549,6 +551,19 @@ public class ThumbnailLoader {
 
     private File diskFile(String uri) {
         return new File(diskDir, diskFileName(uri));
+    }
+
+    /** Cache identity includes size and (local) mtime when
+     *  available, so a replaced file does not inherit the old
+     *  frame. Unknown size/mtime contribute 0. */
+    static String cacheKeyFor(MediaItem item) {
+        long mtime = 0;
+        if (item != null && !item.isSmb && item.uri != null) {
+            try { mtime = new File(item.uri).lastModified(); }
+            catch (Exception ignored) {}
+        }
+        return (item == null ? "" : item.uri) + "|"
+                + (item == null ? 0 : item.size) + "|" + mtime;
     }
 
     /** 4.5.0: "<md5(uri)>.<host-tag>.jpg" — the tag (DataWipe) is

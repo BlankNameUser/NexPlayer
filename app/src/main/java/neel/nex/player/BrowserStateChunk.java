@@ -124,7 +124,7 @@ abstract class BrowserStateChunk extends ThemedActivity {
     /** 4.1: the ⋮ menu and its actions. */
     ItemMenu itemMenu;
     HistoryStore history;
-    final SmbClient smb = new SmbClient();
+    SmbClient smb; // H1: built in onCreate with Context (Prefer SMB 1)
     protected ItemSource itemSource;
     SelectionManager selection; // package-visible: SearchFilter prunes through it
     protected SearchFilter searchFilter;

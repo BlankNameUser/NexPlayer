@@ -194,7 +194,8 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
         player.attachViews(videoLayout, null, true, false);
         observeVideoSurface();
         try {
-            player.setVideoScale(MediaPlayer.ScaleType.SURFACE_BEST_FIT);
+            resetUserZoom();
+            applyAspectMode();
         } catch (Exception ignored) {}
 
         player.setEventListener(new MediaPlayer.EventListener() {
@@ -334,15 +335,17 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
                         break;
                     case MediaPlayer.Event.EncounteredError:
                         // v8/v9: one retry with the OTHER SMB mode before
-                        // giving up. If playback was tried over SMB1 and
-                        // errored, the server may really want SMB2/3 —
-                        // and vice versa. Only for SMB URIs, only once.
+                        // giving up. SMB1 -> SMB2/3 (upward) is always
+                        // allowed; SMB2/3 -> SMB1 (downward, unsigned,
+                        // credentials) only when Prefer SMB 1 is ON —
+                        // never a silent downgrade. SMB URIs, once.
                         // v9: startPlayback() itself rebuilds the engine
                         // with the safe construction (full set, then
                         // minimal set), so this retry reuses it.
                         if (isFinishing() || isDestroyed()) break;
                         clearReturnFrame();
-                        if (!smbRetryDone && playUri != null && playUri.startsWith("smb://")) {
+                        if (!smbRetryDone && playUri != null && playUri.startsWith("smb://")
+                                && (forceSmb1 || (prefs != null && prefs.preferSmb1()))) {
                             smbRetryDone = true;
                             forceSmb1 = !forceSmb1;
                             seekedToResume = false;

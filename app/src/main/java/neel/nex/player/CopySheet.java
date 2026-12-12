@@ -171,17 +171,26 @@ final class CopySheet {
                             int more, boolean batch, final ConflictCallback cb) {
         View v = LayoutInflater.from(a).inflate(R.layout.dialog_copy_conflict, null);
         ((TextView) v.findViewById(R.id.conflictTitle)).setText(R.string.copy_conflict_title);
+        // Real decoded destination path (breadcrumb decodes SMB
+        // segments, credentials stripped), bidi-sanitized so a
+        // crafted name cannot visually reorder the path.
         String where = BrowserActivity.breadcrumbFor(destFolderUri);
-        if (where.isEmpty()) where = SmbClient.stripCredentials(destFolderUri);
+        if (where.isEmpty()) {
+            where = SmbClient.decodeSmbPath(
+                    SmbClient.stripCredentials(destFolderUri));
+        }
         ((TextView) v.findViewById(R.id.conflictBody)).setText(
-                a.getString(R.string.copy_conflict_msg, name, where));
+                a.getString(R.string.copy_conflict_msg,
+                        SecUtil.sanitizeDisplay(name),
+                        SecUtil.sanitizeDisplay(where)));
         final CheckBox all = v.findViewById(R.id.conflictApplyAll);
         if (batch && more > 0) {
             all.setText(a.getString(R.string.copy_apply_to_all_more, more));
             all.setVisibility(View.VISIBLE);
         }
         ((Button) v.findViewById(R.id.conflictKeepBoth)).setText(
-                a.getString(R.string.copy_keep_both, keepBothName));
+                a.getString(R.string.copy_keep_both,
+                        SecUtil.sanitizeDisplay(keepBothName)));
         ((Button) v.findViewById(R.id.conflictSkip)).setText(
                 batch ? a.getString(R.string.copy_skip_file) : a.getString(android.R.string.cancel));
         final AlertDialog dlg = new AlertDialog.Builder(a).setView(v).create();

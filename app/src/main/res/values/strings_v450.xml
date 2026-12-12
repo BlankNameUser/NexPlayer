@@ -13,8 +13,8 @@
 
     <!-- Settings › Library: clear cache / clear history. -->
     <string name="v450_clear_cache">Clear cache</string>
-    <string name="v450_clear_cache_note">Thumbnails, icons and temporary files</string>
-    <string name="v450_clear_cache_msg">Delete %1$s of cached thumbnails, APK icons and temporary files? They are rebuilt as needed. Logins, favourites, history and settings are kept.</string>
+    <string name="v450_clear_cache_note">Thumbnails, icons, diagnostics, logs and temporary files</string>
+    <string name="v450_clear_cache_msg">Delete %1$s of cached thumbnails, APK icons, diagnostics, debug logs and temporary files? They are rebuilt as needed. Logins, favourites, history and settings are kept.</string>
     <string name="v450_clear_cache_confirm">Clear cache</string>
     <string name="v450_cache_cleared_toast">Cache cleared — %1$s freed.</string>
     <string name="v450_cache_already_empty">Cache is already empty.</string>

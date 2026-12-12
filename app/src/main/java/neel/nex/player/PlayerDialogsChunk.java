@@ -14,6 +14,7 @@ import android.widget.LinearLayout;
 import androidx.appcompat.widget.PopupMenu;
 
 import org.videolan.libvlc.MediaPlayer;
+import org.videolan.libvlc.interfaces.IMedia;
 import org.videolan.libvlc.util.VLCVideoLayout;
 
 
@@ -138,6 +139,128 @@ abstract class PlayerDialogsChunk extends PlayerControlsChunk {
         handler.postDelayed(hideChipRunnable, millis);
     }
 
+/** User zoom (two-finger pinch+pan on phone, zoom keys on TV):
+     *  uniform transform on the video container on top of the
+     *  native aspect mode. Uniform scaleX==scaleY, so no
+     *  distortion; parent clips overflow (crop). Subtitles
+     *  counter-scaled. Pan is clamped to the DISPLAYED PICTURE
+     *  rect (source aspect + Fit/Fill/16:9), not the full layout:
+     *  the layout includes the black bars, so the old
+     *  w*(z-1)/2 clamp let a 2.39:1 picture at ~118% be dragged
+     *  until black showed inside the screen. Per axis the pan
+     *  limit is max(0, (picture*z - screen)/2); an axis whose
+     *  zoomed picture is still smaller than the screen is locked
+     *  at 0 (centred, bars stay symmetric). */
+    protected void applyUserZoom() {
+        if (videoLayout == null) return;
+        float z = Math.max(1f, Math.min(3f, userZoom));
+        userZoom = z;
+        int w = videoLayout.getWidth(), h = videoLayout.getHeight();
+        if (w > 0 && h > 0) {
+            float src = sourceAspect();
+            if (src <= 0f && aspectIndex == AspectMath.MODE_16_9) {
+                src = AspectMath.RATIO_16_9;
+            }
+            float[] pic = AspectMath.pictureSize(w, h, src, aspectIndex);
+            // Unknown source aspect: pan locked at 0 rather than
+            // guessing a rect that could expose black.
+            float maxX = pic[0] > 0f
+                    ? Math.max(0f, (pic[0] * z - w) / 2f) : 0f;
+            float maxY = pic[1] > 0f
+                    ? Math.max(0f, (pic[1] * z - h) / 2f) : 0f;
+            userPanX = Math.max(-maxX, Math.min(maxX, userPanX));
+            userPanY = Math.max(-maxY, Math.min(maxY, userPanY));
+        }
+        videoLayout.setPivotX(w / 2f);
+        videoLayout.setPivotY(h / 2f);
+        videoLayout.setScaleX(z);
+        videoLayout.setScaleY(z);
+        videoLayout.setTranslationX(userPanX);
+        videoLayout.setTranslationY(userPanY);
+        counterScaleSubtitles(z);
+    }
+
+    /** Cached display aspect (width/height incl. SAR and
+     *  rotation) of the playing video track; 0 = not known yet
+     *  (never cached, retried on the next apply). Cleared by
+     *  resetUserZoom, which runs on every new playback and
+     *  aspect change, so it cannot go stale across videos. */
+    private float cachedSourceAspect = 0f;
+
+    protected float sourceAspect() {
+        if (cachedSourceAspect > 0f) return cachedSourceAspect;
+        try {
+            if (player == null) return 0f;
+            IMedia media = player.getMedia();
+            if (media == null) return 0f;
+            // First video track (the 3.6.5 AAR Track has no
+            // "selected" flag; multi-video-track files are rare
+            // and share the picture geometry in practice).
+            IMedia.VideoTrack vt = null;
+            int n = media.getTrackCount();
+            for (int i = 0; i < n && vt == null; i++) {
+                IMedia.Track t = media.getTrack(i);
+                if (t instanceof IMedia.VideoTrack) {
+                    IMedia.VideoTrack cand = (IMedia.VideoTrack) t;
+                    if (cand.width > 0 && cand.height > 0) vt = cand;
+                }
+            }
+            if (vt == null) return 0f;
+            float aspect = (float) vt.width / (float) vt.height;
+            if (vt.sarNum > 0 && vt.sarDen > 0) {
+                aspect *= (float) vt.sarNum / (float) vt.sarDen;
+            }
+            // Transposed/rotated orientations display swapped.
+            if (vt.orientation >= IMedia.VideoTrack.Orientation.LeftTop
+                    && vt.orientation <= IMedia.VideoTrack.Orientation.RightBottom) {
+                aspect = 1f / aspect;
+            }
+            if (aspect > 0f) cachedSourceAspect = aspect;
+            return cachedSourceAspect;
+        } catch (Exception ignored) {
+            return 0f;
+        }
+    }
+
+    protected void resetUserZoom() {
+        userZoom = 1f; userPanX = 0f; userPanY = 0f;
+        cachedSourceAspect = 0f;
+        applyUserZoom();
+    }
+
+    /** Step zoom for TV remote zoom/channel keys: 1.0-2.0. */
+    protected void stepUserZoom(int dir) {
+        float[] steps = {1f, 1.25f, 1.5f, 1.75f, 2f};
+        int idx = 0;
+        for (int i = 0; i < steps.length; i++)
+            if (Math.abs(steps[i] - userZoom) < 0.01f) idx = i;
+        idx = Math.max(0, Math.min(steps.length - 1, idx + dir));
+        userZoom = steps[idx];
+        if (userZoom <= 1f) { userPanX = 0f; userPanY = 0f; }
+        applyUserZoom();
+        showCenterChip("Zoom " + Math.round(userZoom * 100) + "%", 0, 1200);
+    }
+
+/** Subtitles live inside the video layout; counter-scale the
+     *  subtitle surface by 1/zoom so text stays screen-sized and
+     *  on-screen while the picture zooms/crops. */
+    protected void counterScaleSubtitles(float zoom) {
+        try {
+            for (int i = 0; i < videoLayout.getChildCount(); i++) {
+                android.view.View child = videoLayout.getChildAt(i);
+                if (child instanceof android.view.SurfaceView) {
+                    float inv = zoom > 0f ? 1f / zoom : 1f;
+                    child.setPivotX(child.getWidth() / 2f);
+                    child.setPivotY(child.getHeight() / 2f);
+                    child.setScaleX(inv);
+                    child.setScaleY(inv);
+                    child.setTranslationX(-userPanX * inv);
+                    child.setTranslationY(-userPanY * inv);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
     /** Cycle Fit -> Fill -> 16:9. Scale change ONLY — never touch the
      *  video surface. Playback is not paused, seeked or restarted, so
      *  the picture cannot freeze. The current mode is always visible —
@@ -146,11 +269,12 @@ abstract class PlayerDialogsChunk extends PlayerControlsChunk {
     protected void cycleAspect() {
         if (player == null || backgrounded) return;
         aspectIndex = (aspectIndex + 1) % ASPECTS.length;
+        resetUserZoom();
         // Retained frame was captured at the old scale — stale now.
         clearReturnFrame();
         handler.removeCallbacks(hideReturnFrameRunnable);
         try {
-            player.setVideoScale(ASPECTS[aspectIndex]);
+            applyAspectMode();
         } catch (Exception ignored) {}
         // Paused (incl. background-paused): redraw at the new scale
         // with the muted preview, same position, still paused.
@@ -172,17 +296,27 @@ abstract class PlayerDialogsChunk extends PlayerControlsChunk {
                 getString(ASPECT_LABELS[aspectIndex])), 0, 1200);
     }
 
-    /** Lock the controls (from the "..." menu): hide the UI and show a
-     *  lock icon in the centre; tapping the lock icon unlocks. While
-     *  locked, taps on the video do nothing. */
+    /** Lock the controls: hide the UI and flash the lock icon in
+     *  the centre briefly, then hide it. While locked, tapping the
+     *  video re-shows the icon temporarily (tap it to unlock) and
+     *  it hides itself again; controls stay hidden throughout. */
     protected void lock() {
         locked = true;
         hideControls();
-        if (btnLock != null) btnLock.setVisibility(View.VISIBLE);
+        showLockTemporarily();
+    }
+
+    /** Show the unlock icon for a few seconds, then auto-hide. */
+    protected void showLockTemporarily() {
+        if (btnLock == null) return;
+        btnLock.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideLockRunnable);
+        handler.postDelayed(hideLockRunnable, 2500);
     }
 
     protected void unlock() {
         locked = false;
+        handler.removeCallbacks(hideLockRunnable);
         if (btnLock != null) btnLock.setVisibility(View.GONE);
         showControls();
     }

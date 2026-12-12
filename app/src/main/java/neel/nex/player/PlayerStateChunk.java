@@ -130,6 +130,7 @@ abstract class PlayerStateChunk extends AppCompatActivity {
     protected abstract void showErrorDialog(String message);
     // Cross-chunk declarations (implemented in a later chunk).
     protected abstract void clearReturnFrame();
+    protected abstract void resetUserZoom();
     protected abstract void hideControls();
     protected abstract void issueSeek(long targetMs, boolean pausedPreview);
     protected abstract void maybeStartPlayback();
@@ -389,15 +390,52 @@ abstract class PlayerStateChunk extends AppCompatActivity {
     /** Aspect cycle: Fit (best fit, no stretch) -> Fill -> 16:9. Default Fit. */
     protected static final MediaPlayer.ScaleType[] ASPECTS = {
             MediaPlayer.ScaleType.SURFACE_BEST_FIT,
-            MediaPlayer.ScaleType.SURFACE_FILL,
+            MediaPlayer.ScaleType.SURFACE_FIT_SCREEN,
             MediaPlayer.ScaleType.SURFACE_16_9
     };
     protected static final int[] ASPECT_LABELS = {
             R.string.player_aspect_fit, R.string.player_aspect_fill, R.string.player_aspect_16_9};
     protected int aspectIndex = 0;
 
+    /** Apply the current aspect mode.
+     *
+     *  Root cause of "16:9 does nothing": libVLC 3.6.5's
+     *  VideoHelper.setVideoScale only records the mode and resizes
+     *  the surface view; the native aspect-ratio override
+     *  (setAspectRatio("16:9")) lives in changeMediaPlayerLayout,
+     *  which updateVideoSurfaces calls ONLY while the video size is
+     *  still unknown (width*height == 0). Cycling to 16:9 during
+     *  playback therefore never reached the native core — the
+     *  picture kept its source aspect inside a resized surface and
+     *  looked unchanged. So apply the native override explicitly
+     *  here, mirroring changeMediaPlayerLayout: "16:9" in 16:9
+     *  mode (forced display aspect, VLC semantics), cleared (null)
+     *  for Fit/Fill so no stale override survives a cycle. Never
+     *  setScale — that flips libVLC into custom-scale mode. */
+    protected void applyAspectMode() {
+        if (player == null) return;
+        player.setVideoScale(ASPECTS[aspectIndex]);
+        player.setAspectRatio(aspectIndex == AspectMath.MODE_16_9
+                ? "16:9" : null);
+    }
+    /** User pinch/step zoom on top of the aspect mode (1 = none),
+     *  uniform both axes; pan offsets in px, clamped. Reset on
+     *  aspect change and new video. */
+    protected float userZoom = 1f;
+    protected float userPanX = 0f;
+    protected float userPanY = 0f;
+
     protected final Runnable hideControlsRunnable = new Runnable() {
         @Override public void run() { hideControls(); }
+    };
+
+    /** Locked-state lock icon auto-hide: the icon shows briefly on
+     *  lock and on tap (so it can be tapped to unlock), then fades
+     *  away — it must never sit on the video permanently. */
+    protected final Runnable hideLockRunnable = new Runnable() {
+        @Override public void run() {
+            if (locked && btnLock != null) btnLock.setVisibility(View.GONE);
+        }
     };
 
     protected final Runnable hideChipRunnable = new Runnable() {

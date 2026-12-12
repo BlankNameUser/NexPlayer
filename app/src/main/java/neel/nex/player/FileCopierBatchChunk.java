@@ -296,9 +296,11 @@ abstract class FileCopierBatchChunk extends FileCopierBatchStartChunk {
             // actualRel stays the asked-for name — which IS the
             // actual destination in that case.
         }
-        // v3.4: last line of defence — a local destination must still
-        // resolve inside the folder it was meant for.
-        if (!destIsSmb && !isInsideLocal(destFolderUri, finalDestUri)) {
+        // M4 last line of defence — SMB and local destinations
+        // must resolve strictly inside the chosen folder, and a
+        // local destination must not write through a symlink.
+        if (!destContained(destFolderUri, finalDestUri)
+                || (!destIsSmb && !localDestSymlinkSafe(destFolderUri, finalDestUri))) {
             failures.add(src.name + " — this name could write outside the destination folder, so it was not copied.");
             return FILE_FAILED;
         }
@@ -362,6 +364,11 @@ abstract class FileCopierBatchChunk extends FileCopierBatchStartChunk {
             return BATCH_FAILED;
         }
         String destTop = joinName(destFolderUri, src.name);
+        if (!destContained(destFolderUri, destTop)
+                || (!destIsSmb && !localDestSymlinkSafe(destFolderUri, destTop))) {
+            failures.add(src.name + " — this name could write outside the destination folder, so it was not copied.");
+            return BATCH_FAILED;
+        }
         // Copying a folder onto itself (into its own parent, where it
         // already exists) is a self-copy — refuse it outright, before
         // the conflict dialog can offer to merge it into itself.
@@ -431,6 +438,12 @@ abstract class FileCopierBatchChunk extends FileCopierBatchStartChunk {
             if (en.isDir) {
                 // Create the subfolder (a merge may already have it).
                 String destDir = joinName(finalTop, en.rel);
+                if (!destContained(finalTop, destDir)
+                        || (!destIsSmb && !localDestSymlinkSafe(finalTop, destDir))) {
+                    failures.add(en.rel + " — this name could write outside the destination folder, so it was not copied.");
+                    failedFiles++;
+                    continue;
+                }
                 try {
                     boolean exists;
                     if (destIsSmb) {

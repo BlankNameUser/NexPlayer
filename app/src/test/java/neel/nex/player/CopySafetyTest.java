@@ -46,12 +46,9 @@ public class CopySafetyTest {
         assertFalse(FileCopier.isInsideLocal(dest.getPath(), dest.getPath() + "2/a.mkv"));
     }
 
-    @Test public void fingerprintRevealsNoCharacters() {
-        String fp = SmbClient.fingerprint("Secret#Pass9");
-        assertTrue(fp.startsWith("len=12 sha256="));
-        assertFalse(fp.contains("S"));
-        assertFalse(fp.contains("9'"));
-        assertEquals(fp, SmbClient.fingerprint("Secret#Pass9"));
+    @Test public void fingerprintRevealsNothing() {
+        assertEquals("password present", SmbClient.fingerprint("Secret#Pass9"));
         assertEquals("no password", SmbClient.fingerprint(""));
+        assertEquals("no password", SmbClient.fingerprint(null));
     }
 }

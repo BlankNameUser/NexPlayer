@@ -208,10 +208,40 @@ abstract class AudioServiceStateChunk extends Service {
     protected String smbUser = "";
     protected String smbPass = "";
     protected String smbDomain = "";
-    protected boolean forceSmb1 = true;
+    protected boolean forceSmb1 = false;
     protected boolean smbRetryDone = false;
     protected String historyKey;
     protected String libVlcError;
+
+    /** Live service instance, for forget-wipe. */
+    protected static volatile AudioPlaybackService liveInstance;
+
+    /** Forget-wipe: if the live queue/current track belongs to a
+     *  forgotten host, clear queue + login and stop (notification
+     *  included). Posted to the main thread. */
+    static void purgeHostFromQueue(java.util.Set<String> normalizedHosts) {
+        AudioPlaybackService s = liveInstance;
+        if (s == null || normalizedHosts == null) return;
+        boolean hit = DataWipe.keyMatchesHosts(s.playUri, normalizedHosts)
+                || DataWipe.keyMatchesHosts(s.folderUri, normalizedHosts);
+        if (!hit && s.queueUris != null) {
+            for (String u : s.queueUris) {
+                if (DataWipe.keyMatchesHosts(u, normalizedHosts)) { hit = true; break; }
+            }
+        }
+        if (!hit) return;
+        s.mainHandler.post(new Runnable() {
+            @Override public void run() {
+                s.queueUris = new ArrayList<>();
+                s.queueTitles = new ArrayList<>();
+                s.smbUser = "";
+                s.smbPass = "";
+                s.playUri = null;
+                s.folderUri = null;
+                s.stopPlayback();
+            }
+        });
+    }
 
     protected ArrayList<String> queueUris = new ArrayList<>();
     protected ArrayList<String> queueTitles = new ArrayList<>();

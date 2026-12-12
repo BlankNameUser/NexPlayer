@@ -47,15 +47,31 @@ import jcifs.smb.SmbFile;
 abstract class SmbStateChunk {
     // Cross-chunk declarations (implemented in a later chunk).
     protected abstract String resolveNameToIp(String name);
-    protected SmbStateChunk(boolean preferSmb1) { this.preferSmb1 = preferSmb1; }
+    protected SmbStateChunk(boolean preferSmb1, String signingMode,
+                              android.content.Context appCtx) {
+        this.preferSmb1 = preferSmb1;
+        this.signingMode = SmbSigning.normalize(signingMode);
+        this.appCtx = appCtx;
+    }
 
     /** One SMB server found on the LAN. Connect by address (IP), not name. */
     public static class SmbServer {
         public final String name;    // NetBIOS / mDNS name, may equal address
         public final String address; // IP (or name if no IP is known)
         public SmbServer(String name, String address) {
-            this.name = (name == null || name.isEmpty()) ? address : name;
-            this.address = address;
+            // A server-supplied name is display/cache data only:
+            // strip path separators, cache delimiters and bidi
+            // controls so it can never become a path segment or
+            // break the "name|address" cache format.
+            this.address = sanitizeServerField(address);
+            String n = sanitizeServerField(name);
+            this.name = n.isEmpty() ? this.address : n;
+        }
+        private static String sanitizeServerField(String s) {
+            if (s == null) return "";
+            return SecUtil.sanitizeDisplay(s)
+                    .replace('/', ' ').replace('\\', ' ')
+                    .replace('|', ' ').trim();
         }
         public String display() {
             return !name.equals(address) ? name + " (" + address + ")" : address;
@@ -146,12 +162,15 @@ abstract class SmbStateChunk {
     /** v1.5: the JCIFS config in effect, for the on-screen APK
      *  diagnostics — must match the properties set in the
      *  constructor below. Takes the "Prefer SMB 1" flag because
-     *  the floor (SMB202 vs SMB1) depends on it; signing is off
-     *  since v3.4. */
-    public static String jcifsConfigSummary(boolean preferSmb1) {
+     *  the floor (SMB202 vs SMB1) and the SMB signing mode shape it. */
+    public static String jcifsConfigSummary(boolean preferSmb1, String signingMode) {
+        String mode = SmbSigning.normalize(signingMode);
+        boolean browse = SmbSigning.jcifsSigned(mode);
+        boolean copy = SmbSigning.copySigned(mode);
         return "min " + (preferSmb1 ? "SMB1" : "SMB202") + ", max SMB311, responseTimeout 3000ms, "
-                + "soTimeout 3000ms, signingPreferred false, "
-                + "ipcSigningEnforced false, useExtendedSecurity true, "
+                + "soTimeout 3000ms, signing mode " + mode + " (" + SmbSigning.label(mode) + "), "
+                + "signingPreferred " + browse + ", ipcSigningEnforced " + browse + ", "
+                + "copy signing " + copy + ", useExtendedSecurity true, "
                 + "disablePlainTextPasswords true, laddr = device LAN IP, "
                 + "context built on a background thread";
     }
@@ -187,6 +206,24 @@ abstract class SmbStateChunk {
      *  for SMB1-only servers. Also decides the JCIFS minVersion
      *  (SMB202 when false, SMB1 when true). */
     protected final boolean preferSmb1;
+    /** SMB signing mode this client was built with (SmbSigning).
+     *  Volatile: copy workers refresh it from Prefs so a mode
+     *  change applies to the next copy even from a browser that
+     *  was opened before the change. */
+    protected volatile String signingMode;
+    /** Application context for re-reading Prefs, or null for the
+     *  no-arg client (which then keeps its construction mode). */
+    protected final android.content.Context appCtx;
+    public String signingMode() { return signingMode; }
+    /** Re-read the signing mode from Prefs (next-connection
+     *  semantics for copy workers). No-op without a Context. */
+    public String refreshSigningMode() {
+        if (appCtx != null) {
+            try { signingMode = new Prefs(appCtx).smbSigningMode(); }
+            catch (Exception ignored) {}
+        }
+        return signingMode;
+    }
 
     /** Live progress for SMB browsing. Posted from the
      *  background thread — activities must hop to the UI thread. */

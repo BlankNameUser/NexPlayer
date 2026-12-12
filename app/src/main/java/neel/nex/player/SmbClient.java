@@ -46,16 +46,31 @@ import jcifs.smb.SmbFile;
  */
 public class SmbClient  extends SmbUriChunk {
     public SmbClient() {
-        this(true);
+        // H1: never force SMB1 without the user's toggle. Callers
+        // with a Context must use SmbClient(Context) so the
+        // Prefer SMB 1 setting AND the SMB signing mode are
+        // honoured. No Context = no Prefs to read, so the mode
+        // is the default (Smart Signing: signed browse/login,
+        // fast unsigned copy) — derived from SmbSigning, never
+        // a hardcoded signing literal.
+        this(false, SmbSigning.DEFAULT, null);
     }
 
-    /** Prefer-SMB1 + caching come from Prefs when a Context is available. */
+    /** Prefer-SMB1 + SMB signing mode come from Prefs when a
+     *  Context is available; the application context is kept so
+     *  copy workers can re-read the mode for the next copy. */
     public SmbClient(Context ctx) {
-        this(readPreferSmb1(ctx));
+        this(readPreferSmb1(ctx), readSigningMode(ctx),
+                ctx == null ? null : ctx.getApplicationContext());
     }
 
     protected static boolean readPreferSmb1(Context ctx) {
         try { return new Prefs(ctx).preferSmb1(); } catch (Exception e) { return false; }
+    }
+
+    protected static String readSigningMode(Context ctx) {
+        try { return new Prefs(ctx).smbSigningMode(); }
+        catch (Exception e) { return SmbSigning.DEFAULT; }
     }
 
     /** v2.5.7: THE property set every JCIFS context in this app is
@@ -67,8 +82,14 @@ public class SmbClient  extends SmbUriChunk {
      *  preferSmb1 is the "Prefer SMB 1" setting: true keeps the
      *  old SMB1 floor (escape hatch for SMB1-only servers), false
      *  (the v3.4 default) raises the floor to SMB202 — the server
-     *  still negotiates up to SMB3.11 either way. */
-    protected static Properties defaultProperties(boolean preferSmb1) {
+     *  still negotiates up to SMB3.11 either way.
+     *  signing is THIS context's signing decision, already
+     *  resolved from the mode by the caller (SmbSigning):
+     *  the base/browse context passes jcifsSigned(mode), a copy
+     *  worker passes copySigned(mode) — so Smart Signing keeps
+     *  browse/login signed while bulk copy stays unsigned, and
+     *  Sign Off / Sign On are uniform everywhere. */
+    protected static Properties defaultProperties(boolean preferSmb1, boolean signing) {
         Properties p = new Properties();
         // v3.4: minVersion SMB202 by default (was SMB1 since v15).
         // The v15 floor was set because the home router was
@@ -83,17 +104,11 @@ public class SmbClient  extends SmbUriChunk {
         // SMB2/3 still negotiates up.
         p.setProperty("jcifs.smb.client.minVersion", preferSmb1 ? "SMB1" : "SMB202");
         p.setProperty("jcifs.smb.client.maxVersion", "SMB311");
-        // v3.4: signing OFF (was signingPreferred true). Signing
-        // costs CPU on the server for every 64 KB packet, and the
-        // home router's Samba does not require it (server signing
-        // = default/auto, not mandatory). Turning it off removes
-        // several ms from every request's round-trip — part of
-        // the speed gap to other apps (28 vs 39 MB/s upload).
-        // Trade-off: no protection against tampering on the LAN;
-        // acceptable at home. If a server ever requires signing,
-        // the connection fails honestly and the user is told.
-        p.setProperty("jcifs.smb.client.signingPreferred", "false");
-        p.setProperty("jcifs.smb.client.ipcSigningEnforced", "false");
+        // Signing follows the Settings mode (see SmbSigning):
+        // preferred + IPC-enforced together, on or off as one
+        // decision — never one without the other.
+        p.setProperty("jcifs.smb.client.signingPreferred", String.valueOf(signing));
+        p.setProperty("jcifs.smb.client.ipcSigningEnforced", String.valueOf(signing));
         p.setProperty("jcifs.smb.client.useExtendedSecurity", "true");
         // v3.4: NEVER send a password in plain text, even if a
         // server asks for it — a fake server on the Wi-Fi could ask
@@ -142,9 +157,35 @@ public class SmbClient  extends SmbUriChunk {
         return p;
     }
 
-    protected SmbClient(boolean preferSmb1) {
-        super(preferSmb1);
-        final Properties props = defaultProperties(preferSmb1);
+    /** The fallback property set (full set rejected): same
+     *  hardening, same dialect floor, same signing decision —
+     *  only the timeouts/buffers/laddr extras are dropped. One
+     *  method for the base context AND copy workers so the
+     *  fallback can never drift from the mode. */
+    protected static Properties minimalProperties(boolean preferSmb1, boolean signing) {
+        Properties minimal = new Properties();
+        minimal.setProperty("jcifs.smb.client.minVersion", preferSmb1 ? "SMB1" : "SMB202");
+        minimal.setProperty("jcifs.smb.client.maxVersion", "SMB311");
+        minimal.setProperty("jcifs.smb.client.disablePlainTextPasswords", "true");
+        minimal.setProperty("jcifs.smb.client.signingPreferred", String.valueOf(signing));
+        minimal.setProperty("jcifs.smb.client.ipcSigningEnforced", String.valueOf(signing));
+        minimal.setProperty("jcifs.smb.client.useExtendedSecurity", "true");
+        String lanIp = localLanIpv4();
+        if (lanIp != null) {
+            minimal.setProperty("jcifs.netbios.laddr", lanIp);
+            minimal.setProperty("jcifs.smb.client.laddr", lanIp);
+        }
+        return minimal;
+    }
+
+    protected SmbClient(boolean preferSmb1, String signingMode, Context appCtx) {
+        super(preferSmb1, signingMode, appCtx);
+        final Properties props = defaultProperties(preferSmb1,
+                SmbSigning.jcifsSigned(this.signingMode));
+        NexLog.note("smb signing mode=" + this.signingMode
+                + " (" + SmbSigning.label(this.signingMode) + ")"
+                + " jcifsBrowseSigning=" + SmbSigning.jcifsSigned(this.signingMode)
+                + " copySigning=" + SmbSigning.copySigned(this.signingMode));
         // v1.7: construction runs on a BACKGROUND thread — this is
         // the fix for the failure the v1.6 diagnostics video proved.
         // The constructor itself must do NO network work and return
@@ -162,7 +203,7 @@ public class SmbClient  extends SmbUriChunk {
         // constructs fine on a desktop JVM (no such rule there).
         // Attempts, in order:
         //   1. full property set (SMB202 min — or SMB1 min when the
-        //      "Prefer SMB 1" toggle is on — timeouts, no signing);
+        //      "Prefer SMB 1" toggle is on — timeouts, mode signing);
         //   2. minimal/default properties;
         //   3. jcifs-ng's standard default context.
         // Throwable is caught deliberately: JCIFS is a best-effort
@@ -204,13 +245,11 @@ public class SmbClient  extends SmbUriChunk {
         }
         if (c == null) {
             try {
-                Properties minimal = new Properties();
-                String lanIp = localLanIpv4();
-                if (lanIp != null) {
-                    minimal.setProperty("jcifs.netbios.laddr", lanIp);
-                    minimal.setProperty("jcifs.smb.client.laddr", lanIp);
-                }
-                c = new BaseContext(new PropertyConfiguration(minimal));
+                // Fallback keeps the same hardening + the same
+                // mode signing decision as the full set.
+                c = new BaseContext(new PropertyConfiguration(
+                        minimalProperties(preferSmb1,
+                                SmbSigning.jcifsSigned(signingMode))));
                 contextStartSource = "minimal properties";
             } catch (Throwable th) {
                 if (startErr.length() > 0) startErr.append("\n");
@@ -220,18 +259,9 @@ public class SmbClient  extends SmbUriChunk {
                 Log.e(TAG, "JCIFS context start failed (minimal properties): " + describeThrowable(th));
             }
         }
-        if (c == null) {
-            try {
-                c = SingletonContext.getInstance();
-                contextStartSource = "SingletonContext default";
-            } catch (Throwable th) {
-                if (startErr.length() > 0) startErr.append("\n");
-                startErr.append("SingletonContext: ").append(describeThrowable(th));
-                if (startSum.length() > 0) startSum.append(" | ");
-                startSum.append("SingletonContext: ").append(firstLine(describeThrowable(th)));
-                Log.e(TAG, "JCIFS context start failed (SingletonContext): " + describeThrowable(th));
-            }
-        }
+        // No SingletonContext fallback: its defaults lack the
+        // hardening above (plaintext passwords, dialect floor).
+        // Failing closed is honest; browsing via libVLC still works.
         contextStartSummary = startSum.toString();
         if (c == null) {
             contextStartSource = "none";

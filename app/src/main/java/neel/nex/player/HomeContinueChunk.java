@@ -94,7 +94,13 @@ abstract class HomeContinueChunk extends HomeOpenChunk {
         ((ProgressBar) findViewById(R.id.continueProgress))
                 .setProgress((int) Math.max(1, Math.min(100, pos * 100 / dur)));
         findViewById(R.id.continueFrame).setClipToOutline(true);
-        String[] creds = smb ? prefs.credsFor(SmbClient.hostOf(uri)) : null;
+        // M3: automatic credential use only on the network where
+        // the user last connected to this server. Elsewhere (or
+        // identity unknown) the card shows with a placeholder and
+        // no login is sent until the user taps it.
+        boolean trusted = smb && SecUtil.trustedForAutoAuth(
+                this, SmbClient.hostOf(uri));
+        String[] creds = trusted ? prefs.credsFor(SmbClient.hostOf(uri)) : null;
         // 🎬 placeholder like the browser rows (the layout has no
         // emoji view and res/ is not ours to edit, so it is an
         // overlay under the play button, as in DetailsActivity).
@@ -121,14 +127,27 @@ abstract class HomeContinueChunk extends HomeOpenChunk {
             if (System.currentTimeMillis() - cached[1] < ttl) return;
         }
         if (!smbChecking.add(uri)) return;
-        String[] creds = prefs.credsFor(SmbClient.hostOf(uri));
+        final boolean trusted = SecUtil.trustedForAutoAuth(
+                this, SmbClient.hostOf(uri));
+        String[] creds = trusted ? prefs.credsFor(SmbClient.hostOf(uri)) : null;
         final String user = creds == null ? "" : creds[0];
         final String pass = creds == null ? "" : creds[1];
+        final String host = SmbClient.hostOf(uri);
         new Thread(new Runnable() {
             @Override public void run() {
                 long result = -1;
                 try {
-                    result = new SmbClient().openFile(uri, user, pass).exists() ? 1 : 0;
+                    if (trusted) {
+                        result = new SmbClient(HomeContinueChunk.this)
+                                .openFile(uri, user, pass).exists() ? 1 : 0;
+                    } else {
+                        // M3: different/unknown network — TCP-only
+                        // probe, no authenticated JCIFS session.
+                        // Reachable or not, the card stays (a TCP
+                        // failure does not prove the file is gone).
+                        SecUtil.tcpProbe(host, 1200);
+                        result = -1;
+                    }
                 } catch (Exception ignored) {
                     result = -1;
                 } finally {
@@ -256,6 +275,11 @@ abstract class HomeContinueChunk extends HomeOpenChunk {
     /** Open the video's folder and play it there, so its subtitles,
      *  track memory, resume prompt and Up next work as usual. */
     protected void openAndPlay(String uri) {
+        // User-initiated: this network becomes the trusted one
+        // for automatic Continue checks of this server.
+        if (uri.startsWith("smb://")) {
+            SecUtil.recordNetworkIdentity(this, SmbClient.hostOf(uri));
+        }
         String folder = parentOf(uri);
         Intent i = new Intent(this, BrowserActivity.class);
         if (uri.startsWith("smb://")) {

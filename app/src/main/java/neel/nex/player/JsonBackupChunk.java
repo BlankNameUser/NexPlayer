@@ -28,8 +28,12 @@ final class JsonBackupChunk {
      *  history / track-memory stores. */
     static final int MAX_ENTRIES = 1000;
 
+    /** Input size cap: a stored JSON string beyond this is
+     *  treated as corrupt rather than parsed (DoS guard). */
+    static final int MAX_JSON_CHARS = 4 * 1024 * 1024;
+
     static boolean isJsonArray(String raw) {
-        if (raw == null || raw.isEmpty()) return false;
+        if (raw == null || raw.isEmpty() || raw.length() > MAX_JSON_CHARS) return false;
         try {
             new JSONArray(raw);
             return true;
@@ -39,7 +43,7 @@ final class JsonBackupChunk {
     }
 
     static boolean isJsonObject(String raw) {
-        if (raw == null || raw.isEmpty()) return false;
+        if (raw == null || raw.isEmpty() || raw.length() > MAX_JSON_CHARS) return false;
         try {
             new JSONObject(raw);
             return true;
@@ -50,7 +54,7 @@ final class JsonBackupChunk {
 
     /** Length of a JSON array string, or -1 if it does not parse. */
     static int arrayLength(String raw) {
-        if (raw == null || raw.isEmpty()) return -1;
+        if (raw == null || raw.isEmpty() || raw.length() > MAX_JSON_CHARS) return -1;
         try {
             return new JSONArray(raw).length();
         } catch (Exception e) {

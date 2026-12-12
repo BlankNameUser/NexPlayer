@@ -123,7 +123,7 @@ abstract class SmbSetupSharesChunk extends SmbSetupListChunk {
                             // diagnostics wall lives behind Details.
                             String msg = fErr != null && !fErr.isEmpty() ? fErr
                                     : getString(R.string.smb_no_shares_on, host);
-                            lastErrorDetails = fDiag;
+                            lastErrorDetails = SecUtil.redact(fDiag);
                             status.setText(msg);
                             if (btnDetails != null) btnDetails.setVisibility(
                                     fDiag != null && !fDiag.isEmpty() ? View.VISIBLE : View.GONE);

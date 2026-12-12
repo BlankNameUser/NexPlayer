@@ -24,9 +24,9 @@ abstract class PrefsFavoritesChunk extends PrefsSettingsChunk {
         // An empty main is a deliberate unpin-all and does NOT
         // fall back. If neither parses, resolveArray gives "[]",
         // which is written back so the store is valid again.
-        String raw = sp.getString(KEY_FAVORITES_JSON, "[]");
+        String raw = safeString(sp, KEY_FAVORITES_JSON, "[]");
         String resolved = JsonBackupChunk.resolveArray(
-                raw, sp.getString(KEY_FAVORITES_JSON_BAK, null), false);
+                raw, safeString(sp, KEY_FAVORITES_JSON_BAK, null), false);
         if (!resolved.equals(raw)) {
             sp.edit().putString(KEY_FAVORITES_JSON, resolved).apply();
         }
@@ -63,7 +63,7 @@ abstract class PrefsFavoritesChunk extends PrefsSettingsChunk {
         // scrub their entries from the backup afterwards, so a
         // later fallback cannot resurrect them.
         String candidate = JsonBackupChunk.backupCandidateArray(
-                sp.getString(KEY_FAVORITES_JSON, null));
+                safeString(sp, KEY_FAVORITES_JSON, null));
         if (candidate != null) {
             ed.putString(KEY_FAVORITES_JSON_BAK, candidate);
         }
@@ -76,7 +76,7 @@ abstract class PrefsFavoritesChunk extends PrefsSettingsChunk {
      *  backup even if it only exists there. */
     protected void scrubFavoritesBak(final DataWipe.KeyMatcher uriMatcher) {
         if (uriMatcher == null) return;
-        String bak = sp.getString(KEY_FAVORITES_JSON_BAK, null);
+        String bak = safeString(sp, KEY_FAVORITES_JSON_BAK, null);
         if (bak == null) return;
         sp.edit().putString(KEY_FAVORITES_JSON_BAK,
                 JsonBackupChunk.scrubStringArray(bak,
@@ -169,13 +169,13 @@ abstract class PrefsFavoritesChunk extends PrefsSettingsChunk {
         // Main missing but a backup exists: the main was lost after
         // the ordered store was already in use — restore the
         // backup instead of re-running the legacy migration.
-        String bak = sp.getString(KEY_FAVORITES_JSON_BAK, null);
+        String bak = safeString(sp, KEY_FAVORITES_JSON_BAK, null);
         if (JsonBackupChunk.isJsonArray(bak)) {
             sp.edit().putString(KEY_FAVORITES_JSON, bak)
                     .remove(KEY_FAVORITES).apply();
             return;
         }
-        Set<String> old = sp.getStringSet(KEY_FAVORITES, null);
+        Set<String> old = safeStringSet(sp, KEY_FAVORITES, null);
         if (old == null || old.isEmpty()) {
             sp.edit().putString(KEY_FAVORITES_JSON, "[]")
                     .remove(KEY_FAVORITES).apply();

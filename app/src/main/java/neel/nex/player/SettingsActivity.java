@@ -3,11 +3,8 @@ package neel.nex.player;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
-import android.text.Editable;
-import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.widget.EditText;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.TextView;
@@ -34,17 +31,12 @@ import androidx.core.widget.CompoundButtonCompat;
  *    logins, favourites, track memory or settings).
  *  - Network &amp; more: Prefer SMB 1, Permissions &amp; setup (wizard),
  *    Advanced (audio output, network caching, custom libVLC options,
- *    verbose logs — the settings the design has no row for), About.
+ *    SMB signing, verbose logs — the settings the design has
+ *    no row for), About.
  * A row with a value opens a single-choice dialog; a switch row toggles
  * in place. Behaviour of each setting is unchanged.
  */
-public class SettingsActivity extends ThemedActivity {
-    private Prefs prefs;
-    /** Advanced-dialog free-text fields while the dialog is open, so
-     *  onPause can persist them even if the process dies with the
-     *  dialog up (they also save as typed — see showAdvanced). */
-    private EditText advancedCaching;
-    private EditText advancedCustom;
+public class SettingsActivity extends SettingsAdvancedChunk {
     /** 4.5.0: last measured cache size in bytes (-1 = measuring).
      *  Measured off the UI thread; the row shows the real bytes. */
     private volatile long cacheBytes = -1;
@@ -516,67 +508,6 @@ public class SettingsActivity extends ThemedActivity {
             g.addView(rb);
         }
         g.check(checked);
-    }
-
-    private void showAdvanced() {
-        View v = LayoutInflater.from(this).inflate(R.layout.dialog_advanced, null);
-        RadioGroup audio = v.findViewById(R.id.audioGroup);
-        audio.check("audiotrack".equals(prefs.audioOut()) ? R.id.audioTrack : R.id.audioOpensles);
-        audio.setOnCheckedChangeListener((g, id) ->
-                prefs.setAudioOut(id == R.id.audioTrack ? "audiotrack" : "opensles"));
-        final EditText etCaching = v.findViewById(R.id.etCaching);
-        etCaching.setText(String.valueOf(prefs.networkCachingMs()));
-        final EditText etCustomVlc = v.findViewById(R.id.etCustomVlc);
-        etCustomVlc.setText(prefs.customVlcOptions());
-        advancedCaching = etCaching;
-        advancedCustom = etCustomVlc;
-        // Save as typed: these fields used to persist only when the
-        // dialog was dismissed, so a process death (or the system
-        // killing the app behind the dialog) lost the edit. Every
-        // change now goes to Prefs immediately; onPause re-saves as
-        // a belt-and-braces measure.
-        etCaching.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) { saveCaching(s); }
-        });
-        etCustomVlc.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) {
-                prefs.setCustomVlcOptions(s == null ? "" : s.toString());
-            }
-        });
-        switchRow(v.findViewById(R.id.rowVerbose), R.string.settings_verbose, R.string.settings_verbose_note,
-                prefs.verboseLogs(), new Toggle() {
-            @Override public void set(boolean on) {
-                prefs.setVerboseLogs(on);
-                // v3.4: the log can hold network logins — delete it the
-                // moment verbose logging is switched off.
-                if (!on) Prefs.deleteVlcLog(SettingsActivity.this);
-            }
-        });
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.settings_advanced)
-                .setView(v)
-                .setPositiveButton(android.R.string.ok, null)
-                .setOnDismissListener(d -> {
-                    // Persist the free-text fields however the dialog closes.
-                    saveCaching(etCaching.getText());
-                    prefs.setCustomVlcOptions(etCustomVlc.getText().toString());
-                    advancedCaching = null;
-                    advancedCustom = null;
-                })
-                .show();
-    }
-
-    private void saveCaching(CharSequence text) {
-        try {
-            String t = text == null ? "" : text.toString().trim();
-            if (!t.isEmpty()) prefs.setNetworkCachingMs(Integer.parseInt(t));
-        } catch (Exception ignored) {
-            // Not a number (yet) — keep the last valid value.
-        }
     }
 
     @Override protected void onResume() {

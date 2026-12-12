@@ -69,8 +69,55 @@ abstract class FileCopierBatchStartChunk extends FileCopierTransferChunk {
         return null;
     }
 
+    /** Join a (decoded) name/rel path onto a destination folder.
+     *  SMB destinations get per-segment percent-encoding, so a
+     *  name like "%2e%2e", "a#b" or "a?b" stays a literal name
+     *  and can never become navigation or a query. Local paths
+     *  join raw (the filesystem takes the name as-is). */
     protected static String joinName(String folderUri, String name) {
+        if (folderUri != null && folderUri.startsWith("smb://")) {
+            return FileOps.childRelUri(folderUri, name, true, false);
+        }
         return ensureTrailingSlash(folderUri) + name;
+    }
+
+    /** M4 containment: the final destination must resolve strictly
+     *  inside the chosen folder (both SMB and local). */
+    protected static boolean destContained(String destFolderUri, String destUri) {
+        return FileOps.isStrictlyInside(destUri, destFolderUri);
+    }
+
+    /** Local symlink protection: no existing component of the
+     *  destination (the file itself or a folder above it, below
+     *  the chosen folder) may be a symlink to elsewhere — copying
+     *  must not overwrite through a link. Canonical comparison,
+     *  no java.nio (API 26+) needed. */
+    protected static boolean localDestSymlinkSafe(String destFolderUri, String destUri) {
+        try {
+            String folderCanon = new File(destFolderUri).getCanonicalPath();
+            File dest = new File(destUri);
+            String destCanon = dest.getCanonicalPath();
+            if (!destCanon.startsWith(folderCanon + File.separator)) return false;
+            // Expected path if no component were a link.
+            String rel = destCanon.substring(folderCanon.length() + 1);
+            // Walk existing components from the folder down.
+            String[] segs = new File(destUri).getAbsolutePath()
+                    .substring(new File(destFolderUri).getAbsolutePath().length())
+                    .split(File.separator);
+            File cur = new File(folderCanon);
+            for (String seg : segs) {
+                if (seg.isEmpty() || seg.equals(".")) continue;
+                if (seg.equals("..")) return false;
+                cur = new File(cur, seg);
+                if (cur.exists() && !cur.getCanonicalPath().equals(
+                        new File(cur.getParentFile().getCanonicalPath(), seg).getPath())) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     protected static String ensureTrailingSlash(String u) {
@@ -105,8 +152,9 @@ abstract class FileCopierBatchStartChunk extends FileCopierTransferChunk {
         if (item.uri.equals(folderUri)) return false;
         try {
             if (item.isSmb) {
-                String folder = folderUri.endsWith("/") ? folderUri : folderUri + "/";
-                return item.uri.startsWith(folder);
+                // Segment-aware (decoded, dot-resolved), not a raw
+                // string prefix: share2 is not inside share.
+                return FileOps.isStrictlyInside(item.uri, folderUri);
             }
             File folder = new File(folderUri);
             File file = new File(item.uri);

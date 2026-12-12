@@ -42,7 +42,10 @@ import jcifs.smb.SmbFile;
 /** Chunk of SmbClient — split for size only; behavior identical to the
  *  original single file. See SmbClient for the assembled class. */
 abstract class SmbSharesChunk extends SmbNamesChunk {
-    protected SmbSharesChunk(boolean preferSmb1) { super(preferSmb1); }
+    protected SmbSharesChunk(boolean preferSmb1, String signingMode,
+                      android.content.Context appCtx) {
+        super(preferSmb1, signingMode, appCtx);
+    }
     public List<String> listShares(Context ctx, String host, String user, String pass) {
         try {
             List<String> shares = listSharesInner(ctx, host, user, pass);
@@ -73,7 +76,7 @@ abstract class SmbSharesChunk extends SmbNamesChunk {
         lastNeedsShareName = false;
         StringBuilder diag = new StringBuilder();
         boolean haveCreds = user != null && !user.isEmpty();
-        if (haveCreds) diagAppend(diag, "password fingerprint: " + fingerprint(pass));
+        if (haveCreds) diagAppend(diag, "password: " + fingerprint(pass));
 
         // v14 — ONE browse, VLC's way. Bare smb://host/ URL, no
         // userinfo, no --smb-user/--smb-pwd, no domain variants: the
@@ -202,21 +205,11 @@ abstract class SmbSharesChunk extends SmbNamesChunk {
     }
 
 
-    /** Masked password fingerprint for the diagnostics: enough to
-     *  prove the password was not truncated or double-encoded on its
-     *  way to the server. v3.4: the LENGTH plus the first 4 hex
-     *  digits of its SHA-256 — it used to show the first and last
-     *  characters, and this text is shown on screen and can be
-     *  copied to the clipboard. */
+    /** Diagnostics password marker: present/absent ONLY. No
+     *  length, no hash prefix. */
     public static String fingerprint(String pass) {
-        if (pass == null || pass.isEmpty()) return "no password";
-        String hash = "????";
-        try {
-            byte[] d = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(pass.getBytes("UTF-8"));
-            hash = String.format(java.util.Locale.US, "%02x%02x", d[0] & 0xff, d[1] & 0xff);
-        } catch (Exception ignored) {}
-        return "len=" + pass.length() + " sha256=" + hash + "…";
+        return (pass == null || pass.isEmpty())
+                ? "no password" : "password present";
     }
 
     // -------------------------------------------------------------- files
