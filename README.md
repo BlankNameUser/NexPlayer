@@ -10,20 +10,26 @@ and series from an SMB share.
 It finds the server on your Wi-Fi, signs in once, remembers the login
 encrypted, and plays everything with real VLC codecs — 1080p series,
 4K HDR movies — through a clean, Facebook/Messenger-inspired UI with
-white and dark themes. It copies fast too: 63–66 MB/s stable both ways
+White, Dark, Dimm and System themes. It copies fast too: 63–66 MB/s stable both ways
 on a Wi-Fi 5 link, with transfers that keep going in the background
 even with the screen off.
 
-Package: `neel.nex.player` · Current version: **4.0.3** (Dec 2026,
-versionCode 43) · Latest release: [v4.0.2](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.0.2) (47.7 MB) — the 4.0.3 source is on `main`, a 4.0.3 release is not published yet.
+Package: `neel.nex.player` · Current version: **4.5.1** (Dec 2026,
+versionCode 50) · Latest release: [v4.0.3](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.0.3) — the 4.5.1 source is on `main`, a 4.5.1 release is not published yet.
 
 The Google TV version lives in the separate [NexPlayerTV](https://github.com/BlankNameUser/NexPlayerTV) repo.
 
-## What's new in 4.0.3
+## What's new in 4.5.1
 
-- Audio memory now carries forward across the whole folder, just like
-  subtitles already do — pick an audio track on one episode and the
-  next episodes in the same folder play it without picking again.
+- New interface: Home with Continue watching, Favorite and Recently
+  added, bottom navigation, folder item menu (Rename, Move, Details),
+  sorting and filters, redesigned video and audio players.
+- White, Dark, Dimm and System themes; Dimm in a coral pink palette.
+- Audio sleep timer with custom minutes, Stop in player and
+  notification, real audio quality badges, real APK icons.
+- Forgetting an SMB login wipes everything stored for that server.
+- Clear cache and clear history in Settings.
+- Player, list, navigation and press-overlay fixes throughout.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
@@ -56,8 +62,9 @@ Full history: [CHANGELOG.md](CHANGELOG.md).
 - **VLC-faithful player** — landscape-first, two-column Audio/Subtitles
   panel, aspect, speed, jump to time, sleep timer, lock, repeat, video
   info, double-tap ±10s seek.
-- **Audio player** — audio files open in a proper player with album art
-  and keep playing with the screen off.
+- **Audio player** — album art, real quality badges, sleep timer with
+  custom minutes, Stop in player and notification; keeps playing with
+  the screen off.
 - **Favorites** — star any folder to pin it on Home, in the order you
   pinned them.
 - **Full Settings** — hardware acceleration (Full by default), audio output,
@@ -98,13 +105,15 @@ under `binary-assets/` — the GitHub API only carries text — and
 ## Credits
 
 - **[Chitrarthrai](https://github.com/chitrarthrai)** — collaborator since
-  Dec 2026. He implemented VideoIndex, SecretStore, NexLog, the three new
+  Dec 2026. Implemented VideoIndex, SecretStore, NexLog, the added
   settings, the security review (`docs/SECURITY_REVIEW_3.4.md`) and its
   fixes (copy path-traversal checks, no plain-text SMB passwords, hashed
   password fingerprint, `vlc.log` cleanup, private APK staging, no symlink
-  following), and the JSON saved-server store + migration. On top of his
-  work we did the god-activity split and the 4.0.1 migration fix that
-  keeps the Local Network list intact.
+  following), the JSON saved-server store + migration, and the 4.1
+  interface: Home, bottom navigation, folder screens with item menu,
+  sorting and filters, copy progress sheet, player and audio player
+  redesign, White/Dark/Dimm/System themes. Later fixes and polish build
+  on that base.
 
 Built on [VideoLAN](https://www.videolan.org/)'s libVLC and the VLC for Android
 open-source project.

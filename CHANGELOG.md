@@ -1,5 +1,56 @@
 # NexPlayer changelog (phone)
 
+## 4.5.1 — 12 Dec 2026 (versionCode 50)
+
+APK: `nexplayer-4.5.1-phone-release.apk` — 50,470,524 bytes,
+SHA-256 `32f35e449d7c19526b86c49394946aebf15aaef5190ec901da0a125ac09ea7f6`.
+Installs over 4.0.3 and later builds, data and saved logins kept.
+
+### Added
+- New interface: Home with Continue watching, Favorite and Recently
+  added; bottom navigation; folder screens with item menu (Rename,
+  Move, Details), sorting and filters; copy progress sheet and
+  name-conflict dialog; redesigned video and audio players.
+- Themes: White, Dark, Dimm and System. Dimm rebuilt on a coral pink
+  palette (beige Dimm replaced).
+- Opening videos and audio from other apps ("Open with").
+- Audio sleep timer with custom minutes; Stop in the audio player and
+  notification; real audio quality badges (format, bit depth, sample
+  rate, bitrate); real APK icons in lists.
+- Settings: show/hide the Videos section, clear cache with measured
+  size, clear history with entry count.
+- Forgetting an SMB login now wipes everything stored for that server:
+  login, history, track memory, favourites, cached listings and
+  thumbnails. Reconnecting asks for credentials fresh.
+
+### Fixed
+- Hidden folders follow the "Show hidden media folders" setting.
+- Password fields start masked; show/hide toggle works both ways.
+- Audio pick carries to the next episode again, including track names
+  with a "Track N -" prefix.
+- Player: prompt pause on backgrounding, paused frame shown on return
+  with no black screen and no auto-resume, guarded consistent seeking,
+  progress bar updates in every state, no start/resume jitter.
+- Lists: solid edges, no fading ghost effect, no sharp cut-off cards;
+  folders open at the first file; names keep dots and dashes.
+- Bottom navigation: low, straight, solid, seamless pill with gliding
+  selection; content sits a small gap above it.
+- Press overlay clipped to rounded shapes across the interface;
+  audio placeholder corners clean; sleep timer pill clear of the
+  seek-time row.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface
+  [kept]: Home, bottom navigation, folder screens and item menu,
+  sorting and filters, copy sheet, player and audio player redesign,
+  White/Dark/Dimm/System themes. Earlier: VideoIndex, SecretStore,
+  NexLog, added settings, security review and fixes, JSON saved-server
+  store and migration.
+- Interface fixes and polish on top of the 4.1 base [modified/fixed]:
+  player reliability, Dimm coral pink palette, bottom navigation pill,
+  audio player, list behaviour, press overlays, sleep timer, cache and
+  history clearing, forget-login wipe.
+
 ## 4.0.3 — 10 Dec 2026 (versionCode 43)
 
 APK: `nexplayer-4.0.3-phone-release.apk` — 50,069,229 bytes (47.7 MB),
