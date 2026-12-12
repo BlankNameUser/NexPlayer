@@ -14,22 +14,18 @@ White, Dark, Dimm and System themes. It copies fast too: 63–66 MB/s stable bot
 on a Wi-Fi 5 link, with transfers that keep going in the background
 even with the screen off.
 
-Package: `neel.nex.player` · Current version: **4.5.1** (Dec 2026,
-versionCode 50) · Latest release: [v4.5.1](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.5.1).
+Package: `neel.nex.player` · Current version: **4.5.5** (Dec 2026,
+versionCode 53) · Latest release: [v4.5.1](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.5.1).
 
 The Google TV version lives in the separate [NexPlayerTV](https://github.com/BlankNameUser/NexPlayerTV) repo.
 
-## What's new in 4.5.1
+## What's new in 4.5.5
 
-- New interface: Home with Continue watching, Favorite and Recently
-  added, bottom navigation, folder item menu (Rename, Move, Details),
-  sorting and filters, redesigned video and audio players.
-- White, Dark, Dimm and System themes; Dimm in a coral pink palette.
-- Audio sleep timer with custom minutes, Stop in player and
-  notification, real audio quality badges, real APK icons.
-- Forgetting an SMB login wipes everything stored for that server.
-- Clear cache and clear history in Settings.
-- Player, list, navigation and press-overlay fixes throughout.
+- Hidden folders stay private: no history, no list entries.
+- Update downloader, daily check, red dot.
+- Chunked code, dead code removed, smoother UI.
+- Memory leaks and visual artifacts fixed.
+- JSON backup + 1,000-entry limit everywhere.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 

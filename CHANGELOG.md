@@ -1,5 +1,26 @@
 # NexPlayer changelog (phone)
 
+## 4.5.5 — 12 Dec 2026 (versionCode 53)
+
+APK: `nexplayer-4.5.5-phone-release.apk` — 50,494,890 bytes,
+SHA-256 `8a36f84941979566265a7de635e73749de2cce7ab554541443eb80d2f6d268dc`.
+
+### Added
+- Keep hidden folders private: no history, no list entries.
+- Update downloader with progress, manual install.
+- Daily update check, red dot when an update exists.
+
+### Fixed
+- Code split into small chunks, dead code removed.
+- Smoother UI, animations unchanged.
+- Memory leaks fixed.
+- JSON backup + 1,000-entry limit on every store.
+- Visual artifacts cleaned across themes.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Features, fixes and polish on the 4.1 base [modified/fixed].
+
 ## 4.5.1 — 12 Dec 2026 (versionCode 50)
 
 APK: `nexplayer-4.5.1-phone-release.apk` — 50,470,524 bytes,
