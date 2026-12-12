@@ -2,6 +2,13 @@ package neel.nex.player;
 
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.os.Build;
+import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
+import android.provider.OpenableColumns;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.net.Uri;
@@ -12,10 +19,16 @@ import android.view.ContextThemeWrapper;
 import android.view.GestureDetector;
 import android.view.KeyEvent;
 import android.view.MenuItem;
+import android.view.WindowManager;
 import android.view.MotionEvent;
+import android.view.PixelCopy;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
+import android.view.ViewGroup;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.SeekBar;
@@ -99,12 +112,14 @@ import java.util.List;
  *     "audiotrack" (fresh installs only; a saved choice is untouched),
  *     and Settings shows AudioTrack checked by default. OpenSL ES stays
  *     selectable. Deliberate deviation from spec point 7, recorded here.
- *  6. VIDEO STOPS ON INTERRUPT — onPause() paused the player but
- *     NOTHING resumed it, so any interruption (password manager,
- *     recorder, notification, app switch) left the video stopped. FIX:
- *     autoPaused flag — onPause sets it when the player was playing
- *     and the user did not pause deliberately; onResume resumes when
- *     it is set. A deliberate user pause is never auto-resumed.
+ *  6. VIDEO STOPS ON INTERRUPT — onPause() pauses promptly and
+ *     NOTHING auto-resumes it (4.1.2 Fix 4): backgroundPaused is set,
+ *     the exact position is captured and the frozen frame is retained
+ *     (PixelCopy overlay) so returning from Home/lock/recents shows
+ *     the paused scene immediately, with a muted same-position
+ *     preview redraw underneath. Playback restarts only when the
+ *     user presses Play. (This supersedes the old autoPaused
+ *     auto-resume.)
  *  7. TRACK-SWITCH WATCHDOG REMOVED — the v6 +150 ms seek nudge caused
  *     a visible frame skip. Only the transient-Paused auto-resume
  *     within the 300 ms switch window remains, and only when the user
@@ -113,6 +128,17 @@ import java.util.List;
  *  8. KEPT: --avcodec-hw=any (Full acceleration), setVideoScale() only
  *     for aspect (never updateVideoSurfaces), 3 s auto-hide, tap to
  *     toggle, immersive fullscreen, no toasts.
+ *  9. 4.1.3 START/RESUME JITTER — playback used to start the default
+ *     track at 0:00, then switch tracks (unconditionally, even to
+ *     the already-current track: decoder restart) and seek to the
+ *     resume point on the first Playing event. Now :start-time and
+ *     :audio-language/:sub-language media options preselect the
+ *     resume point and preferred tracks before play; the post-start
+ *     check switches only a track that is not already current
+ *     (exact remembered name still wins), and a remembered audio
+ *     pick starts muted until that check unmutes it, so no
+ *     wrong-track blip is audible. See addTrackPreselectOptions
+ *     for why exact-name preselection is not possible pre-play.
  *
  * v7 PLAYER UI — stock VLC faithfully (vlc_85.jpg), NexPlayer blue seek
  * bar instead of VLC orange: filename centred at top (2 lines); bottom
@@ -154,6 +180,18 @@ public class PlayerActivity extends AppCompatActivity {
 
     private LibVLC libVLC;
     private MediaPlayer player;
+    /** Open-with (ACTION_VIEW) content:// playback: libVLC's
+     *  Media(Uri) only passes the URI to the core as a location and
+     *  the core has no content:// access module, so the file is
+     *  opened through the ContentResolver (the VIEW intent carries
+     *  the read grant) and handed to libVLC as a file descriptor.
+     *  The descriptor stays open for the whole playback and is
+     *  closed when the player is rebuilt or destroyed. */
+    private ParcelFileDescriptor externalPfd;
+    /** True between onPause and onResume — background callbacks
+     *  (track-switch resume, seek preview, Playing) must never
+     *  restart playback while the user is away. */
+    private boolean backgrounded = false;
     private String playUri;
     private String title;
     private HistoryStore history;
@@ -186,6 +224,18 @@ public class PlayerActivity extends AppCompatActivity {
     private boolean smbRetryDone = false;
     /** Preferred audio/subtitle tracks applied once per playback. */
     private boolean prefTracksApplied = false;
+    /** 4.1.3: resume position handed to libVLC as :start-time before
+     *  play, kept only so the first Playing event can verify the core
+     *  honoured it (fallback seek if playback clearly started at 0).
+     *  0 = start from the beginning / already verified. */
+    private long pendingResumeMs = 0;
+    /** 4.1.3: playback started muted because a remembered audio pick
+     *  could not be preselected EXACTLY before play (see
+     *  addTrackPreselectOptions) — the default track must not blip
+     *  before the post-start exact-name check runs. Volume is
+     *  restored in the same Playing event, right after that check. */
+    private boolean startupMuted = false;
+    private int startupVolume = 100;
     /** True once the in-app landscape rotation fallback has run. */
     private boolean landscapeFallbackApplied = false;
     /** v13: true once startPlayback() has run for this activity.
@@ -236,10 +286,111 @@ public class PlayerActivity extends AppCompatActivity {
      *  a seek while paused; ends paused again (endSeekPreview). */
     private boolean seekPreview = false;
     private int previewVolume = 100;
-    /** True while the player was auto-paused by an interruption
-     *  (onPause) — onResume resumes it. Never set for a deliberate
-     *  user pause (see userPaused). */
-    private boolean autoPaused = false;
+    /** Seek coalescing: rapid repeated seeks (double-tap mashing,
+     *  D-pad repeat) over SMB used to queue a setTime per tap in
+     *  libVLC — slow, inconsistent, occasionally crashing. The
+     *  first seek goes out at once; repeats inside the window
+     *  collapse into ONE seek to the final target. */
+    private long pendingSeekTarget = -1;
+    private boolean pendingSeekPreview = false;
+    private long lastSeekIssuedAt = 0;
+    private final Runnable coalescedSeek = new Runnable() {
+        @Override public void run() {
+            if (pendingSeekTarget < 0) return;
+            if (backgrounded) {
+                // Never seek (or preview-play) in the background:
+                // fold the target into the return position instead.
+                returnPositionMs = pendingSeekTarget;
+                pausedSeekTarget = pendingSeekTarget;
+                pendingSeekTarget = -1;
+                pendingSeekPreview = false;
+                return;
+            }
+            long t = pendingSeekTarget;
+            boolean preview = pendingSeekPreview;
+            pendingSeekTarget = -1;
+            pendingSeekPreview = false;
+            issueSeek(t, preview);
+        }
+    };
+    /** 4.1.2 Fix 4: true from onPause (Home/lock/recents/app switch)
+     *  until the user presses Play themselves. While set, NOTHING may
+     *  restart playback — not onResume, not a track-switch resume,
+     *  not repeat-one, not a stray Playing event. Returning shows
+     *  the paused frame at returnPositionMs immediately. */
+    private boolean backgroundPaused = false;
+    /** Exact position captured in onPause, before pausing (a pending
+     *  coalesced seek or paused-seek target wins over getTime(),
+     *  which lags both). -1 = none. */
+    private long returnPositionMs = -1;
+    /** Retained frozen frame (PixelCopy of the video surface, taken
+     *  in onPause after pausing) shown over the recreated surface on
+     *  return so there is no black gap while the muted preview
+     *  redraws the real frame underneath. Null when capture was
+     *  unavailable (API < 26, surface already gone, all-black/
+     *  transparent capture) — the preview redraw is the fallback. */
+    private ImageView returnFrameView;
+    private Bitmap returnFrame = null;
+    /** Bumped whenever the retained frame is invalidated (seek,
+     *  aspect, new item, error, end, manual play, destroy) so a late
+     *  PixelCopy callback can never resurrect a stale frame. */
+    private int returnFrameGeneration = 0;
+    /** The muted preview for this return has been issued once. */
+    private boolean returnRedrawDone = false;
+    private int returnRedrawAttempts = 0;
+    /** The running seek preview is the return redraw (its end hides
+     *  the retained-frame overlay, once the real frame is up). */
+    private boolean returnPreviewActive = false;
+    /** startPlayback was asked for while backgrounded for a NEW item
+     *  (onNewIntent / deferred first start): run it on return. An
+     *  error retry is NOT deferred this way (see pendingErrorRetry)
+     *  — that would be a surprise auto-resume. */
+    private boolean pendingStart = false;
+    /** Playback errored while backgrounded: no dialog, no retry
+     *  until the user presses Play, which then retries once. */
+    private boolean pendingErrorRetry = false;
+    private String pendingErrorMessage = null;
+    /** Video surface we already observe for surfaceCreated retries. */
+    private SurfaceView observedSurface = null;
+    private final SurfaceHolder.Callback surfaceCallback = new SurfaceHolder.Callback() {
+        @Override public void surfaceCreated(SurfaceHolder holder) {
+            // The recreated surface exists NOW — redraw at once
+            // instead of waiting for a timed retry.
+            if (!backgrounded && backgroundPaused) {
+                returnRedrawAttempts = 0;
+                handler.post(redrawAfterReturn);
+            }
+        }
+        @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+            if (!backgrounded && backgroundPaused && !returnRedrawDone && w > 0 && h > 0) {
+                handler.post(redrawAfterReturn);
+            }
+        }
+        @Override public void surfaceDestroyed(SurfaceHolder holder) {
+            // Views stay attached; the retained frame (if any) is
+            // already over the surface, so destruction is not black.
+        }
+    };
+    /** Track-switch transient-Paused resume (300 ms). Named so
+     *  onPause can cancel it — a quick Home-and-return must not let
+     *  it fire and restart playback. */
+    private final Runnable trackSwitchResume = new Runnable() {
+        @Override public void run() {
+            if (trackSwitching && player != null && !player.isPlaying()
+                    && !userPaused && !backgroundPaused && !backgrounded
+                    && !isFinishing() && !isDestroyed()) {
+                try { player.play(); } catch (Exception ignored) {}
+            }
+            trackSwitching = false;
+        }
+    };
+    private int hideReturnFrameGeneration = -1;
+    private final Runnable hideReturnFrameRunnable = new Runnable() {
+        @Override public void run() {
+            // Only the frame generation the preview was for may hide.
+            if (hideReturnFrameGeneration == returnFrameGeneration) clearReturnFrame();
+        }
+    };
     /** True in the seconds after an audio/subtitle track change — the
      *  window in which libVLC may briefly report Paused. */
     private boolean trackSwitching = false;
@@ -257,7 +408,8 @@ public class PlayerActivity extends AppCompatActivity {
             MediaPlayer.ScaleType.SURFACE_FILL,
             MediaPlayer.ScaleType.SURFACE_16_9
     };
-    private static final String[] ASPECT_LABELS = {"Fit", "Fill", "16:9"};
+    private static final int[] ASPECT_LABELS = {
+            R.string.player_aspect_fit, R.string.player_aspect_fill, R.string.player_aspect_16_9};
     private int aspectIndex = 0;
 
     private final Runnable hideControlsRunnable = new Runnable() {
@@ -270,22 +422,49 @@ public class PlayerActivity extends AppCompatActivity {
         }
     };
 
+    /** Progress updater. It used to run only while isPlaying(), so
+     *  the bar froze during SMB seek buffering, after returning
+     *  from the background, and after a paused seek. Now it drives
+     *  the bar whenever the player is in the foreground (started in
+     *  onResume, stopped in onPause — no background wakeups), and
+     *  libVLC TimeChanged events update it in between ticks. */
     private final Runnable updater = new Runnable() {
         @Override public void run() {
-            if (player != null && player.isPlaying() && !userSeeking) {
-                long len = player.getLength();
-                long t = player.getTime();
-                if (len > 0) {
-                    seekBar.setMax((int) len);
-                    seekBar.setProgress((int) t);
-                    tvTimeCurrent.setText(fmt(t));
-                    // 4.1: time LEFT, like the design ("-16:52").
-                    tvTimeTotal.setText("-" + fmt(Math.max(0, len - t)));
-                }
-            }
+            updateProgressUi();
             handler.postDelayed(this, 500);
         }
     };
+
+    private long lastShownSecond = -1;
+    private long lastShownLength = -1;
+
+    /** Drive seek bar + time labels from the player's real position
+     *  (or the pending/paused-seek target, which libVLC's getTime
+     *  lags behind). Never fights the user's thumb. */
+    private void updateProgressUi() {
+        if (player == null || seekBar == null || userSeeking) return;
+        try {
+            long len = player.getLength();
+            if (len <= 0) return;
+            long t;
+            if (pendingSeekTarget >= 0) t = pendingSeekTarget;
+            else if (backgroundPaused && returnPositionMs >= 0) t = returnPositionMs;
+            else if (seekPreview && pausedSeekTarget >= 0) t = pausedSeekTarget;
+            else t = player.getTime();
+            if (t < 0) t = 0;
+            if (t > len) t = len;
+            seekBar.setMax((int) Math.min(len, Integer.MAX_VALUE));
+            seekBar.setProgress((int) Math.min(t, Integer.MAX_VALUE));
+            long sec = t / 1000;
+            if (sec != lastShownSecond || len != lastShownLength) {
+                lastShownSecond = sec;
+                lastShownLength = len;
+                if (tvTimeCurrent != null) tvTimeCurrent.setText(fmt(t));
+                // 4.1: time LEFT, like the design ("-16:52").
+                if (tvTimeTotal != null) tvTimeTotal.setText("-" + fmt(Math.max(0, len - t)));
+            }
+        } catch (Exception ignored) {}
+    }
 
     /** v2.5.5: 30 s history auto-save, ported from TV 2.5.3 —
      *  savePosition() used to run only on events (pause, leave,
@@ -299,18 +478,29 @@ public class PlayerActivity extends AppCompatActivity {
     private static final long AUTO_SAVE_INTERVAL_MS = 30_000L;
     private final Runnable autoSaveRunnable = new Runnable() {
         @Override public void run() {
-            if (player != null && player.isPlaying()) savePosition();
+            if (!backgrounded && player != null && player.isPlaying()) savePosition();
             handler.postDelayed(this, AUTO_SAVE_INTERVAL_MS);
         }
     };
 
     @Override protected void onCreate(Bundle savedInstanceState) {
+        // Dimm keeps the black player surface, but its chrome accents
+        // (seek, selected track, dialogs) use coral instead of blue.
+        // Theme must be chosen before super.onCreate()/inflation.
+        if (Themes.DIMM.equals(new Prefs(this).theme())) {
+            setTheme(R.style.Theme_NexPlayer_Player_Dimm);
+        }
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
         // v8: orientation comes from Settings (landscape default,
         // automatic, portrait) — see applyOrientation(). The manifest
         // already declares landscape; this is the runtime side of it.
         applyOrientation();
+        // Notch: let the video draw into the display cutout area
+        // (Fit/Fill used to stop at the cutout edge, leaving a black
+        // bar). Controls stay clear of it via layoutForScreen's
+        // cutout-inset padding.
+        applyCutoutMode();
         setContentView(R.layout.activity_player);
         playerRoot = findViewById(R.id.playerRoot);
         portraitCover = findViewById(R.id.vPortraitCover);
@@ -326,40 +516,24 @@ public class PlayerActivity extends AppCompatActivity {
         // Immersive fullscreen for the whole session — the system bars
         // are never shown again in this activity (see hideSystemUi).
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        playUri = getIntent().getStringExtra(EXTRA_URI);
-        title = getIntent().getStringExtra(EXTRA_TITLE);
-        subtitleUris = getIntent().getStringArrayListExtra(EXTRA_SUBTITLES);
-        smbUser = getIntent().getStringExtra(EXTRA_SMB_USER);
-        smbPass = getIntent().getStringExtra(EXTRA_SMB_PASS);
-        if (smbUser == null) smbUser = "";
-        if (smbPass == null) smbPass = "";
-        // v9: the SMB domain that browsed the folder successfully.
-        smbDomain = getIntent().getStringExtra(EXTRA_SMB_DOMAIN);
-        if (smbDomain == null) smbDomain = "";
-        // v1.3: folder for the per-folder subtitle memory.
-        folderUri = getIntent().getStringExtra(EXTRA_FOLDER_URI);
-        if (folderUri == null) folderUri = "";
-        // 4.1: Play from start — skip the one resume seek.
-        if (getIntent().getBooleanExtra(EXTRA_FROM_START, false)) seekedToResume = true;
-        // v9: history is keyed by the credential-stripped URI (see
-        // historyKey) — the play URI itself now carries the encoded
-        // userinfo (VLC's method), which must never be stored.
-        historyKey = SmbClient.stripCredentials(playUri);
-        // v8: playback uses the SAME SMB engine that browsed the folder
-        // successfully (BrowserActivity passes lastEngine). No extra
-        // (local file, stream) -> fall back to Prefer SMB 1.
-        if (getIntent().hasExtra(EXTRA_SMB_FORCE_V1)) {
-            forceSmb1 = getIntent().getBooleanExtra(EXTRA_SMB_FORCE_V1, true);
-        } else {
-            forceSmb1 = prefs.preferSmb1();
-        }
+        // Internal launch (extras) or external Open-with
+        // (ACTION_VIEW + content/file URI) — see applyIntentExtras.
+        // No first-run/welcome gate here: a direct external open
+        // plays straight away, exactly like an internal one.
+        applyIntentExtras(getIntent());
         history = new HistoryStore(this);
         folderSubs = new FolderSubtitlePrefs(this);
         folderAudio = new FolderAudioPrefs(this);
         trackPrefs = new TrackPrefs(this);
 
-        ((TextView) findViewById(R.id.tvPlayerTitle)).setText(title == null ? "" : title);
+        updateHeaderUi(getIntent());
         seekBar = findViewById(R.id.seekBar);
+        if (seekBar != null && Themes.DIMM.equals(prefs.theme())) {
+            seekBar.setProgressDrawable(androidx.core.content.ContextCompat.getDrawable(
+                    this, R.drawable.player_seek_progress_dimm));
+            seekBar.setThumb(androidx.core.content.ContextCompat.getDrawable(
+                    this, R.drawable.player_seek_thumb_dimm));
+        }
         tvTimeCurrent = findViewById(R.id.tvTimeCurrent);
         tvTimeTotal = findViewById(R.id.tvTimeTotal);
         tvAspectLabel = findViewById(R.id.btnAspect);
@@ -372,23 +546,6 @@ public class PlayerActivity extends AppCompatActivity {
         centerControls = findViewById(R.id.centerControls);
         btnSpeed = findViewById(R.id.btnSpeed);
         btnSleep = findViewById(R.id.btnSleep);
-        // 4.1: "Severance · 1080p" under the title, when the folder
-        // screen knows it.
-        String sub = getIntent().getStringExtra(EXTRA_SUB_LINE);
-        TextView tvSub = findViewById(R.id.tvPlayerSub);
-        if (sub != null && !sub.isEmpty()) { tvSub.setText(sub); tvSub.setVisibility(View.VISIBLE); }
-        // 4.1: Next episode pill — only when the folder has a next video.
-        final String nextTitle = getIntent().getStringExtra(EXTRA_NEXT_TITLE);
-        View btnNext = findViewById(R.id.btnNextEpisode);
-        if (nextTitle != null && !nextTitle.isEmpty()) {
-            btnNext.setVisibility(View.VISIBLE);
-            btnNext.setContentDescription("Next episode: " + nextTitle);
-            btnNext.setOnClickListener(v -> {
-                savePosition();
-                PlaybackLauncher.playNextRequested = true;
-                finish();
-            });
-        }
         tapOverlay = findViewById(R.id.tapOverlay);
         // 4.1: keep the top bar and the bottom controls clear of the
         // camera cutout and of system bars while they show, and fit
@@ -400,6 +557,7 @@ public class PlayerActivity extends AppCompatActivity {
         });
         layoutForScreen();
         videoLayout = findViewById(R.id.videoLayout);
+        returnFrameView = findViewById(R.id.returnFrame);
 
         // v13: start playback only once the window is landscape
         // (or the safety timeout fires) — see maybeStartPlayback.
@@ -417,11 +575,26 @@ public class PlayerActivity extends AppCompatActivity {
             @Override public void onClick(View v) { unlock(); }
         });
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {}
+            @Override public void onProgressChanged(SeekBar sb, int progress, boolean fromUser) {
+                // Live time labels while scrubbing (the seek itself
+                // still happens once, on release).
+                if (fromUser && player != null) {
+                    long len = 0;
+                    try { len = player.getLength(); } catch (Exception ignored) {}
+                    tvTimeCurrent.setText(fmt(progress));
+                    if (len > 0) tvTimeTotal.setText("-" + fmt(Math.max(0, len - progress)));
+                    lastShownSecond = -1; // updater re-syncs after release
+                }
+            }
             @Override public void onStartTrackingTouch(SeekBar sb) { userSeeking = true; }
             @Override public void onStopTrackingTouch(SeekBar sb) {
                 userSeeking = false;
-                if (player != null) player.setTime(sb.getProgress());
+                // Scrubbing while paused must behave like the skip
+                // buttons: remember the target and redraw the frame
+                // (the old bare setTime left a stale frame and the
+                // bar jumped back).
+                boolean paused = player == null || !player.isPlaying() || seekPreview;
+                requestSeek(sb.getProgress(), paused);
                 pokeControls();
             }
         });
@@ -468,7 +641,7 @@ public class PlayerActivity extends AppCompatActivity {
                 @Override public void onFocusChange(View v, boolean hasFocus) {
                     if (hasFocus) {
                         pokeControls();
-                        showCenterChip("Seek: Left / Right = ±3 min", 0, 2000);
+                        showCenterChip(getString(R.string.player_seek_keys_hint), 0, 2000);
                     }
                 }
             });
@@ -508,12 +681,182 @@ public class PlayerActivity extends AppCompatActivity {
                 return gestures.onTouchEvent(event);
             }
         });
-        handler.post(updater);
+        // The progress updater is started in onResume / stopped in
+        // onPause, so it never ticks in the background.
         // v2.5.5: 30 s history auto-save, ported from TV 2.5.3 —
         // see autoSaveRunnable. Runs on the phone (no TV gate).
         handler.postDelayed(autoSaveRunnable, AUTO_SAVE_INTERVAL_MS);
         hideSystemUi();
         showControls(); // visible at first, then auto-hides after 3 s
+    }
+
+    /** True when this open came from another app (ACTION_VIEW). */
+    private boolean externalOpen = false;
+
+    /** Read the launch intent into the playback fields. Internal
+     *  launches carry extras (URI, title, subtitles, SMB login,
+     *  folder); an external Open-with carries ACTION_VIEW with a
+     *  content:// or file:// data URI and no extras — the title
+     *  then comes from the provider / path, the folder (for the
+     *  per-folder track memory) from a file:// parent when there
+     *  is one, and SMB options stay off. Used by onCreate and by
+     *  onNewIntent (singleTop: a second open while the player is
+     *  on top). */
+    private void applyIntentExtras(Intent intent) {
+        playUri = intent.getStringExtra(EXTRA_URI);
+        title = intent.getStringExtra(EXTRA_TITLE);
+        subtitleUris = intent.getStringArrayListExtra(EXTRA_SUBTITLES);
+        smbUser = intent.getStringExtra(EXTRA_SMB_USER);
+        smbPass = intent.getStringExtra(EXTRA_SMB_PASS);
+        if (smbUser == null) smbUser = "";
+        if (smbPass == null) smbPass = "";
+        smbDomain = intent.getStringExtra(EXTRA_SMB_DOMAIN);
+        if (smbDomain == null) smbDomain = "";
+        folderUri = intent.getStringExtra(EXTRA_FOLDER_URI);
+        if (folderUri == null) folderUri = "";
+        // 4.1: Play from start — skip the one resume seek.
+        seekedToResume = intent.getBooleanExtra(EXTRA_FROM_START, false);
+        externalOpen = false;
+        if ((playUri == null || playUri.isEmpty())
+                && Intent.ACTION_VIEW.equals(intent.getAction())
+                && intent.getData() != null) {
+            Uri data = intent.getData();
+            externalOpen = true;
+            playUri = data.toString();
+            if (title == null || title.isEmpty()) title = externalTitle(data);
+            if (folderUri.isEmpty() && "file".equals(data.getScheme())
+                    && data.getPath() != null) {
+                File parent = new File(data.getPath()).getParentFile();
+                if (parent != null) folderUri = parent.getAbsolutePath();
+            }
+        }
+        // v9: history is keyed by the credential-stripped URI (see
+        // historyKey) — the play URI itself can carry the encoded
+        // userinfo (VLC's method), which must never be stored.
+        historyKey = SmbClient.stripCredentials(playUri);
+        // v8: playback uses the SAME SMB engine that browsed the
+        // folder successfully (BrowserActivity passes lastEngine).
+        // No extra -> Prefer SMB 1, except an external open, which
+        // is never SMB.
+        if (intent.hasExtra(EXTRA_SMB_FORCE_V1)) {
+            forceSmb1 = intent.getBooleanExtra(EXTRA_SMB_FORCE_V1, true);
+        } else {
+            forceSmb1 = !externalOpen && prefs != null && prefs.preferSmb1();
+        }
+    }
+
+    /** Display name for an external URI: the provider's
+     *  DISPLAY_NAME for content://, else the last path segment. */
+    private String externalTitle(Uri data) {
+        if ("content".equals(data.getScheme())) {
+            Cursor c = null;
+            try {
+                c = getContentResolver().query(data,
+                        new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null);
+                if (c != null && c.moveToFirst()) {
+                    int i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (i >= 0) {
+                        String name = c.getString(i);
+                        if (name != null && !name.isEmpty()) return name;
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) c.close();
+            }
+        }
+        String seg = data.getLastPathSegment();
+        return seg == null ? "" : seg;
+    }
+
+    /** Title, sub line and Next-episode pill for the current item.
+     *  External opens have no sub line and no next episode, so
+     *  both hide; Back then simply returns to the calling app. */
+    private void updateHeaderUi(Intent intent) {
+        ((TextView) findViewById(R.id.tvPlayerTitle)).setText(title == null ? "" : title);
+        String sub = intent.getStringExtra(EXTRA_SUB_LINE);
+        TextView tvSub = findViewById(R.id.tvPlayerSub);
+        if (sub != null && !sub.isEmpty()) {
+            tvSub.setText(sub);
+            tvSub.setVisibility(View.VISIBLE);
+        } else {
+            tvSub.setVisibility(View.GONE);
+        }
+        final String nextTitle = intent.getStringExtra(EXTRA_NEXT_TITLE);
+        View btnNext = findViewById(R.id.btnNextEpisode);
+        if (nextTitle != null && !nextTitle.isEmpty()) {
+            btnNext.setVisibility(View.VISIBLE);
+            btnNext.setContentDescription(getString(R.string.player_next_episode_desc, nextTitle));
+            btnNext.setOnClickListener(v -> {
+                savePosition();
+                PlaybackLauncher.playNextRequested = true;
+                finish();
+            });
+        } else {
+            btnNext.setVisibility(View.GONE);
+            btnNext.setOnClickListener(null);
+        }
+    }
+
+    /** singleTop: a second open (external Open-with, or an internal
+     *  launch) while the player is on top replaces the current
+     *  video in place instead of stacking a second player. The
+     *  old position is saved first; all per-playback state resets
+     *  so resume / preferred tracks apply to the new item. */
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent == null) return;
+        boolean hasItem = intent.hasExtra(EXTRA_URI)
+                || (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null);
+        if (!hasItem) return;
+        savePosition();
+        cancelSeekPreview(true);
+        handler.removeCallbacks(coalescedSeek);
+        pendingSeekTarget = -1;
+        pendingSeekPreview = false;
+        setIntent(intent);
+        applyIntentExtras(intent);
+        prefTracksApplied = false;
+        smbRetryDone = false;
+        userPaused = false;
+        backgroundPaused = false;
+        returnPositionMs = -1;
+        pendingErrorRetry = false;
+        pendingErrorMessage = null;
+        clearReturnFrame();
+        handler.removeCallbacks(trackSwitchResume);
+        trackSwitching = false;
+        pausedSeekTarget = -1;
+        lastShownSecond = -1;
+        lastShownLength = -1;
+        updateHeaderUi(intent);
+        if (seekBar != null) seekBar.setProgress(0);
+        if (tvTimeCurrent != null) tvTimeCurrent.setText(getString(R.string.player_time_zero));
+        if (tvTimeTotal != null) tvTimeTotal.setText(getString(R.string.player_time_zero));
+        setPlayIcon(true);
+        showControls();
+        if (playbackStarted) {
+            startPlayback(forceSmb1, true);
+        } else {
+            // Still waiting for landscape — the deferred start will
+            // pick up the new item.
+            maybeStartPlayback();
+        }
+    }
+
+    /** Let the window (and so the video) extend into the display
+     *  cutout area on the short edges — landscape Fit/Fill then
+     *  truly covers the notch instead of stopping beside it.
+     *  Controls are padded clear of the cutout in layoutForScreen,
+     *  so nothing tappable hides under it. API 28+ only. */
+    private void applyCutoutMode() {
+        if (Build.VERSION.SDK_INT < 28) return;
+        try {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        } catch (Exception ignored) {}
     }
 
     // ------------------------------------------------------------ v8 engine
@@ -731,7 +1074,36 @@ public class PlayerActivity extends AppCompatActivity {
      *  from onCreate and once more by the EncounteredError retry, which
      *  rebuilds with the OTHER SMB mode. Returns false if the engine
      *  could not start at all (error dialog already shown). */
-    private boolean startPlayback(boolean forceV1) {
+    private boolean startPlayback(boolean forceV1, boolean deferIfBackgrounded) {
+        if (isFinishing() || isDestroyed()) return false;
+        if (backgrounded) {
+            // Never start (or restart) playback in the background.
+            // A new item the user just opened may start on return;
+            // an error retry waits for a manual Play press instead.
+            if (deferIfBackgrounded) {
+                pendingStart = true;
+            } else {
+                pendingErrorRetry = true;
+                backgroundPaused = true;
+                setPlayIcon(false);
+            }
+            return false;
+        }
+        pendingStart = false;
+        pendingErrorRetry = false;
+        backgroundPaused = false;
+        returnPositionMs = -1;
+        clearReturnFrame();
+        handler.removeCallbacks(trackSwitchResume);
+        trackSwitching = false;
+        if (playUri == null || playUri.isEmpty()) {
+            showErrorDialog(getString(R.string.player_error_no_video));
+            return false;
+        }
+        cancelSeekPreview(true);
+        handler.removeCallbacks(coalescedSeek);
+        pendingSeekTarget = -1;
+        pendingSeekPreview = false;
         if (player != null) {
             try { player.setEventListener(null); } catch (Exception ignored) {}
             try { player.detachViews(); } catch (Exception ignored) {}
@@ -739,6 +1111,7 @@ public class PlayerActivity extends AppCompatActivity {
             try { player.release(); } catch (Exception ignored) {}
             player = null;
         }
+        closeExternalPfd();
         if (libVLC != null) {
             try { libVLC.release(); } catch (Exception ignored) {}
             libVLC = null;
@@ -748,8 +1121,8 @@ public class PlayerActivity extends AppCompatActivity {
         // error shown, with the ACTUAL exception message.
         libVLC = createLibVLC(forceV1);
         if (libVLC == null) {
-            showErrorDialog("Could not start VLC engine: "
-                    + (libVlcError == null ? "unknown error" : libVlcError));
+            showErrorDialog(getString(R.string.player_error_engine,
+                    libVlcError == null ? getString(R.string.player_error_unknown) : libVlcError));
             return false;
         }
         player = new MediaPlayer(libVLC);
@@ -763,6 +1136,7 @@ public class PlayerActivity extends AppCompatActivity {
         // composition) — do NOT use it. Do NOT add another surface or call
         // setSubtitlesView — that was the v6 redundant-surface bug.
         player.attachViews(videoLayout, null, true, false);
+        observeVideoSurface();
         try {
             player.setVideoScale(MediaPlayer.ScaleType.SURFACE_BEST_FIT);
         } catch (Exception ignored) {}
@@ -774,17 +1148,60 @@ public class PlayerActivity extends AppCompatActivity {
                         // 4.1: the paused-seek preview plays for 0.2 s —
                         // keep showing Play, and keep the seek target.
                         if (seekPreview) break;
+                        // Playback (re)started while backgrounded, or
+                        // after a background pause without the user
+                        // pressing Play (track-switch resume, repeat,
+                        // stray native restart): pause it again at
+                        // once. Manual Play clears backgroundPaused
+                        // BEFORE calling play(), so it passes here.
+                        if ((backgrounded || backgroundPaused) && player != null) {
+                            backgroundPaused = true;
+                            if (returnPositionMs < 0) {
+                                try { returnPositionMs = player.getTime(); }
+                                catch (Exception ignored) {}
+                            }
+                            try { player.pause(); } catch (Exception ignored) {}
+                            setPlayIcon(false);
+                            break;
+                        }
+                        clearReturnFrame();
+                        returnPositionMs = -1;
                         pausedSeekTarget = -1;
                         setPlayIcon(true);
-                        // v8: preferred audio/subtitle languages, once per
-                        // playback, before any resume seek (tracks only
-                        // exist once playback starts).
+                        // 4.1.3: resume position + track language were
+                        // preselected via media options BEFORE play
+                        // (:start-time / :audio-language /
+                        // :sub-language), so playback begins at the
+                        // resume point on the right tracks — no
+                        // post-start seek, no decoder restart. This
+                        // once-per-playback check only switches a
+                        // track if the exact remembered track is not
+                        // already current, and only seeks if the core
+                        // plainly ignored :start-time.
                         if (!prefTracksApplied) applyPreferredTracks();
                         if (!seekedToResume) {
+                            // No :start-time was set (should not
+                            // happen — startPlayback always resolves
+                            // the resume position): old behaviour.
                             seekedToResume = true;
                             long resume = history.resumePosition(historyKey);
-                            if (resume > 0) player.setTime(resume);
+                            if (resume > 0) safeSetTime(resume);
+                        } else if (pendingResumeMs > 3000) {
+                            long t = -1;
+                            try { t = player.getTime(); } catch (Exception ignored) {}
+                            // Started at ~0 despite :start-time: the
+                            // option was ignored for this source, so
+                            // seek once. A keyframe landing a few
+                            // seconds before the target is NOT this
+                            // (t would be well past 1.5 s) and is left
+                            // alone — no jitter re-seek.
+                            if (t >= 0 && t < 1500) safeSetTime(pendingResumeMs);
                         }
+                        pendingResumeMs = 0;
+                        // Unmute only now: exact tracks + position
+                        // are settled, so the first audible frames
+                        // are the right track at the right place.
+                        restoreStartupVolume();
                         break;
                     case MediaPlayer.Event.Paused:
                         setPlayIcon(false);
@@ -797,16 +1214,10 @@ public class PlayerActivity extends AppCompatActivity {
                         // +150 ms seek nudge is deleted (it caused a
                         // visible frame skip), and nothing runs during
                         // normal playback.
-                        if (trackSwitching && !userPaused && player != null) {
-                            handler.postDelayed(new Runnable() {
-                                @Override public void run() {
-                                    if (trackSwitching && player != null && !player.isPlaying()
-                                            && !userPaused) {
-                                        player.play();
-                                    }
-                                    trackSwitching = false;
-                                }
-                            }, 300);
+                        if (trackSwitching && !userPaused && !backgroundPaused
+                                && !backgrounded && !isFinishing() && player != null) {
+                            handler.removeCallbacks(trackSwitchResume);
+                            handler.postDelayed(trackSwitchResume, 300);
                         } else {
                             trackSwitching = false;
                         }
@@ -815,11 +1226,42 @@ public class PlayerActivity extends AppCompatActivity {
                         setPlayIcon(false);
                         break;
                     case MediaPlayer.Event.EndReached:
+                        // A paused-seek preview must never finish the
+                        // player or trigger repeat-one (seeking to
+                        // the last moment used to do both). End the
+                        // preview paused, volume restored, on the
+                        // seek target instead.
+                        if (seekPreview) {
+                            cancelSeekPreview(true);
+                            if (pausedSeekTarget >= 0) safeSetTime(clampPausedTarget(pausedSeekTarget));
+                            setPlayIcon(false);
+                            break;
+                        }
+                        // Ended while backgrounded / background-paused
+                        // / finishing: never finish, repeat or advance
+                        // unseen. Stay paused at the end; Play is the
+                        // user's call.
+                        if (backgrounded || backgroundPaused || isFinishing() || isDestroyed()) {
+                            savePosition();
+                            if (!isFinishing() && !isDestroyed()) {
+                                backgroundPaused = true;
+                                clearReturnFrame();
+                                try {
+                                    long len = player != null ? player.getLength() : -1;
+                                    if (len > 0) returnPositionMs = len;
+                                } catch (Exception ignored) {}
+                                setPlayIcon(false);
+                                updateProgressUi();
+                            }
+                            break;
+                        }
+                        clearReturnFrame();
+                        returnPositionMs = -1;
                         savePosition();
-                        if (repeatOne && player != null) {
+                        if (repeatOne && player != null && !backgrounded && !backgroundPaused) {
                             // Repeat one: replay the same file from the start.
                             try {
-                                player.setTime(0);
+                                safeSetTime(0);
                                 player.play();
                             } catch (Exception ignored) { finish(); }
                         } else {
@@ -834,15 +1276,31 @@ public class PlayerActivity extends AppCompatActivity {
                         // v9: startPlayback() itself rebuilds the engine
                         // with the safe construction (full set, then
                         // minimal set), so this retry reuses it.
+                        if (isFinishing() || isDestroyed()) break;
+                        clearReturnFrame();
                         if (!smbRetryDone && playUri != null && playUri.startsWith("smb://")) {
                             smbRetryDone = true;
                             forceSmb1 = !forceSmb1;
                             seekedToResume = false;
                             prefTracksApplied = false;
-                            startPlayback(forceSmb1);
+                            // Backgrounded: startPlayback defers this
+                            // to a manual Play press (no surprise
+                            // restart, no dialog in the background).
+                            startPlayback(forceSmb1, false);
+                        } else if (backgrounded) {
+                            pendingErrorMessage = getString(R.string.player_error_playback);
+                            backgroundPaused = true;
+                            setPlayIcon(false);
                         } else {
-                            showErrorDialog("Playback error — this file may need a different decoder");
+                            showErrorDialog(getString(R.string.player_error_playback));
                         }
+                        break;
+                    case MediaPlayer.Event.TimeChanged:
+                    case MediaPlayer.Event.PositionChanged:
+                    case MediaPlayer.Event.LengthChanged:
+                        // Keep the bar/labels honest between updater
+                        // ticks (and right after a seek lands).
+                        updateProgressUi();
                         break;
                 }
             }
@@ -853,7 +1311,7 @@ public class PlayerActivity extends AppCompatActivity {
         // PLUS the --smb-user/--smb-pwd options. Do NOT strip the
         // userinfo here any more.
         Uri mediaUri = toUri(playUri);
-        Media media = new Media(libVLC, mediaUri);
+        Media media = createMedia(mediaUri);
         // v1.0 FINAL — per-media hardware decoding, exactly like VLC's
         // VLCOptions.setMediaOptions(): Full/Decoding ->
         // setHWDecoderEnabled(true, true); Disabled -> (false, false);
@@ -883,10 +1341,84 @@ public class PlayerActivity extends AppCompatActivity {
         // over the network here — that blocked the UI thread at
         // playback start in v6.
         attachPassedSubtitles(media, subtitleUris);
+        // 4.1.3 start/resume jitter fix: hand libVLC the resume
+        // position and the preferred track languages as MEDIA
+        // OPTIONS, before play — the same :start-time form stock VLC
+        // uses (PlaybackController). Playback then begins AT the
+        // resume point with the right-language tracks selected by
+        // the core's own es selection, instead of starting the
+        // default track at 0:00 and blipping through a post-start
+        // track switch + seek (decoder restart, ms of missing
+        // audio). "Play from start" (seekedToResume already true)
+        // and no saved position both mean: no option, start at 0.
+        pendingResumeMs = 0;
+        if (!seekedToResume) {
+            long resume = 0;
+            try {
+                if (history != null) resume = history.resumePosition(historyKey);
+            } catch (Exception ignored) {}
+            seekedToResume = true;
+            if (resume > 0) {
+                pendingResumeMs = resume;
+                // Decimal seconds; an integer-typed parse would
+                // still land on the whole second, never fail.
+                media.addOption(":start-time=" + String.format(
+                        java.util.Locale.US, "%.3f", resume / 1000.0));
+                // Show the resume time at once instead of flashing
+                // 0:00 until the first progress tick.
+                if (tvTimeCurrent != null) tvTimeCurrent.setText(fmt(resume));
+            }
+        }
+        boolean muteForExactAudio = addTrackPreselectOptions(media);
         player.setMedia(media);
         media.release();
+        // A remembered audio pick can only be preselected by
+        // LANGUAGE (exact track IDs/names exist only once playback
+        // starts — see addTrackPreselectOptions), so when one is in
+        // force, start muted and let the first Playing event unmute
+        // after the exact-name check. No black screen, no delay:
+        // video starts immediately, only a possible wrong-track
+        // blip is silenced.
+        startupMuted = false;
+        if (muteForExactAudio) {
+            try {
+                int v = player.getVolume();
+                startupVolume = v >= 0 ? v : 100;
+                if (startupVolume != 0) player.setVolume(0);
+                startupMuted = true;
+            } catch (Exception ignored) {
+                startupMuted = false;
+            }
+        }
         player.play();
         return true;
+    }
+
+    /** Build the libVLC Media for this item. content:// (external
+     *  Open-with) goes through a ContentResolver file descriptor —
+     *  Media(Uri) would hand the core a location it cannot open.
+     *  Everything else (local path, file://, smb://) keeps the
+     *  exact URI path used before. */
+    private Media createMedia(Uri mediaUri) {
+        if (mediaUri != null && "content".equals(mediaUri.getScheme())) {
+            try {
+                externalPfd = getContentResolver().openFileDescriptor(mediaUri, "r");
+                if (externalPfd != null) {
+                    return new Media(libVLC, externalPfd.getFileDescriptor());
+                }
+            } catch (Exception e) {
+                NexLog.survived("open external content uri", e);
+                closeExternalPfd();
+            }
+        }
+        return new Media(libVLC, mediaUri);
+    }
+
+    private void closeExternalPfd() {
+        if (externalPfd != null) {
+            try { externalPfd.close(); } catch (Exception ignored) {}
+            externalPfd = null;
+        }
     }
 
     // ------------------------------------------------------------ 4.1 screen fit
@@ -920,7 +1452,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
         TextView next = findViewById(R.id.btnNextEpisode);
         if (next != null) {
-            next.setText(portrait ? "" : "Next episode");
+            next.setText(portrait ? "" : getString(R.string.player_next_episode));
             next.setCompoundDrawablePadding(portrait ? 0 : dpx(6));
             next.setPadding(dpx(portrait ? 10 : 12), 0, dpx(portrait ? 10 : 14), 0);
         }
@@ -957,7 +1489,7 @@ public class PlayerActivity extends AppCompatActivity {
         // landscape is asked of the system again (the fallback can re-run).
         clearLandscapeFallback();
         applyOrientation();
-        showCenterChip(nowLandscape ? "Portrait" : "Landscape", 0, 1000);
+        showCenterChip(getString(nowLandscape ? R.string.player_portrait : R.string.player_landscape), 0, 1000);
         // Rotation lock / OEM quirk: if the system doesn't turn to
         // landscape, rotate in-app (checkLandscapeFallback re-checks).
         if (!nowLandscape) handler.postDelayed(this::checkLandscapeFallback, 1500);
@@ -996,7 +1528,10 @@ public class PlayerActivity extends AppCompatActivity {
      *  portrait either. */
     private boolean deferredStartWaited = false;
     private void maybeStartPlayback() {
-        if (playbackStarted) return;
+        if (playbackStarted || isFinishing() || isDestroyed()) return;
+        // Deferred first start must not fire in the background;
+        // onResume re-runs this when the user comes back.
+        if (backgrounded) return;
         handler.removeCallbacks(deferredPlaybackStart);
         boolean landscapeRequired = prefs != null && "landscape".equals(videoOrientation());
         boolean isLandscape = getResources().getConfiguration().orientation
@@ -1012,12 +1547,12 @@ public class PlayerActivity extends AppCompatActivity {
             checkLandscapeFallback();
             hidePortraitCover();
             playbackStarted = true;
-            startPlayback(forceSmb1);
+            startPlayback(forceSmb1, true);
             return;
         }
         hidePortraitCover();
         playbackStarted = true;
-        startPlayback(forceSmb1);
+        startPlayback(forceSmb1, true);
     }
 
     /** Hide the black portrait cover — only once the window is
@@ -1039,6 +1574,7 @@ public class PlayerActivity extends AppCompatActivity {
      *  when the system orientation request was ignored, and only once
      *  per playback (guarded by landscapeFallbackApplied). */
     private void checkLandscapeFallback() {
+        if (backgrounded || isFinishing() || isDestroyed()) return;
         if (landscapeFallbackApplied || prefs == null || playerRoot == null) return;
         if (!"landscape".equals(videoOrientation())) return;
         if (getResources().getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT) return;
@@ -1112,13 +1648,16 @@ public class PlayerActivity extends AppCompatActivity {
             if (!applyFileAudioPref() && !applyFolderAudioPref()) {
                 String audioLang = prefs.prefAudioLang();
                 if ("none".equals(audioLang)) {
-                    try { player.setAudioTrack(-1); } catch (Exception e) { NexLog.survived("turn audio off", e); }
-                } else {
+                    setAudioTrackIfDifferent(-1, "turn audio off");
+                } else if (!currentTrackMatchesLang(true, audioLang)) {
+                    // 4.1.3: :audio-language preselected a track of
+                    // the preferred language already (checked above)
+                    // — keep it, no switch, no decoder restart. Only
+                    // when the current track is NOT that language
+                    // (preselect unavailable/ignored) fall back to
+                    // the first matching track, as before.
                     int id = findTrack(player.getAudioTracks(), audioLang);
-                    if (id >= 0) {
-                        trackSwitching = true;
-                        try { player.setAudioTrack(id); } catch (Exception e) { NexLog.survived("switch to preferred audio track", e); }
-                    }
+                    if (id >= 0) setAudioTrackIfDifferent(id, "switch to preferred audio track");
                 }
             }
             // v1.3: a subtitle track the user picked in THIS
@@ -1131,13 +1670,10 @@ public class PlayerActivity extends AppCompatActivity {
             if (!applyFileSubPref() && !applyFolderSubtitlePref()) {
                 String subLang = prefs.prefSubLang();
                 if ("none".equals(subLang)) {
-                    try { player.setSpuTrack(-1); } catch (Exception e) { NexLog.survived("turn subtitles off", e); }
-                } else {
+                    setSpuTrackIfDifferent(-1, "turn subtitles off");
+                } else if (!currentTrackMatchesLang(false, subLang)) {
                     int id = findTrack(player.getSpuTracks(), subLang);
-                    if (id >= 0) {
-                        trackSwitching = true;
-                        try { player.setSpuTrack(id); } catch (Exception e) { NexLog.survived("switch to preferred subtitle track", e); }
-                    }
+                    if (id >= 0) setSpuTrackIfDifferent(id, "switch to preferred subtitle track");
                 }
             }
         } catch (Exception e) { NexLog.survived("apply preferred tracks", e); }
@@ -1159,14 +1695,11 @@ public class PlayerActivity extends AppCompatActivity {
         if (pref == null) return false;
         try {
             if (TrackPrefs.VALUE_OFF.equals(pref)) {
-                player.setAudioTrack(-1);
-                return true;
+                return setAudioTrackIfDifferent(-1, "turn audio off");
             }
             int id = findTrackByName(player.getAudioTracks(), pref);
             if (id < 0) return false;
-            trackSwitching = true;
-            player.setAudioTrack(id);
-            return true;
+            return setAudioTrackIfDifferent(id, "switch to remembered audio track");
         } catch (Exception ignored) {
             return false;
         }
@@ -1190,14 +1723,11 @@ public class PlayerActivity extends AppCompatActivity {
         if (pref == null) return false;
         try {
             if (FolderAudioPrefs.VALUE_OFF.equals(pref)) {
-                player.setAudioTrack(-1);
-                return true;
+                return setAudioTrackIfDifferent(-1, "turn audio off");
             }
             int id = findTrackByName(player.getAudioTracks(), pref);
             if (id < 0) return false;
-            trackSwitching = true;
-            player.setAudioTrack(id);
-            return true;
+            return setAudioTrackIfDifferent(id, "switch to remembered audio track");
         } catch (Exception ignored) {
             return false;
         }
@@ -1215,14 +1745,11 @@ public class PlayerActivity extends AppCompatActivity {
         if (pref == null) return false;
         try {
             if (TrackPrefs.VALUE_OFF.equals(pref)) {
-                player.setSpuTrack(-1);
-                return true;
+                return setSpuTrackIfDifferent(-1, "turn subtitles off");
             }
             int id = findTrackByName(player.getSpuTracks(), pref);
             if (id < 0) return false;
-            trackSwitching = true;
-            player.setSpuTrack(id);
-            return true;
+            return setSpuTrackIfDifferent(id, "switch to remembered subtitle track");
         } catch (Exception ignored) {
             return false;
         }
@@ -1246,21 +1773,271 @@ public class PlayerActivity extends AppCompatActivity {
         if (pref == null) return false;
         try {
             if (FolderSubtitlePrefs.VALUE_OFF.equals(pref)) {
-                player.setSpuTrack(-1);
-                return true;
+                return setSpuTrackIfDifferent(-1, "turn subtitles off");
             }
             int id = findTrackByName(player.getSpuTracks(), pref);
             if (id < 0) return false;
-            trackSwitching = true;
-            player.setSpuTrack(id);
-            return true;
+            return setSpuTrackIfDifferent(id, "switch to remembered subtitle track");
         } catch (Exception ignored) {
             return false;
         }
     }
 
+    /** 4.1.3: switch the audio track ONLY if it is not already the
+     *  current one (id -1 = off, likewise only if not already off).
+     *  setAudioTrack on the already-current track restarted the
+     *  audio decoder — a brief jitter / missing decode at every
+     *  start and resume. Returns true when the target is in force
+     *  (already current, or the switch call succeeded), false when
+     *  the switch failed, so remembered-pref callers still fall
+     *  through to the next level exactly as before. trackSwitching
+     *  is armed only for a real switch. */
+    private boolean setAudioTrackIfDifferent(int id, String what) {
+        if (player == null) return false;
+        try {
+            if (player.getAudioTrack() == id) return true;
+        } catch (Exception ignored) {}
+        trackSwitching = true;
+        try {
+            player.setAudioTrack(id);
+            return true;
+        } catch (Exception e) {
+            NexLog.survived(what, e);
+            return false;
+        }
+    }
+
+    /** Subtitle twin of setAudioTrackIfDifferent. */
+    private boolean setSpuTrackIfDifferent(int id, String what) {
+        if (player == null) return false;
+        try {
+            if (player.getSpuTrack() == id) return true;
+        } catch (Exception ignored) {}
+        trackSwitching = true;
+        try {
+            player.setSpuTrack(id);
+            return true;
+        } catch (Exception e) {
+            NexLog.survived(what, e);
+            return false;
+        }
+    }
+
+    /** 4.1.3: preselect audio/subtitle LANGUAGE via media options
+     *  before play (:audio-language / :sub-language, both verified
+     *  registered in this libvlc build), following the same
+     *  precedence as applyPreferredTracks: per-file pick, then
+     *  per-folder pick, then the global preferred language;
+     *  __disabled__ / "none" preselects off via the core's "none"
+     *  language (no fallback to another language) — deliberately
+     *  NOT :no-audio/:no-spu, which would also block re-enabling
+     *  the track from the panel later.
+     *
+     *  Honest limit: remembered picks are stored by track NAME, and
+     *  exact track IDs/names only exist once playback starts
+     *  (a pre-play parse would add network delay over SMB, and
+     *  parsed track names are not the names the panel shows), so a
+     *  remembered pick can only be preselected by the language in
+     *  its name, when it has one. applyPreferredTracks then runs
+     *  once on the first Playing event and switches ONLY if the
+     *  exact remembered track is not already current — in the
+     *  common case (one track of that language) nothing switches
+     *  at all. Returns true when a remembered/global-off audio
+     *  pick is in force and playback should start muted until
+     *  that exact check has run, so a wrong-track blip is never
+     *  audible. Subtitle preselection is skipped when external
+     *  subtitle files are attached: their language is unknown to
+     *  the core, and a language filter must never suppress the
+     *  slave the user expects; the post-start check handles them
+     *  exactly as before. */
+    private boolean addTrackPreselectOptions(Media media) {
+        boolean muteForExactAudio = false;
+        try {
+            String audioPref = rememberedAudioPref();
+            if (audioPref != null) {
+                muteForExactAudio = true;
+                if (TrackPrefs.VALUE_OFF.equals(audioPref)) {
+                    media.addOption(":audio-language=none");
+                } else {
+                    String code = languageCodeFromTrackName(audioPref);
+                    if (code != null) media.addOption(":audio-language=" + code);
+                }
+            } else {
+                String lang = prefs == null ? null : prefs.prefAudioLang();
+                if ("none".equals(lang)) {
+                    media.addOption(":audio-language=none");
+                    muteForExactAudio = true;
+                } else if (isLangCode(lang)) {
+                    // Plain code: if that language is absent the
+                    // core falls back to another audio track —
+                    // never silence (the old post-start behaviour).
+                    media.addOption(":audio-language=" + lang);
+                }
+            }
+            if (!hasExternalSubtitles()) {
+                String subPref = rememberedSubPref();
+                if (subPref != null) {
+                    if (TrackPrefs.VALUE_OFF.equals(subPref)) {
+                        media.addOption(":sub-language=none");
+                    } else {
+                        String code = languageCodeFromTrackName(subPref);
+                        // ",none": no fallback — a subtitle in the
+                        // wrong language must not appear unasked;
+                        // the post-start chain can still switch one
+                        // on if a lower level wants it.
+                        if (code != null) media.addOption(":sub-language=" + code + ",none");
+                    }
+                } else {
+                    String lang = prefs == null ? null : prefs.prefSubLang();
+                    if ("none".equals(lang)) {
+                        media.addOption(":sub-language=none");
+                    } else if (isLangCode(lang)) {
+                        media.addOption(":sub-language=" + lang + ",none");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            NexLog.survived("preselect preferred tracks", e);
+        }
+        return muteForExactAudio;
+    }
+
+    /** Remembered audio pick by precedence (per-file, then
+     *  per-folder): a track name, VALUE_OFF, or null. */
+    private String rememberedAudioPref() {
+        try {
+            if (trackPrefs != null && historyKey != null && !historyKey.isEmpty()) {
+                String pref = trackPrefs.getAudio(historyKey);
+                if (pref != null) return pref;
+            }
+            if (folderAudio != null && folderUri != null && !folderUri.isEmpty()) {
+                return folderAudio.get(folderUri);
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    /** Remembered subtitle pick by precedence (per-file, then
+     *  per-folder): a track name, VALUE_OFF, or null. */
+    private String rememberedSubPref() {
+        try {
+            if (trackPrefs != null && historyKey != null && !historyKey.isEmpty()) {
+                String pref = trackPrefs.getSub(historyKey);
+                if (pref != null) return pref;
+            }
+            if (folderSubs != null && folderUri != null && !folderUri.isEmpty()) {
+                return folderSubs.get(folderUri);
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private boolean hasExternalSubtitles() {
+        if (subtitleUris == null) return false;
+        for (String sub : subtitleUris) {
+            if (sub != null && !sub.isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private static boolean isLangCode(String lang) {
+        return lang != null && lang.matches("[a-z]{2,3}");
+    }
+
+    /** Language code named in a remembered track name
+     *  ("Track 2 - [Korean]" -> "kor", "[English]" -> "eng"), or
+     *  null when the name carries no recognisable language
+     *  (e.g. "Director's Commentary") — then no preselection is
+     *  possible and the post-start exact-name switch does it.
+     *  Earliest mention in the name wins. */
+    private static String languageCodeFromTrackName(String name) {
+        if (name == null) return null;
+        String lower = name.toLowerCase(java.util.Locale.US);
+        String[][] langs = {
+                {"english", "eng"}, {"japanese", "jpn"}, {"korean", "kor"},
+                {"hindi", "hin"}, {"bengali", "ben"}, {"bangla", "ben"},
+                {"spanish", "spa"}, {"french", "fra"}, {"german", "deu"},
+                {"italian", "ita"}, {"portuguese", "por"}, {"russian", "rus"},
+                {"chinese", "zho"}, {"mandarin", "zho"}, {"cantonese", "yue"},
+                {"arabic", "ara"}, {"tamil", "tam"}, {"telugu", "tel"},
+                {"malayalam", "mal"}, {"kannada", "kan"}, {"marathi", "mar"},
+                {"urdu", "urd"}, {"punjabi", "pan"}, {"gujarati", "guj"},
+                {"thai", "tha"}, {"indonesian", "ind"}, {"turkish", "tur"},
+                {"dutch", "nld"}, {"polish", "pol"}, {"vietnamese", "vie"},
+                {"ukrainian", "ukr"}, {"persian", "fas"}, {"farsi", "fas"},
+                {"hebrew", "heb"}, {"greek", "ell"}, {"czech", "ces"},
+                {"hungarian", "hun"}, {"romanian", "ron"}, {"swedish", "swe"},
+                {"norwegian", "nor"}, {"danish", "dan"}, {"finnish", "fin"},
+                {"malay", "msa"},
+        };
+        String best = null;
+        int bestIdx = Integer.MAX_VALUE;
+        for (String[] lang : langs) {
+            int idx = lower.indexOf(lang[0]);
+            // Bracketed/parenthesised code: "[kor]", "(eng)".
+            int codeIdx = Math.min(
+                    indexOrMax(lower, "[" + lang[1] + "]"),
+                    indexOrMax(lower, "(" + lang[1] + ")"));
+            idx = Math.min(idx < 0 ? Integer.MAX_VALUE : idx, codeIdx);
+            if (idx < bestIdx) {
+                bestIdx = idx;
+                best = lang[1];
+            }
+        }
+        if (best != null) return best;
+        // Bracketed two-letter code: "[en]", "(ja)".
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("[\\[(](en|ja|ko|hi|bn|es|fr|de|it|pt|ru|zh|ar|ta|te)[\\])]")
+                .matcher(lower);
+        return m.find() ? m.group(1) : null;
+    }
+
+    private static int indexOrMax(String s, String needle) {
+        int idx = s.indexOf(needle);
+        return idx < 0 ? Integer.MAX_VALUE : idx;
+    }
+
+    /** 4.1.3: restore the volume muted for the exact-track check.
+     *  Idempotent; called from the first Playing event after
+     *  applyPreferredTracks, so volume is back before the first
+     *  audible frames of the settled track. */
+    private void restoreStartupVolume() {
+        if (!startupMuted) return;
+        startupMuted = false;
+        if (player == null) return;
+        try { player.setVolume(startupVolume); } catch (Exception ignored) {}
+    }
+
+    /** True when the currently selected track already is the
+     *  preferred language (preselection worked) — then the global
+     *  default must not switch to a different same-language track. */
+    private boolean currentTrackMatchesLang(boolean audio, String langCode) {
+        if (player == null) return false;
+        try {
+            int current = audio ? player.getAudioTrack() : player.getSpuTrack();
+            if (current < 0) return false;
+            String name = trackName(
+                    audio ? player.getAudioTracks() : player.getSpuTracks(), current);
+            return name != null && nameMatchesLang(name, langCode);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private static boolean nameMatchesLang(String name, String langCode) {
+        String n = name.toLowerCase(java.util.Locale.US);
+        for (String needle : langNeedles(langCode)) {
+            if (n.contains(needle)) return true;
+        }
+        return false;
+    }
+
     /** First track whose name equals the given name (case-insensitive,
-     *  trimmed), or -1. Tracks with no name never match. */
+     *  trimmed), or -1. Tracks with no name never match. Second pass
+     *  ignores a leading "Track N - " prefix on both sides: libVLC
+     *  names audio tracks that way ("Track 2 - [Korean]") and the
+     *  number can differ between episodes while the language part
+     *  is the same — the carry-forward must still land. */
     private static int findTrackByName(MediaPlayer.TrackDescription[] tracks, String name) {
         if (tracks == null || name == null) return -1;
         String want = name.trim().toLowerCase(java.util.Locale.US);
@@ -1269,19 +2046,40 @@ public class PlayerActivity extends AppCompatActivity {
             if (t == null || t.name == null) continue;
             if (t.name.trim().toLowerCase(java.util.Locale.US).equals(want)) return t.id;
         }
+        String wantCore = trackNameCore(want);
+        if (wantCore.isEmpty() || wantCore.equals(want)) return -1;
+        for (MediaPlayer.TrackDescription t : tracks) {
+            if (t == null || t.name == null) continue;
+            if (trackNameCore(t.name.trim().toLowerCase(java.util.Locale.US)).equals(wantCore)) {
+                return t.id;
+            }
+        }
         return -1;
+    }
+
+    /** "track 2 - [korean]" -> "[korean]"; anything else unchanged. */
+    private static String trackNameCore(String lowerName) {
+        return lowerName.replaceFirst("^track\\s+\\d+\\s*[-:\\u2013]\\s*", "");
+    }
+
+    /** True only for a NAMELESS track label: exactly "Track N"
+     *  (the fallback this class invents for a track with no name).
+     *  A real libVLC name like "Track 2 - [Korean]" is NOT
+     *  nameless and must be remembered — the old startsWith("Track ")
+     *  test threw those picks away, so a picked audio track never
+     *  carried to the next episode (subtitles, whose names do not
+     *  start that way, carried fine). */
+    private static boolean isNamelessTrackName(String name) {
+        return name == null || name.trim().isEmpty()
+                || name.trim().matches("(?i)track\\s+\\d+");
     }
 
     /** First track whose name contains the language name or code, or -1. */
     private static int findTrack(MediaPlayer.TrackDescription[] tracks, String langCode) {
         if (tracks == null) return -1;
-        String[] needles = langNeedles(langCode);
         for (MediaPlayer.TrackDescription t : tracks) {
             if (t == null || t.name == null) continue;
-            String n = t.name.toLowerCase(java.util.Locale.US);
-            for (String needle : needles) {
-                if (n.contains(needle)) return t.id;
-            }
+            if (nameMatchesLang(t.name, langCode)) return t.id;
         }
         return -1;
     }
@@ -1305,51 +2103,170 @@ public class PlayerActivity extends AppCompatActivity {
      *  track-switch auto-resume and the interrupt auto-resume must not
      *  undo a deliberate pause. */
     private void togglePlayPause() {
-        if (player == null) return;
+        if (player == null || backgrounded) return;
         if (seekPreview) {
+            // Manual Play during a preview (incl. the return redraw):
+            // keep playing, volume restored, overlay gone.
             userPaused = false;
-            autoPaused = false;
+            backgroundPaused = false;
+            returnPositionMs = -1;
             endSeekPreviewPlaying();
             return;
         }
-        if (player.isPlaying()) {
-            userPaused = true;
-            player.pause();
-        } else {
-            userPaused = false;
-            autoPaused = false;
-            player.play();
-        }
+        try {
+            if (player.isPlaying()) {
+                userPaused = true;
+                backgroundPaused = false;
+                returnPositionMs = -1;
+                clearReturnFrame();
+                player.pause();
+                setPlayIcon(false);
+            } else if (pendingErrorRetry) {
+                // Errored while backgrounded: this Play press is the
+                // retry trigger (startPlayback clears the state).
+                userPaused = false;
+                startPlayback(forceSmb1, false);
+                setPlayIcon(true);
+            } else {
+                // THE manual resume after Home/lock: clear the
+                // background pause first so the Playing-event guard
+                // lets it through, drop the retained frame.
+                userPaused = false;
+                backgroundPaused = false;
+                returnPositionMs = -1;
+                clearReturnFrame();
+                pausedSeekTarget = -1;
+                // Volume must be back BEFORE play, not after: a
+                // startup mute whose Playing event was consumed
+                // elsewhere would otherwise leave this manual
+                // resume silent until some later event. (When the
+                // exact-track check has not run yet, the Playing
+                // event from this play() restores it instead, so
+                // no wrong-track blip slips out.)
+                if (prefTracksApplied) restoreStartupVolume();
+                player.play();
+                setPlayIcon(true);
+            }
+        } catch (Exception e) { NexLog.survived("toggle play pause", e); }
     }
 
     /** Seek by a relative amount (double-tap seek / D-pad seek), clamped
      *  to the video. The chip shows the step and the target time, like
-     *  VLC: "-10s (16:14)" / "+3m (5:50)". */
+     *  VLC: "-10s (16:14)" / "+3m (5:50)". Rapid repeats accumulate
+     *  from the pending target and coalesce (see requestSeek). */
     private void seekBy(long deltaMs) {
         if (player == null) return;
         boolean paused = !player.isPlaying() || seekPreview;
-        long len = player.getLength();
-        long base = paused && pausedSeekTarget >= 0 ? pausedSeekTarget : player.getTime();
+        long len = 0;
+        try { len = player.getLength(); } catch (Exception ignored) {}
+        long base;
+        if (pendingSeekTarget >= 0) base = pendingSeekTarget;
+        else if (paused && pausedSeekTarget >= 0) base = pausedSeekTarget;
+        else {
+            try { base = player.getTime(); } catch (Exception ignored) { base = 0; }
+        }
         long t = base + deltaMs;
         if (t < 0) t = 0;
         if (len > 0 && t > len) t = len;
-        player.setTime(t);
-        // 4.1: move the bar and the times now — the updater only runs
-        // while playing, so a paused seek used to leave them behind.
-        if (len > 0) {
-            seekBar.setMax((int) len);
-            seekBar.setProgress((int) t);
-            tvTimeCurrent.setText(fmt(t));
-            tvTimeTotal.setText("-" + fmt(Math.max(0, len - t)));
-        }
-        if (paused) {
-            pausedSeekTarget = t;
-            refreshPausedFrame();
-        }
+        requestSeek(t, paused);
         long abs = Math.abs(deltaMs);
         String step = abs >= 60000 ? (abs / 60000) + "m" : (abs / 1000) + "s";
         String label = (deltaMs > 0 ? "+" : "-") + step + " (" + fmt(t) + ")";
         showCenterChip(label, deltaMs > 0 ? R.drawable.ic_forward : R.drawable.ic_rewind, 1200);
+    }
+
+    /** The one user-seek entry point (skip buttons, double-tap,
+     *  D-pad, scrub bar, jump-to-time). Clamps the target, moves
+     *  the bar/labels at once, and coalesces rapid repeats into a
+     *  single libVLC seek — the first seek is immediate, repeats
+     *  inside 180 ms collapse to the final target. A paused seek
+     *  remembers its target and redraws the frame (preview), except
+     *  in the last moment of the file, where it just seeks (see
+     *  clampPausedTarget / refreshPausedFrame). Never throws. */
+    private void requestSeek(long targetMs, boolean paused) {
+        if (player == null) return;
+        if (backgrounded) {
+            // No seek/preview in the background; remember the target
+            // as the exact return position instead.
+            long t = clampPausedTarget(targetMs);
+            pausedSeekTarget = t;
+            returnPositionMs = t;
+            backgroundPaused = true;
+            return;
+        }
+        // A seek makes any retained return frame stale. The paused
+        // preview below redraws the new frame; still background-
+        // paused (manual Play required) if we were.
+        clearReturnFrame();
+        handler.removeCallbacks(hideReturnFrameRunnable);
+        long len = 0;
+        try { len = player.getLength(); } catch (Exception ignored) {}
+        long t = Math.max(0, targetMs);
+        if (len > 0 && t > len) t = len;
+        if (paused) {
+            t = clampPausedTarget(t);
+            pausedSeekTarget = t;
+            if (backgroundPaused) returnPositionMs = t;
+        }
+        // Move the bar and the times now — libVLC's getTime lags a
+        // seek, especially over SMB.
+        if (len > 0 && seekBar != null) {
+            seekBar.setMax((int) Math.min(len, Integer.MAX_VALUE));
+            seekBar.setProgress((int) Math.min(t, Integer.MAX_VALUE));
+            if (tvTimeCurrent != null) tvTimeCurrent.setText(fmt(t));
+            if (tvTimeTotal != null) tvTimeTotal.setText("-" + fmt(Math.max(0, len - t)));
+            lastShownSecond = t / 1000;
+            lastShownLength = len;
+        }
+        long now = SystemClock.uptimeMillis();
+        if (pendingSeekTarget >= 0 || now - lastSeekIssuedAt < 180) {
+            pendingSeekTarget = t;
+            pendingSeekPreview = paused;
+            // Keep a running preview alive until the final seek.
+            handler.removeCallbacks(endSeekPreview);
+            handler.removeCallbacks(coalescedSeek);
+            handler.postDelayed(coalescedSeek, 180);
+            return;
+        }
+        issueSeek(t, paused);
+    }
+
+    private void issueSeek(long targetMs, boolean pausedPreview) {
+        if (player == null) return;
+        if (backgrounded) {
+            returnPositionMs = targetMs;
+            pausedSeekTarget = targetMs;
+            backgroundPaused = true;
+            return;
+        }
+        lastSeekIssuedAt = SystemClock.uptimeMillis();
+        safeSetTime(targetMs);
+        if (pausedPreview) refreshPausedFrame(false);
+    }
+
+    /** Guarded libVLC seek: null/released player and native
+     *  failures are swallowed (logged), never a crash. */
+    private void safeSetTime(long targetMs) {
+        if (player == null) return;
+        try {
+            long len = player.getLength();
+            long t = Math.max(0, targetMs);
+            if (len > 0 && t > len) t = len;
+            player.setTime(t);
+        } catch (Exception e) { NexLog.survived("seek", e); }
+    }
+
+    /** A paused seek may not land on the very end: seeking there
+     *  (or preview-playing into it) fires EndReached and finishes
+     *  the player / restarts repeat-one unasked. Park a quarter
+     *  second before the end; pressing Play then ends naturally. */
+    private long clampPausedTarget(long targetMs) {
+        if (player == null) return Math.max(0, targetMs);
+        long len = 0;
+        try { len = player.getLength(); } catch (Exception ignored) {}
+        long t = Math.max(0, targetMs);
+        if (len > 250 && t > len - 250) t = len - 250;
+        return t;
     }
 
     /** 4.1: read the skip step from Settings and show it on the centre
@@ -1361,15 +2278,28 @@ public class PlayerActivity extends AppCompatActivity {
         if (back != null) back.setText(String.valueOf(sec));
         if (fwd != null) fwd.setText(String.valueOf(sec));
         View b = findViewById(R.id.btnRewind10), f = findViewById(R.id.btnForward10);
-        if (b != null) b.setContentDescription("Back " + sec + " seconds");
-        if (f != null) f.setContentDescription("Forward " + sec + " seconds");
+        if (b != null) b.setContentDescription(getString(R.string.player_back_seconds, sec));
+        if (f != null) f.setContentDescription(getString(R.string.player_forward_seconds, sec));
     }
 
     /** 4.1: after a seek while paused libVLC doesn't always draw the new
      *  frame. Play muted for 0.2 s, then pause again on the exact spot.
      *  Taps in a row keep extending the same preview. */
-    private void refreshPausedFrame() {
-        if (player == null) return;
+    private void refreshPausedFrame(boolean forReturn) {
+        if (player == null || backgrounded || isFinishing() || isDestroyed()) return;
+        if (forReturn) returnPreviewActive = true;
+        // Last moment of the file: no play-preview — 0.2 s of play
+        // there reaches the end and fires EndReached. The seek
+        // alone (already clamped by clampPausedTarget) is enough.
+        try {
+            long len = player.getLength();
+            if (len > 0 && pausedSeekTarget >= len - 1000) {
+                // No preview at the very end: the retained frame (if
+                // any) stays up until manual Play — never EndReached.
+                returnPreviewActive = false;
+                return;
+            }
+        } catch (Exception ignored) {}
         handler.removeCallbacks(endSeekPreview);
         if (!seekPreview) {
             try {
@@ -1380,6 +2310,13 @@ public class PlayerActivity extends AppCompatActivity {
                 player.play();
             } catch (Exception e) {
                 seekPreview = false;
+                returnPreviewActive = false;
+                // Volume was muted for the preview before play()
+                // threw — restore it now, or the next manual Play
+                // would resume silent (a volume gap with no owner).
+                // While startup-muted the correct restore is 0,
+                // which previewVolume already holds.
+                try { player.setVolume(previewVolume); } catch (Exception ignored) {}
                 return;
             }
         }
@@ -1389,24 +2326,61 @@ public class PlayerActivity extends AppCompatActivity {
     private final Runnable endSeekPreview = new Runnable() {
         @Override public void run() {
             if (!seekPreview) return;
-            seekPreview = false;
-            if (player == null) return;
-            try {
-                player.pause();
-                if (pausedSeekTarget >= 0) player.setTime(pausedSeekTarget);
-                player.setVolume(previewVolume);
-            } catch (Exception ignored) {}
+            boolean wasReturn = returnPreviewActive;
+            cancelSeekPreview(true);
+            if (pausedSeekTarget >= 0) safeSetTime(clampPausedTarget(pausedSeekTarget));
             setPlayIcon(false);
+            updateProgressUi();
+            if (wasReturn && !backgrounded) {
+                // The preview presented the real frame underneath;
+                // give the final paused seek a beat (SMB seeks can
+                // lag), then drop the retained-frame overlay
+                // (subtitles show again). The overlay is the exact
+                // frame, so keeping it a little longer costs nothing.
+                hideReturnFrameGeneration = returnFrameGeneration;
+                handler.removeCallbacks(hideReturnFrameRunnable);
+                handler.postDelayed(hideReturnFrameRunnable, 700);
+            }
         }
     };
+
+    /** End a paused-seek preview in every exit path (timer, Home,
+     *  new item, destroy, EndReached): pause if asked, ALWAYS
+     *  restore the pre-preview volume. No-op when no preview runs,
+     *  so the volume is never touched twice. */
+    private void cancelSeekPreview(boolean pausePlayer) {
+        handler.removeCallbacks(endSeekPreview);
+        returnPreviewActive = false;
+        if (!seekPreview) return;
+        seekPreview = false;
+        if (player == null) return;
+        try {
+            if (pausePlayer) player.pause();
+        } catch (Exception ignored) {}
+        try { player.setVolume(previewVolume); } catch (Exception ignored) {}
+    }
 
     /** Play pressed during a paused-seek preview: just keep playing. */
     private boolean endSeekPreviewPlaying() {
         if (!seekPreview) return false;
         handler.removeCallbacks(endSeekPreview);
         seekPreview = false;
+        returnPreviewActive = false;
         pausedSeekTarget = -1;
-        try { player.setVolume(previewVolume); } catch (Exception ignored) {}
+        clearReturnFrame();
+        // The preview consumed the first Playing event, so the
+        // preferred-track check may not have run yet — run it now,
+        // while still muted, before volume comes back. (It also
+        // used to be skipped for the whole playback in this path.)
+        if (!prefTracksApplied) applyPreferredTracks();
+        pendingResumeMs = 0;
+        if (startupMuted) {
+            // previewVolume was captured as the startup mute (0);
+            // the real pre-start volume is startupVolume.
+            restoreStartupVolume();
+        } else {
+            try { player.setVolume(previewVolume); } catch (Exception ignored) {}
+        }
         setPlayIcon(true);
         return true;
     }
@@ -1434,13 +2408,32 @@ public class PlayerActivity extends AppCompatActivity {
      *  the small label under the aspect icon updates, and a brief
      *  "Aspect: Fill" chip confirms the tap. */
     private void cycleAspect() {
-        if (player == null) return;
+        if (player == null || backgrounded) return;
         aspectIndex = (aspectIndex + 1) % ASPECTS.length;
+        // Retained frame was captured at the old scale — stale now.
+        clearReturnFrame();
+        handler.removeCallbacks(hideReturnFrameRunnable);
         try {
             player.setVideoScale(ASPECTS[aspectIndex]);
         } catch (Exception ignored) {}
+        // Paused (incl. background-paused): redraw at the new scale
+        // with the muted preview, same position, still paused.
+        try {
+            if (!player.isPlaying() && !seekPreview
+                    && (backgroundPaused || userPaused || pausedSeekTarget >= 0)) {
+                if (pausedSeekTarget < 0) {
+                    long t = returnPositionMs >= 0 ? returnPositionMs : player.getTime();
+                    if (t >= 0) pausedSeekTarget = clampPausedTarget(t);
+                }
+                if (pausedSeekTarget >= 0) {
+                    safeSetTime(pausedSeekTarget);
+                    refreshPausedFrame(false);
+                }
+            }
+        } catch (Exception ignored) {}
         if (tvAspectLabel != null) tvAspectLabel.setText(ASPECT_LABELS[aspectIndex]);
-        showCenterChip("Aspect: " + ASPECT_LABELS[aspectIndex], 0, 1200);
+        showCenterChip(getString(R.string.player_aspect_chip,
+                getString(ASPECT_LABELS[aspectIndex])), 0, 1200);
     }
 
     /** Lock the controls (from the "..." menu): hide the UI and show a
@@ -1468,10 +2461,11 @@ public class PlayerActivity extends AppCompatActivity {
                 new ContextThemeWrapper(this, R.style.ThemeOverlay_NexPlayer_Popup), anchor);
         // 4.1: speed, aspect, lock, sleep timer and the track panel
         // are on screen now (tools row / top bar); the menu keeps the rest.
-        menu.getMenu().add(0, 2, 0, "Jump to time");
-        menu.getMenu().add(0, 8, 0, "Video information");
-        menu.getMenu().add(0, 9, 0, "Repeat mode: " + (repeatOne ? "Repeat one" : "Off"));
-        menu.getMenu().add(0, 10, 0, "Close player");
+        menu.getMenu().add(0, 2, 0, R.string.player_jump_to_time);
+        menu.getMenu().add(0, 8, 0, R.string.player_video_information);
+        menu.getMenu().add(0, 9, 0, getString(R.string.player_repeat_mode,
+                getString(repeatOne ? R.string.player_repeat_one : R.string.player_off)));
+        menu.getMenu().add(0, 10, 0, R.string.player_close);
         menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(MenuItem item) {
                 switch (item.getItemId()) {
@@ -1485,7 +2479,7 @@ public class PlayerActivity extends AppCompatActivity {
                     case 8: showVideoInfoDialog(); return true;
                     case 9:
                         repeatOne = !repeatOne;
-                        showCenterChip(repeatOne ? "Repeat one" : "Repeat off", 0, 1200);
+                        showCenterChip(getString(repeatOne ? R.string.player_repeat_one : R.string.player_repeat_off), 0, 1200);
                         return true;
                     case 10: finish(); return true;
                     default: return false;
@@ -1519,7 +2513,7 @@ public class PlayerActivity extends AppCompatActivity {
             if (rates[i] == playbackRate) checked = i;
         }
         new AlertDialog.Builder(this)
-                .setTitle("Playback speed")
+                .setTitle(R.string.player_playback_speed)
                 .setSingleChoiceItems(names, checked, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         playbackRate = rates[which];
@@ -1531,7 +2525,7 @@ public class PlayerActivity extends AppCompatActivity {
                         pokeControls();
                     }
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.player_cancel, null)
                 .show();
     }
 
@@ -1539,24 +2533,22 @@ public class PlayerActivity extends AppCompatActivity {
     private void showJumpToTimeDialog() {
         final EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_DATETIME);
-        input.setHint("mm:ss");
+        input.setHint(R.string.player_time_hint);
         new AlertDialog.Builder(this)
-                .setTitle("Jump to Time")
-                .setMessage("Enter a time (mm:ss)")
+                .setTitle(R.string.player_jump_to_time_title)
+                .setMessage(R.string.player_jump_to_time_message)
                 .setView(input)
-                .setPositiveButton("Go", new DialogInterface.OnClickListener() {
+                .setPositiveButton(R.string.player_go, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         Long ms = parseTime(input.getText().toString().trim());
                         if (ms != null && player != null) {
-                            long len = player.getLength();
-                            if (ms < 0) ms = 0L;
-                            if (len > 0 && ms > len) ms = len;
-                            player.setTime(ms);
+                            boolean paused = !player.isPlaying() || seekPreview;
+                            requestSeek(ms, paused);
                         }
                         pokeControls();
                     }
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.player_cancel, null)
                 .show();
     }
 
@@ -1578,22 +2570,33 @@ public class PlayerActivity extends AppCompatActivity {
     /** Sleep timer: stop playback after 15/30/60 minutes. */
     private void showSleepTimerDialog() {
         final int[] minutes = {15, 30, 60};
-        String[] names = {"15 minutes", "30 minutes", "60 minutes", "Off"};
+        String[] names = {getString(R.string.player_minutes, 15),
+                getString(R.string.player_minutes, 30),
+                getString(R.string.player_minutes, 60),
+                getString(R.string.player_off)};
         new AlertDialog.Builder(this)
-                .setTitle("Sleep timer")
+                .setTitle(R.string.player_sleep_timer)
                 .setItems(names, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         if (sleepRunnable != null) handler.removeCallbacks(sleepRunnable);
                         sleepRunnable = null;
                         // 4.1: the tools row shows the timer while it's set.
-                        if (btnSleep != null) btnSleep.setText(which < minutes.length ? minutes[which] + " min" : "");
+                        if (btnSleep != null) btnSleep.setText(which < minutes.length ? getString(R.string.player_minutes_short, minutes[which]) : "");
                         if (which < minutes.length) {
                             final int mins = minutes[which];
                             sleepRunnable = new Runnable() {
                                 @Override public void run() {
+                                    if (seekPreview) cancelSeekPreview(true);
                                     if (player != null && player.isPlaying()) {
                                         userPaused = true;
-                                        player.pause();
+                                        // Firing while backgrounded must
+                                        // not clear the return state.
+                                        if (!backgrounded) {
+                                            backgroundPaused = false;
+                                            returnPositionMs = -1;
+                                            clearReturnFrame();
+                                        }
+                                        try { player.pause(); } catch (Exception ignored) {}
                                         savePosition();
                                     }
                                     if (btnSleep != null) btnSleep.setText("");
@@ -1601,12 +2604,12 @@ public class PlayerActivity extends AppCompatActivity {
                                 }
                             };
                             handler.postDelayed(sleepRunnable, mins * 60L * 1000L);
-                            showCenterChip("Sleep timer: " + mins + " min", 0, 1500);
+                            showCenterChip(getString(R.string.player_sleep_timer_chip, mins), 0, 1500);
                         }
                         pokeControls();
                     }
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.player_cancel, null)
                 .show();
     }
 
@@ -1617,24 +2620,26 @@ public class PlayerActivity extends AppCompatActivity {
      *  rather than faked. */
     private void showVideoInfoDialog() {
         StringBuilder sb = new StringBuilder();
-        sb.append("File: ").append(title == null ? "" : title).append("\n");
+        sb.append(getString(R.string.player_info_file, title == null ? "" : title)).append("\n");
         if (player != null) {
             long len = player.getLength();
             long t = player.getTime();
-            sb.append("Duration: ").append(len > 0 ? fmt(len) : "—").append("\n");
-            sb.append("Current time: ").append(fmt(t)).append("\n");
-            sb.append("Audio track: ").append(trackName(player.getAudioTracks(), player.getAudioTrack())).append("\n");
-            sb.append("Subtitle track: ").append(trackName(player.getSpuTracks(), player.getSpuTrack()));
+            sb.append(getString(R.string.player_info_duration, len > 0 ? fmt(len) : "—")).append("\n");
+            sb.append(getString(R.string.player_info_current_time, fmt(t))).append("\n");
+            sb.append(getString(R.string.player_info_audio_track,
+                    trackName(player.getAudioTracks(), player.getAudioTrack()))).append("\n");
+            sb.append(getString(R.string.player_info_subtitle_track,
+                    trackName(player.getSpuTracks(), player.getSpuTrack())));
         }
         new AlertDialog.Builder(this)
-                .setTitle("Video information")
+                .setTitle(R.string.player_video_information)
                 .setMessage(sb.toString())
-                .setPositiveButton("OK", null)
+                .setPositiveButton(R.string.player_ok, null)
                 .show();
     }
 
-    private static String trackName(MediaPlayer.TrackDescription[] tracks, int current) {
-        if (current == -1) return "Disabled";
+    private String trackName(MediaPlayer.TrackDescription[] tracks, int current) {
+        if (current == -1) return getString(R.string.player_track_disabled);
         if (tracks != null) {
             for (MediaPlayer.TrackDescription t : tracks) {
                 if (t != null && t.id == current) {
@@ -1691,8 +2696,8 @@ public class PlayerActivity extends AppCompatActivity {
                     anyAudio = true;
                 }
             }
-            if (!anyAudio) addTrackNote(audioCol, "No audio tracks");
-            addTrackRow(audioCol, "Disable track", currentAudio == -1, () -> {
+            if (!anyAudio) addTrackNote(audioCol, getString(R.string.player_no_audio_tracks));
+            addTrackRow(audioCol, getString(R.string.player_disable_track), currentAudio == -1, () -> {
                 pickAudio(-1);
                 dialog.dismiss();
             });
@@ -1708,15 +2713,15 @@ public class PlayerActivity extends AppCompatActivity {
                     anySub = true;
                 }
             }
-            if (!anySub) addTrackNote(subCol, "No subtitles in this video");
-            addTrackRow(subCol, "Off", currentSpu == -1, () -> {
+            if (!anySub) addTrackNote(subCol, getString(R.string.player_no_subtitles));
+            addTrackRow(subCol, getString(R.string.player_off), currentSpu == -1, () -> {
                 pickSub(-1);
                 dialog.dismiss();
             });
             dialog.setOnShowListener(d -> hideSystemUi());
             dialog.show();
         } catch (Exception e) {
-            showErrorDialog("Could not list tracks");
+            showErrorDialog(getString(R.string.player_error_list_tracks));
         }
     }
 
@@ -1728,10 +2733,18 @@ public class PlayerActivity extends AppCompatActivity {
         View row = getLayoutInflater().inflate(R.layout.item_track_row, col, false);
         TextView n = row.findViewById(R.id.trackName);
         n.setText(name);
-        ((TextView) row.findViewById(R.id.trackCheck)).setText(selected ? "\u2713" : "");
+        TextView check = row.findViewById(R.id.trackCheck);
+        check.setText(selected ? "\u2713" : "");
         row.setActivated(selected);
-        if (selected) n.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.player_track_on_fg));
-        row.setContentDescription(name + (selected ? ", selected" : ""));
+        boolean dimm = prefs != null && Themes.DIMM.equals(prefs.theme());
+        if (dimm) {
+            row.setBackgroundResource(R.drawable.player_track_row_dimm);
+            check.setTextColor(androidx.core.content.ContextCompat.getColor(
+                    this, R.color.player_track_on_fg_dimm));
+        }
+        if (selected) n.setTextColor(androidx.core.content.ContextCompat.getColor(this,
+                dimm ? R.color.player_track_on_fg_dimm : R.color.player_track_on_fg));
+        row.setContentDescription(selected ? getString(R.string.player_track_selected_desc, name) : name);
         row.setOnClickListener(v -> onPick.run());
         col.addView(row);
     }
@@ -1748,21 +2761,28 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void pickAudio(int id) {
         if (player == null) return;
-        trackSwitching = true;
-        try { player.setAudioTrack(id); } catch (Exception e) { NexLog.survived("switch audio track", e); }
-        // v4.0.2: remember for the file; v4.0.3: and for the folder.
-        saveFileAudioPick(id);
-        saveFolderAudioPick(id);
+        // Capture the picked track's name BEFORE switching, so the
+        // memory below never depends on the post-switch track list.
+        String name = id == -1 ? null : trackName(player.getAudioTracks(), id);
+        // Re-picking the already-current track (or Disable while
+        // already off) must not restart the decoder; the pick is
+        // still remembered below either way.
+        setAudioTrackIfDifferent(id, "switch audio track");
+        // v4.0.2: remember for the file; v4.0.3: and for the folder
+        // (the folder write is what carries the pick to the next
+        // episodes — mirror of pickSub).
+        saveFileAudioPick(id, name);
+        saveFolderAudioPick(id, name);
         pokeControls();
     }
 
     private void pickSub(int id) {
         if (player == null) return;
-        trackSwitching = true;
-        try { player.setSpuTrack(id); } catch (Exception e) { NexLog.survived("switch subtitle track", e); }
+        String name = id == -1 ? null : trackName(player.getSpuTracks(), id);
+        setSpuTrackIfDifferent(id, "switch subtitle track");
         // v1.3: remember for the folder; v4.0.2: and for the file.
-        saveFolderSubtitlePick(id);
-        saveFileSubPick(id);
+        saveFolderSubtitlePick(id, name);
+        saveFileSubPick(id, name);
         pokeControls();
     }
 
@@ -1772,7 +2792,7 @@ public class PlayerActivity extends AppCompatActivity {
      *  A track with no real name is NOT stored: the "Track N"
      *  fallback is really an index, and track indices differ between
      *  files, so storing it would mis-select later. */
-    private void saveFileAudioPick(int trackId) {
+    private void saveFileAudioPick(int trackId, String pickedName) {
         if (historyKey == null || historyKey.isEmpty()) return;
         if (trackPrefs == null || player == null) return;
         try {
@@ -1780,10 +2800,8 @@ public class PlayerActivity extends AppCompatActivity {
                 trackPrefs.setAudio(historyKey, TrackPrefs.VALUE_OFF);
                 return;
             }
-            String name = trackName(player.getAudioTracks(), trackId);
-            if (name == null) return;
-            name = name.trim();
-            if (name.isEmpty() || name.startsWith("Track ")) return;
+            if (isNamelessTrackName(pickedName)) return;
+            String name = pickedName.trim();
             trackPrefs.setAudio(historyKey, name);
         } catch (Exception e) { NexLog.survived("remember file audio choice", e); }
     }
@@ -1795,7 +2813,7 @@ public class PlayerActivity extends AppCompatActivity {
      *  stored: the "Track N" fallback is really an index, and
      *  track indices differ between episodes, so storing it would
      *  mis-select later. The mirror of saveFolderSubtitlePick. */
-    private void saveFolderAudioPick(int trackId) {
+    private void saveFolderAudioPick(int trackId, String pickedName) {
         if (folderUri == null || folderUri.isEmpty()) return;
         if (folderAudio == null || player == null) return;
         try {
@@ -1803,10 +2821,8 @@ public class PlayerActivity extends AppCompatActivity {
                 folderAudio.set(folderUri, FolderAudioPrefs.VALUE_OFF);
                 return;
             }
-            String name = trackName(player.getAudioTracks(), trackId);
-            if (name == null) return;
-            name = name.trim();
-            if (name.isEmpty() || name.startsWith("Track ")) return;
+            if (isNamelessTrackName(pickedName)) return;
+            String name = pickedName.trim();
             folderAudio.set(folderUri, name);
         } catch (Exception e) { NexLog.survived("remember folder audio choice", e); }
     }
@@ -1816,7 +2832,7 @@ public class PlayerActivity extends AppCompatActivity {
      *  per-folder memory (saveFolderSubtitlePick) is still written
      *  too, so a later episode in the same folder still inherits
      *  the pick when it has no per-file pick of its own. */
-    private void saveFileSubPick(int trackId) {
+    private void saveFileSubPick(int trackId, String pickedName) {
         if (historyKey == null || historyKey.isEmpty()) return;
         if (trackPrefs == null || player == null) return;
         try {
@@ -1824,10 +2840,8 @@ public class PlayerActivity extends AppCompatActivity {
                 trackPrefs.setSub(historyKey, TrackPrefs.VALUE_OFF);
                 return;
             }
-            String name = trackName(player.getSpuTracks(), trackId);
-            if (name == null) return;
-            name = name.trim();
-            if (name.isEmpty() || name.startsWith("Track ")) return;
+            if (isNamelessTrackName(pickedName)) return;
+            String name = pickedName.trim();
             trackPrefs.setSub(historyKey, name);
         } catch (Exception e) { NexLog.survived("remember file subtitle choice", e); }
     }
@@ -1840,7 +2854,7 @@ public class PlayerActivity extends AppCompatActivity {
      *  indices differ between episodes, so storing it would
      *  mis-select later. v2.1-phone: the TV-only gate is gone — the
      *  phone remembers the same way. */
-    private void saveFolderSubtitlePick(int trackId) {
+    private void saveFolderSubtitlePick(int trackId, String pickedName) {
         if (folderUri == null || folderUri.isEmpty()) return;
         if (folderSubs == null || player == null) return;
         try {
@@ -1848,20 +2862,28 @@ public class PlayerActivity extends AppCompatActivity {
                 folderSubs.set(folderUri, FolderSubtitlePrefs.VALUE_OFF);
                 return;
             }
-            String name = trackName(player.getSpuTracks(), trackId);
-            if (name == null) return;
-            name = name.trim();
-            if (name.isEmpty() || name.startsWith("Track ")) return;
+            if (isNamelessTrackName(pickedName)) return;
+            String name = pickedName.trim();
             folderSubs.set(folderUri, name);
         } catch (Exception e) { NexLog.survived("remember folder subtitle choice", e); }
     }
 
     private void showErrorDialog(String message) {
+        if (isFinishing() || isDestroyed()) return;
+        if (backgrounded) {
+            // No dialog in the background; onResume shows it over
+            // the paused return frame.
+            pendingErrorMessage = message;
+            backgroundPaused = true;
+            setPlayIcon(false);
+            return;
+        }
+        clearReturnFrame();
         try {
             new AlertDialog.Builder(this)
-                    .setTitle("NexPlayer")
+                    .setTitle(R.string.app_name)
                     .setMessage(message)
-                    .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                    .setPositiveButton(R.string.player_ok, new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface d, int which) { finish(); }
                     })
                     .setOnCancelListener(new DialogInterface.OnCancelListener() {
@@ -2023,7 +3045,9 @@ public class PlayerActivity extends AppCompatActivity {
         if (prefs != null && !prefs.historyEnabled()) return;
         if (player != null && historyKey != null) {
             try {
-                history.savePosition(historyKey, player.getTime(), player.getLength());
+                long t = (backgroundPaused && returnPositionMs >= 0)
+                        ? returnPositionMs : player.getTime();
+                history.savePosition(historyKey, t, player.getLength());
             } catch (Exception e) { NexLog.survived("save resume position", e); }
         }
     }
@@ -2034,25 +3058,270 @@ public class PlayerActivity extends AppCompatActivity {
         return String.format("%d:%02d", s / 60, s % 60);
     }
 
+
+    // ------------------------------------------------ 4.1.2 Fix 4: return frame
+
+    /** The video SurfaceView inside VLCVideoLayout. VideoHelper's
+     *  layout places the video surface (inside player_surface_frame)
+     *  before its translucent subtitle surface, so the first
+     *  SurfaceView in depth-first order is the video one. (There is
+     *  no SurfaceHolder format getter to distinguish them directly.) */
+    private SurfaceView findVideoSurface() {
+        if (videoLayout == null) return null;
+        return findVideoSurface(videoLayout);
+    }
+
+    private SurfaceView findVideoSurface(View v) {
+        if (v instanceof SurfaceView) return (SurfaceView) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                SurfaceView r = findVideoSurface(g.getChildAt(i));
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
+    /** Observe the (possibly recreated) video surface so the return
+     *  redraw fires the moment it exists, not on a fixed delay. */
+    private void observeVideoSurface() {
+        try {
+            SurfaceView sv = findVideoSurface();
+            if (sv != null && sv != observedSurface) {
+                if (observedSurface != null) {
+                    try { observedSurface.getHolder().removeCallback(surfaceCallback); }
+                    catch (Exception ignored) {}
+                }
+                observedSurface = sv;
+                sv.getHolder().addCallback(surfaceCallback);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /** Drop the retained frame and invalidate any in-flight capture. */
+    private void clearReturnFrame() {
+        returnFrameGeneration++;
+        handler.removeCallbacks(hideReturnFrameRunnable);
+        if (returnFrameView != null) {
+            returnFrameView.setVisibility(View.GONE);
+            returnFrameView.setImageBitmap(null);
+        }
+        if (returnFrame != null) {
+            try { returnFrame.recycle(); } catch (Exception ignored) {}
+            returnFrame = null;
+        }
+    }
+
+    private void showReturnFrame() {
+        if (returnFrameView != null && returnFrame != null && !returnFrame.isRecycled()) {
+            returnFrameView.setImageBitmap(returnFrame);
+            returnFrameView.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /** Capture the frozen frame in onPause (after pausing, surface
+     *  still valid) so return is instant and black-free. Bounded to
+     *  1920 px on the long side (a 4K surface bitmap would be
+     *  ~33 MB). All-black / transparent captures (hardware-overlay
+     *  capture failure on some devices; a truly black scene looks
+     *  the same) are discarded — the muted preview redraw then
+     *  carries the return on its own. API 26+; older devices rely
+     *  on the preview redraw only. */
+    private void captureReturnFrame() {
+        clearReturnFrame();
+        if (Build.VERSION.SDK_INT < 26 || isFinishing() || isDestroyed()) return;
+        final SurfaceView sv = findVideoSurface();
+        if (sv == null) return;
+        int w = sv.getWidth(), h = sv.getHeight();
+        if (w <= 0 || h <= 0) return;
+        try {
+            if (!sv.getHolder().getSurface().isValid()) return;
+        } catch (Exception e) { return; }
+        int max = 1920;
+        if (w > max || h > max) {
+            float scale = Math.min((float) max / w, (float) max / h);
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+        }
+        final Bitmap bmp;
+        try {
+            bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        } catch (Exception e) { return; }
+        final int gen = returnFrameGeneration;
+        try {
+            PixelCopy.request(sv, bmp, result -> {
+                if (result != PixelCopy.SUCCESS || gen != returnFrameGeneration
+                        || isFinishing() || isDestroyed() || !backgroundPaused) {
+                    try { bmp.recycle(); } catch (Exception ignored) {}
+                    return;
+                }
+                // Sample a grid: transparent or uniformly black means
+                // the capture failed (or the scene is black — the
+                // preview redraw shows that correctly anyway).
+                boolean anyPixel = false;
+                try {
+                    for (int i = 1; i <= 4 && !anyPixel; i++) {
+                        for (int j = 1; j <= 4; j++) {
+                            int px = bmp.getPixel(bmp.getWidth() * i / 5,
+                                    bmp.getHeight() * j / 5);
+                            if ((px & 0x00FFFFFF) != 0) { anyPixel = true; break; }
+                        }
+                    }
+                } catch (Exception ignored) {}
+                if (!anyPixel) {
+                    try { bmp.recycle(); } catch (Exception ignored) {}
+                    return;
+                }
+                if (returnFrame != null) {
+                    try { returnFrame.recycle(); } catch (Exception ignored) {}
+                }
+                returnFrame = bmp;
+                // Already back (very quick return) or still away:
+                // either way the overlay is up before the next frame
+                // the user can see. It sits below tapOverlay/controls.
+                showReturnFrame();
+            }, handler);
+        } catch (Exception e) {
+            try { bmp.recycle(); } catch (Exception ignored) {}
+        }
+    }
+
+    private void scheduleReturnRedraw(long delayMs) {
+        handler.removeCallbacks(redrawAfterReturn);
+        if (delayMs <= 0) handler.post(redrawAfterReturn);
+        else handler.postDelayed(redrawAfterReturn, delayMs);
+    }
+
+    /** Redraw after returning from Home/lock, or after a rotate.
+     *  The views are KEPT attached the whole time (the old onStop
+     *  detach / onStart reattach + video-track off/on toggle is
+     *  deleted — it was the long black screen and the hiccups).
+     *
+     *  Playing (rotate while playing): reattach-if-needed + aspect
+     *  ONLY — never pause, seek or restart; frames keep flowing.
+     *
+     *  Paused (background-paused return, or rotate while paused):
+     *  the retained frame is already showing (instant, no black);
+     *  underneath, seek to the EXACT captured position and run the
+     *  existing muted preview so libVLC presents the real paused
+     *  frame on the recreated surface, then pause again on the same
+     *  spot. Near the end there is no preview (EndReached guard in
+     *  refreshPausedFrame) and the retained frame stays until Play.
+     *  If the surface is not valid yet, retry on surfaceCreated /
+     *  surfaceChanged plus a bounded timed retry — a seek into a
+     *  dead surface would decode nowhere. Playback is NEVER
+     *  restarted here; only the user's Play press does that. */
+    private final Runnable redrawAfterReturn = new Runnable() {
+        @Override public void run() {
+            if (player == null || backgrounded || isFinishing() || isDestroyed()) return;
+            if (seekPreview) return; // a preview already owns the frame
+            try {
+                if (videoLayout != null && !player.getVLCVout().areViewsAttached()) {
+                    player.attachViews(videoLayout, null, true, false);
+                }
+                player.setVideoScale(ASPECTS[aspectIndex]);
+            } catch (Exception e) { NexLog.survived("restore video surface", e); }
+            observeVideoSurface();
+            boolean pausedReturn = backgroundPaused || userPaused || pausedSeekTarget >= 0;
+            boolean playing;
+            try { playing = player.isPlaying(); } catch (Exception e) { playing = false; }
+            if (!pausedReturn || playing) {
+                updateProgressUi();
+                return;
+            }
+            // Paused: icon + progress forced to the exact spot now.
+            setPlayIcon(false);
+            showReturnFrame();
+            updateProgressUi();
+            if (returnRedrawDone) return;
+            SurfaceView sv = findVideoSurface();
+            boolean surfaceReady = false;
+            if (sv != null && sv.getWidth() > 0 && sv.getHeight() > 0) {
+                try { surfaceReady = sv.getHolder().getSurface().isValid(); }
+                catch (Exception ignored) {}
+            }
+            if (!surfaceReady) {
+                if (returnRedrawAttempts < 16) {
+                    returnRedrawAttempts++;
+                    scheduleReturnRedraw(90);
+                }
+                // Attempts exhausted: surfaceCreated still re-triggers
+                // (it resets the counter), and the retained frame
+                // covers the wait. No black, no late visible seek
+                // beyond the muted preview under the overlay.
+                return;
+            }
+            long t = returnPositionMs >= 0 ? returnPositionMs
+                    : (pausedSeekTarget >= 0 ? pausedSeekTarget : -1);
+            if (t < 0) {
+                try { t = player.getTime(); } catch (Exception ignored) { t = 0; }
+            }
+            if (t < 0) t = 0;
+            // Exact position, except parked 250 ms before the very
+            // end so the preview/seek cannot fire EndReached.
+            pausedSeekTarget = clampPausedTarget(t);
+            if (backgroundPaused) returnPositionMs = pausedSeekTarget;
+            returnRedrawDone = true;
+            safeSetTime(pausedSeekTarget);
+            refreshPausedFrame(true);
+            updateProgressUi();
+        }
+    };
+
     @Override protected void onResume() {
         super.onResume();
+        backgrounded = false;
         applySeekStep();
         // v8: re-assert the Settings orientation every time the player
         // comes back, so the player genuinely stays landscape fullscreen.
         applyOrientation();
+        applyCutoutMode();
         hideSystemUi();
+        // Progress updater runs only in the foreground.
+        handler.removeCallbacks(updater);
+        handler.post(updater);
         // v15: the old 500 ms onResume trigger for
         // checkLandscapeFallback is DELETED — it raced the system
         // rotation and could rotate the root in-app while the rotation
         // was still in flight (the vertical-filename flash). The
         // fallback now runs only from maybeStartPlayback's safety net,
         // after the system has had 2 s to rotate on its own.
-        // v7: an interruption (password manager, recorder, notification,
-        // app switch) paused the player in onPause — resume it now,
-        // unless the user paused deliberately (userPaused).
-        if (autoPaused && player != null && !userPaused) {
-            autoPaused = false;
-            try { player.play(); } catch (Exception ignored) {}
+        //
+        // 4.1.2 Fix 4: NEVER auto-resume. Home/lock/recents paused
+        // playback in onPause; returning shows the retained paused
+        // frame at the exact position immediately (overlay up NOW,
+        // synchronously, before the first visible frame), paused
+        // icon + progress, controls up so Play is one tap away
+        // (unless locked). The muted preview redraw underneath is
+        // triggered at once and retried on surfaceCreated — no
+        // fixed 150 ms delay, no black gap, no surprise audio.
+        if (!playbackStarted) {
+            // First start was deferred (landscape wait) and Home
+            // interrupted it before anything played: this is the
+            // initial start the user asked for, not a resume.
+            maybeStartPlayback();
+        } else if (pendingStart) {
+            // A new item opened while backgrounded (onNewIntent).
+            pendingStart = false;
+            startPlayback(forceSmb1, true);
+        } else if (backgroundPaused) {
+            setPlayIcon(false);
+            showReturnFrame();
+            updateProgressUi();
+            if (!locked) showControls();
+            returnRedrawAttempts = 0;
+            scheduleReturnRedraw(0);
+        } else {
+            // Plain foreground return with nothing paused by us
+            // (e.g. a dialog): surface restore only, no seek/pause.
+            scheduleReturnRedraw(0);
+        }
+        observeVideoSurface();
+        if (pendingErrorMessage != null && !isFinishing() && !isDestroyed()) {
+            String msg = pendingErrorMessage;
+            pendingErrorMessage = null;
+            showErrorDialog(msg);
         }
     }
 
@@ -2072,75 +3341,135 @@ public class PlayerActivity extends AppCompatActivity {
             applyOrientation();
         }
         hideSystemUi();
+        // Rotate: redrawAfterReturn decides by state — playing means
+        // attach/aspect only (no pause/seek/resume), paused means
+        // same-position muted preview. Immediate, with the surface
+        // callback + bounded retry if the surface is mid-recreate.
+        if (playbackStarted && !backgrounded) {
+            returnRedrawDone = false;
+            returnRedrawAttempts = 0;
+            scheduleReturnRedraw(0);
+        }
     }
 
     @Override protected void onPause() {
-        super.onPause();
-        savePosition();
-        // v7: remember WHY we paused. If the player was playing and the
-        // user did not pause deliberately, this is an interruption —
-        // auto-resume in onResume. A deliberate pause stays paused.
-        if (player != null && player.isPlaying() && !userPaused) {
-            autoPaused = true;
-            player.pause();
+        // Pause FIRST, promptly: Home/lock/recents/app-switch stops
+        // whatever is playing NOW, captures the exact position and
+        // the frozen frame, and arms the manual-Play-only return.
+        // Nothing here may leave audio playing or a timer able to
+        // restart playback in the background.
+        backgrounded = true;
+        handler.removeCallbacks(updater);
+        handler.removeCallbacks(redrawAfterReturn);
+        handler.removeCallbacks(trackSwitchResume);
+        handler.removeCallbacks(coalescedSeek);
+        handler.removeCallbacks(deferredPlaybackStart);
+        handler.removeCallbacks(hideReturnFrameRunnable);
+        trackSwitching = false;
+        boolean finishing = isFinishing() || isDestroyed();
+        if (player != null && playbackStarted && !finishing) {
+            // Exact position BEFORE pausing: a pending coalesced
+            // seek or paused-seek target is where the user is,
+            // getTime() lags both.
+            long pos = -1;
+            if (pendingSeekTarget >= 0) pos = pendingSeekTarget;
+            else if (seekPreview && pausedSeekTarget >= 0) pos = pausedSeekTarget;
+            else {
+                try { pos = player.getTime(); } catch (Exception ignored) {}
+            }
+            if (pos >= 0) returnPositionMs = pos;
+            pendingSeekTarget = -1;
+            pendingSeekPreview = false;
+            // A paused-seek preview interrupted by Home ends paused
+            // with its volume restored.
+            if (seekPreview) cancelSeekPreview(true);
+            backgroundPaused = true;
+            returnRedrawDone = false;
+            returnRedrawAttempts = 0;
+            try {
+                if (player.isPlaying()) player.pause();
+            } catch (Exception e) { NexLog.survived("pause on background", e); }
+            setPlayIcon(false);
+            savePosition();
+            // Frozen frame for the instant return (surface still
+            // valid here; failure just means preview-only return).
+            captureReturnFrame();
+        } else {
+            // Finishing (Back/Next/error OK) or playback never
+            // started: no return state, just stop cleanly.
+            if (seekPreview) cancelSeekPreview(true);
+            backgroundPaused = false;
+            clearReturnFrame();
+            savePosition();
+            if (player != null && finishing) {
+                try { if (player.isPlaying()) player.pause(); }
+                catch (Exception ignored) {}
+            }
         }
+        super.onPause();
     }
-
-    /** 4.1: true while the video views are detached (app in the
-     *  background). Android destroys the SurfaceView's surface in
-     *  onStop; libVLC kept drawing to the dead one, so coming back
-     *  showed black while the audio/position carried on. */
-    private boolean viewsDetached = false;
 
     @Override protected void onStop() {
         super.onStop();
-        if (player != null && !viewsDetached) {
-            try { player.detachViews(); viewsDetached = true; }
-            catch (Exception e) { NexLog.survived("detach video views", e); }
-        }
-    }
-
-    @Override protected void onStart() {
-        super.onStart();
-        if (player != null && viewsDetached && videoLayout != null) {
-            viewsDetached = false;
+        // Belt and braces: if anything is still playing by the time
+        // the activity is fully hidden (pause raced a track switch
+        // or a seek), stop it here. The video views are NOT
+        // detached — keeping them attached is what makes the
+        // return fast and black-free (see redrawAfterReturn).
+        handler.removeCallbacks(trackSwitchResume);
+        handler.removeCallbacks(coalescedSeek);
+        trackSwitching = false;
+        if (player != null) {
             try {
-                player.attachViews(videoLayout, null, true, false);
-                // Restart the video output on the new surface: turn the
-                // current video track off and on again.
-                int vt = player.getVideoTrack();
-                if (vt != -1) {
-                    player.setVideoTrack(-1);
-                    player.setVideoTrack(vt);
+                if (seekPreview) cancelSeekPreview(true);
+                if (player.isPlaying()) {
+                    if (!isFinishing() && !isDestroyed()) {
+                        backgroundPaused = true;
+                        if (returnPositionMs < 0) {
+                            try { returnPositionMs = player.getTime(); }
+                            catch (Exception ignored) {}
+                        }
+                    }
+                    player.pause();
+                    savePosition();
                 }
-                // Paused on purpose: redraw the current frame so the
-                // screen isn't black until Play is pressed.
-                if (userPaused) player.setTime(player.getTime());
-            } catch (Exception e) {
-                NexLog.survived("reattach video views", e);
-            }
+            } catch (Exception ignored) {}
         }
     }
 
     @Override protected void onDestroy() {
-        super.onDestroy();
+        // Save + stop audio promptly, restore preview volume, then
+        // release exactly once (fields nulled as we go). All pending
+        // handler work is dropped so nothing can touch the released
+        // player afterwards.
         trackSwitching = false;
-        autoPaused = false;
-        if (sleepRunnable != null) handler.removeCallbacks(sleepRunnable);
-        handler.removeCallbacks(updater);
-        handler.removeCallbacks(endSeekPreview);
-        handler.removeCallbacks(autoSaveRunnable);
-        handler.removeCallbacks(hideControlsRunnable);
-        handler.removeCallbacks(hideChipRunnable);
         savePosition();
+        cancelSeekPreview(true);
+        backgroundPaused = false;
+        returnPositionMs = -1;
+        pendingStart = false;
+        pendingErrorRetry = false;
+        pendingErrorMessage = null;
+        clearReturnFrame();
+        if (observedSurface != null) {
+            try { observedSurface.getHolder().removeCallback(surfaceCallback); }
+            catch (Exception ignored) {}
+            observedSurface = null;
+        }
+        handler.removeCallbacksAndMessages(null);
+        sleepRunnable = null;
         if (player != null) {
+            try { player.setEventListener(null); } catch (Exception ignored) {}
+            try { player.stop(); } catch (Exception ignored) {}
             try { player.detachViews(); } catch (Exception ignored) {}
-            player.release();
+            try { player.release(); } catch (Exception ignored) {}
             player = null;
         }
+        closeExternalPfd();
         if (libVLC != null) {
-            libVLC.release();
+            try { libVLC.release(); } catch (Exception ignored) {}
             libVLC = null;
         }
+        super.onDestroy();
     }
 }

@@ -21,8 +21,9 @@
             android:layout_marginStart="4dp" android:layout_marginTop="14dp" android:layout_marginBottom="6dp"
             android:text="@string/settings_group_appearance"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:background="@drawable/row_bg" android:clipToOutline="true">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical"
-            android:background="@drawable/row_bg"
             android:paddingStart="16dp" android:paddingEnd="8dp"
             android:paddingTop="8dp" android:paddingBottom="8dp">
             <TextView style="@style/NexText.Body"
@@ -31,32 +32,36 @@
             <LinearLayout android:id="@+id/themeGroup"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:orientation="horizontal" android:padding="3dp"
-                android:background="@drawable/seg_track">
+                android:background="@drawable/seg_track" android:clipToOutline="true">
                 <TextView android:id="@+id/themeWhite"
                     android:layout_width="wrap_content" android:layout_height="32dp"
                     android:layout_marginStart="0dp"
                     android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp"
                     android:textSize="13sp" android:text="@string/settings_theme_white"
-                    android:clickable="true" android:focusable="true"/>
+                    android:clickable="true" android:focusable="true" android:foreground="@drawable/ripple_r9"/>
                 <TextView android:id="@+id/themeDark"
                     android:layout_width="wrap_content" android:layout_height="32dp"
                     android:layout_marginStart="4dp"
                     android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp"
                     android:textSize="13sp" android:text="@string/settings_theme_dark"
-                    android:clickable="true" android:focusable="true"/>
+                    android:clickable="true" android:focusable="true" android:foreground="@drawable/ripple_r9"/>
                 <TextView android:id="@+id/themeDimm"
                     android:layout_width="wrap_content" android:layout_height="32dp"
                     android:layout_marginStart="4dp"
                     android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp"
                     android:textSize="13sp" android:text="@string/settings_theme_dimm"
-                    android:clickable="true" android:focusable="true"/>
+                    android:clickable="true" android:focusable="true" android:foreground="@drawable/ripple_r9"/>
                 <TextView android:id="@+id/themeSystem"
                     android:layout_width="wrap_content" android:layout_height="32dp"
                     android:layout_marginStart="4dp"
                     android:gravity="center" android:paddingStart="12dp" android:paddingEnd="12dp"
                     android:textSize="13sp" android:text="@string/settings_theme_system"
-                    android:clickable="true" android:focusable="true"/>
+                    android:clickable="true" android:focusable="true" android:foreground="@drawable/ripple_r9"/>
             </LinearLayout>
+        </LinearLayout>
+        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>
+        <!-- 4.1.4: Videos (All videos) bottom-nav tab show/hide -->
+        <include android:id="@+id/rowVideosTab" layout="@layout/item_setting_row"/>
         </LinearLayout>
 
         <TextView style="@style/NexText.GroupHead"
@@ -64,7 +69,7 @@
             android:layout_marginStart="4dp" android:layout_marginTop="14dp" android:layout_marginBottom="6dp"
             android:text="@string/settings_group_playback"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:background="@drawable/row_bg">
+            android:orientation="vertical" android:background="@drawable/row_bg" android:clipToOutline="true">
             <include android:id="@+id/rowHw" layout="@layout/item_setting_row"/>
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>
             <include android:id="@+id/rowLang" layout="@layout/item_setting_row"/>
@@ -83,12 +88,17 @@
             android:layout_marginStart="4dp" android:layout_marginTop="14dp" android:layout_marginBottom="6dp"
             android:text="@string/settings_group_library"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:background="@drawable/row_bg">
+            android:orientation="vertical" android:background="@drawable/row_bg" android:clipToOutline="true">
             <include android:id="@+id/rowHistory" layout="@layout/item_setting_row"/>
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>
             <include android:id="@+id/rowHomeRecent" layout="@layout/item_setting_row"/>
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>
             <include android:id="@+id/rowNomedia" layout="@layout/item_setting_row"/>
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>
+            <!-- 4.5.0: clear cache (real measured size) / clear history -->
+            <include android:id="@+id/rowClearCache" layout="@layout/item_setting_row"/>
+            <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>
+            <include android:id="@+id/rowClearHistory" layout="@layout/item_setting_row"/>
         </LinearLayout>
 
         <TextView style="@style/NexText.GroupHead"
@@ -96,7 +106,7 @@
             android:layout_marginStart="4dp" android:layout_marginTop="14dp" android:layout_marginBottom="6dp"
             android:text="@string/settings_group_network"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:background="@drawable/row_bg">
+            android:orientation="vertical" android:background="@drawable/row_bg" android:clipToOutline="true">
             <include android:id="@+id/rowSmb1" layout="@layout/item_setting_row"/>
             <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>
             <include android:id="@+id/rowSetup" layout="@layout/item_setting_row"/>

@@ -6,7 +6,7 @@
     android:layout_width="0dp" android:layout_height="96dp"
     android:layout_weight="1"
     android:orientation="vertical"
-    android:background="@drawable/card_bg"
+    android:background="@drawable/card_bg" android:clipToOutline="true" android:foreground="@drawable/ripple_r18"
     android:padding="12dp"
     android:clickable="true" android:focusable="true">
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp"

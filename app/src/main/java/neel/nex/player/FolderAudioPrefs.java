@@ -36,6 +36,9 @@ public class FolderAudioPrefs {
     /** Stored value meaning "audio disabled" for this folder. */
     public static final String VALUE_OFF = "__disabled__";
 
+    /** One lock for every instance (see HistoryStore.LOCK). */
+    private static final Object LOCK = new Object();
+
     private final Prefs prefs;
 
     public FolderAudioPrefs(Context ctx) { prefs = new Prefs(ctx); }
@@ -46,27 +49,56 @@ public class FolderAudioPrefs {
         try {
             return new JSONObject(raw);
         } catch (Exception e) {
-            return new JSONObject();
+            // Main string unreadable — fall back to the backup (the
+            // last known-good store), restored as main, instead of
+            // wiping every folder pick. Same rule as TrackPrefs.
+            try {
+                String bak = prefs.folderAudioJsonBak();
+                JSONObject o = new JSONObject(bak);
+                prefs.setFolderAudioJson(bak);
+                return o;
+            } catch (Exception e2) {
+                return new JSONObject();
+            }
         }
     }
 
     private void save(JSONObject o) {
+        // Back up the last known-good store BEFORE overwriting it.
+        String raw = prefs.folderAudioJson();
+        if (raw != null && !raw.isEmpty()) prefs.setFolderAudioJsonBak(raw);
         prefs.setFolderAudioJson(o.toString());
+    }
+
+    /** KeyMigrator only: deep copy + whole-store write through
+     *  save(), so the backup holds for a rename/move rewrite. */
+    JSONObject loadCopy() {
+        synchronized (LOCK) {
+            try { return new JSONObject(load().toString()); }
+            catch (Exception e) { return new JSONObject(); }
+        }
+    }
+
+    void replaceAll(JSONObject o) {
+        synchronized (LOCK) { if (o != null) save(o); }
     }
 
     /** Stored track name for this folder, VALUE_OFF, or null if the
      *  user never picked an audio track in this folder. */
-    public synchronized String get(String folderUri) {
+    public String get(String folderUri) {
+        synchronized (LOCK) {
         if (folderUri == null || folderUri.isEmpty()) return null;
         try {
             return load().optString(folderUri, null);
         } catch (Exception e) {
             return null;
         }
+            }
     }
 
     /** Remember a track name (or VALUE_OFF) for this folder. */
-    public synchronized void set(String folderUri, String trackName) {
+    public void set(String folderUri, String trackName) {
+        synchronized (LOCK) {
         if (folderUri == null || folderUri.isEmpty()) return;
         if (trackName == null) return;
         try {
@@ -74,5 +106,51 @@ public class FolderAudioPrefs {
             all.put(folderUri, trackName);
             save(all);
         } catch (Exception e) { NexLog.survived("save folder audio choice", e); }
+            }
     }
+
+    /** 4.5.0: drop every entry whose key matches (forget-a-server
+     *  total wipe, see DataWipe) in one load/save through save(),
+     *  so locking and the backup-before-overwrite hold exactly as
+     *  for a track pick. The backup is scrubbed of the same keys
+     *  afterwards — save() backs up the pre-purge string, and a
+     *  purged entry must never resurrect from that copy.
+     *  Returns entries removed. */
+    public int purgeMatching(DataWipe.KeyMatcher matcher) {
+        synchronized (LOCK) {
+            if (matcher == null) return 0;
+            try {
+                JSONObject all = load();
+                int removed = removeMatching(all, matcher);
+                save(all);
+                prefs.setFolderAudioJsonBak(scrubBackup(prefs.folderAudioJsonBak(), matcher));
+                return removed;
+            } catch (Exception e) {
+                NexLog.survived("purge folder audio prefs", e);
+                return 0;
+            }
+        }
+    }
+
+    private static int removeMatching(JSONObject all, DataWipe.KeyMatcher matcher) {
+        java.util.List<String> drop = new java.util.ArrayList<>();
+        java.util.Iterator<String> it = all.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            if (matcher.matches(k)) drop.add(k);
+        }
+        for (String k : drop) all.remove(k);
+        return drop.size();
+    }
+
+    private static String scrubBackup(String bak, DataWipe.KeyMatcher matcher) {
+        try {
+            JSONObject o = new JSONObject(bak == null ? "{}" : bak);
+            removeMatching(o, matcher);
+            return o.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
 }

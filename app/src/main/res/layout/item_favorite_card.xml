@@ -17,12 +17,12 @@
      the ViewHolder binds every one of these ids on every row. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="150dp" android:layout_height="118dp"
-    android:background="@drawable/card_bg"
+    android:background="@drawable/card_bg" android:clipToOutline="true" android:foreground="@drawable/ripple_r18"
     android:orientation="vertical" android:gravity="center" android:padding="12dp">
     <ImageView android:id="@+id/itemThumb"
         android:layout_width="48dp" android:layout_height="48dp"
         android:background="@drawable/icon_bg"
-        android:contentDescription="Folder"/>
+        android:contentDescription="@string/row_folder"/>
     <TextView android:id="@+id/itemName"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="8dp"

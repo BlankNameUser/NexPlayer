@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1 file-operations strings (rename / move / share / details),
+     kept apart from strings.xml so parallel work does not collide. -->
+<resources>
+    <string name="fileops_folder">Folder</string>
+    <string name="fileops_audio">Audio</string>
+    <string name="fileops_left">%1$s left</string>
+    <string name="fileops_unavailable">%1$s, unavailable. %2$s</string>
+    <string name="fileops_fav_added">Added to favorites</string>
+    <string name="fileops_fav_removed">Removed from favorites</string>
+    <string name="fileops_this_phone">this phone</string>
+    <string name="fileops_in_transfer">This is being copied or moved right now. Wait for it to finish, then try again.</string>
+    <string name="fileops_in_transfer_note">Busy copying or moving</string>
+    <string name="fileops_share_truncated">Sharing the first %1$d videos of this folder.</string>
+
+    <string name="rename_no_permission">NexPlayer needs storage access to rename this. Allow it, then tap Rename again.</string>
+    <string name="rename_gone">It isn’t there any more — it may have been moved or deleted.</string>
+    <string name="rename_exists">Something named “%1$s” is already in this folder.</string>
+    <string name="rename_not_allowed_local">Android didn’t allow the rename. The storage may be read-only.</string>
+    <string name="rename_not_allowed_server">The server didn’t allow the rename (no permission to change this folder).</string>
+    <string name="rename_in_use">The file is in use on the server. Close it there and try again.</string>
+    <string name="rename_signin_rejected">Sign-in rejected — NexPlayer could not rename this.</string>
+    <string name="rename_failed">The rename didn’t work: %1$s</string>
+    <string name="rename_signin_cancelled">Sign-in cancelled — the name was not changed.</string>
+
+    <string name="signin_title">Sign in to %1$s</string>
+    <string name="signin_message">This server needs a username and password.</string>
+    <string name="signin_username">Username</string>
+    <string name="signin_password">Password</string>
+    <string name="signin_connect">Connect</string>
+    <string name="signin_guest">Guest</string>
+
+    <string name="sel_deleted_one">Deleted %1$s</string>
+    <string name="sel_skipped_list">Skipped: %1$s</string>
+    <string name="sel_skipped_one">Skipped: %1$s</string>
+    <string name="sel_signin_needed_source">Sign-in needed for the source server.</string>
+    <string name="move_original_changed">“%1$s” changed while it was being moved, so the original was kept.</string>
+    <string name="move_original_kept_state">Copied to %1$s, but some originals couldn’t be removed, so they kept their resume positions and track picks:</string>
+
+    <string name="details_open_folder">Open folder</string>
+    <string name="details_play_named">Play %1$s</string>
+    <string name="details_watched">Watched</string>
+    <string name="details_stopped_of">Stopped at %1$s of %2$s · %3$s left</string>
+    <string name="details_stopped">Stopped at %1$s</string>
+    <string name="details_not_played">Not played yet</string>
+    <string name="details_unknown_value">Unknown</string>
+    <string name="details_video_count">%1$d video</string>
+    <string name="details_videos_count">%1$d videos</string>
+    <string name="details_other_files">, %1$d other files</string>
+    <string name="details_in_folders"> in %1$d folders</string>
+    <string name="details_contents_partial"> (counting stopped early — there is more)</string>
+    <string name="details_type_file">%1$s file</string>
+    <string name="details_type_plain">File</string>
+    <string name="details_duration_hm">%1$d h %2$d min</string>
+    <string name="details_duration_ms">%1$d min %2$s s</string>
+    <string name="details_remembered_audio">Audio: %1$s</string>
+    <string name="details_remembered_subs">Subtitles: %1$s</string>
+    <string name="details_remembered_off">Off</string>
+    <string name="details_remembered_folder">%1$s (folder)</string>
+</resources>

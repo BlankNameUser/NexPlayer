@@ -110,7 +110,7 @@ public final class UsbStorageMonitor {
         //    Skips "emulated" and "self" (the internal storage) and
         //    the primary shared storage dir, whatever it is called.
         try {
-            File primary = Environment.getExternalStorageDirectory();
+            File primary = new File(BottomNav.primaryStorageRoot(ctx));
             String primaryPath = null;
             try { primaryPath = primary.getCanonicalPath(); } catch (Exception ignored) {}
             File storage = new File("/storage");

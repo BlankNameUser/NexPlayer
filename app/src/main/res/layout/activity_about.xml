@@ -9,7 +9,7 @@
         android:paddingStart="8dp" android:paddingEnd="8dp"
         android:paddingTop="14dp" android:paddingBottom="6dp">
         <ImageButton android:id="@+id/btnBack" style="@style/NexIconButton"
-            android:src="@drawable/ic_back" android:contentDescription="Back"/>
+            android:src="@drawable/ic_back" android:contentDescription="@string/audio_back"/>
         <TextView style="@style/NexText.ToolbarTitle"
             android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:layout_marginStart="4dp"
@@ -23,7 +23,7 @@
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:gravity="center_horizontal">
                 <ImageView android:layout_width="80dp" android:layout_height="80dp"
-                    android:src="@mipmap/ic_launcher" android:contentDescription="NexPlayer icon"/>
+                    android:src="@mipmap/ic_launcher" android:contentDescription="@string/about_app_icon"/>
                 <TextView style="@style/NexText"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginTop="16dp" android:textSize="22sp" android:textStyle="bold"
@@ -39,7 +39,7 @@
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
-                android:orientation="vertical" android:background="@drawable/row_bg">
+                android:orientation="vertical" android:background="@drawable/row_bg" android:clipToOutline="true">
                 <include android:id="@+id/rowWhatsNew" layout="@layout/item_setting_row"/>
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/nexDivider"/>
                 <include android:id="@+id/rowUpdates" layout="@layout/item_setting_row"/>

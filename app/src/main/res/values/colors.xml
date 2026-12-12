@@ -26,25 +26,80 @@
     <color name="nex_green_soft">#E6F4EA</color>
     <color name="nex_green_ink">#1E7E36</color>
 
-    <!-- Dimm (warm ivory + coral). -->
+    <!-- Dimm (4.1.2 pinkish rebuild): Neel's palette by role, exactly —
+         Primary coral pink #EA9897, Background warm ivory #F4EFE8,
+         Secondary muted sage #A3A88B, Surface cream #E5D9CC,
+         Text warm charcoal #403A35, Focus outline deep coral #BD6868.
+         4.1.1 read beige because cream was the card surface everywhere
+         and the soft accent was only 30% coral, so ivory+cream carried
+         almost all the area and coral only trimmed it. Now coral leads:
+         the card surface itself is a coral-tinted blush (derived, below),
+         the soft accent is 60% coral, and exact cream is demoted to the
+         smaller muted surfaces (segmented track, Cancel pill, Watched
+         badge) where it still reads as the cream surface without
+         dominating. Every derived colour is a blend of the six role
+         colours only, noted per line. -->
+    <color name="dimm_coral">#EA9897</color>
+    <color name="dimm_ivory">#F4EFE8</color>
+    <color name="dimm_sage">#A3A88B</color>
+    <color name="dimm_cream">#E5D9CC</color>
+    <color name="dimm_charcoal">#403A35</color>
+    <color name="dimm_deep_coral">#BD6868</color>
+    <!-- Background: warm ivory, exact. -->
     <color name="dimm_bg">#F4EFE8</color>
-    <color name="dimm_card">#E5D9CC</color>
+    <!-- Card/dialog/sheet/row surface (derived): 55% cream + 25% coral
+         pink + 20% ivory — a light blush, so the largest surfaces in
+         the app read pink, not beige. Charcoal on it is 7.5:1. -->
+    <color name="dimm_card">#E9CDC4</color>
+    <!-- Text: warm charcoal, exact. Secondary (derived) = 20% sage +
+         80% charcoal: sage-tinted but dark enough on ivory (7.0:1),
+         on the blush card (5.4:1) and on the soft accent (4.8:1),
+         where the old sage-heavy secondary washed out. -->
     <color name="dimm_text">#403A35</color>
-    <color name="dimm_text_secondary">#6E6258</color>
-    <color name="dimm_divider">#C9BBA6</color>
+    <color name="dimm_text_secondary">#545046</color>
+    <!-- Divider/stroke (derived) = 35% deep coral + 65% cream: a pink
+         hairline framing every card/row/input, replacing the old
+         cream+sage line that pushed the whole UI toward khaki-beige. -->
+    <color name="dimm_divider">#D7B1A9</color>
+    <!-- Primary: coral pink, exact — primary buttons, selected filter
+         chip, progress fills. Accent foreground / focus outline: deep
+         coral, exact — focused input border, selected row/option
+         border, active tab, switch ON, check disc, accent icons.
+         Accent ink (derived) = 35% deep coral + 65% charcoal, for
+         accent text (soft pills, links, dialog positive button) that
+         must stay readable on the soft accent (4.6:1) and card (5.2:1);
+         plain deep coral there is only ~2.3:1. -->
     <color name="dimm_accent">#EA9897</color>
     <color name="dimm_accent_fg">#BD6868</color>
-    <color name="dimm_accent_soft">#F5DDD8</color>
+    <color name="dimm_accent_ink">#6C4A47</color>
+    <!-- Soft accent surface (derived) = 60% coral pink + 40% ivory,
+         doubled from 4.1.1's 30%: icon tiles, thumbnail tiles, hero,
+         soft pills, Up-next badge, selected row and the bottom-nav
+         jelly indicator now carry unmistakable pink weight. -->
+    <color name="dimm_accent_soft">#EEBBB7</color>
+    <!-- Charcoal on coral pink, 5.0:1 (white on coral is only 2.2:1):
+         primary-button and selected-chip labels. -->
     <color name="dimm_on_accent">#403A35</color>
-    <color name="dimm_red_soft">#FDECEA</color>
-    <color name="dimm_muted">#F8F3EA</color>
-    <color name="dimm_off">#6E6258</color>
+    <!-- Red-soft (derived) = 45% coral pink + 55% ivory (delete icon
+         circle): pink, in family, not a beige wash. -->
+    <color name="dimm_red_soft">#F0C8C4</color>
+    <!-- Muted surface: cream, exact — segmented track, Cancel pills,
+         Watched badge. The cream surface role, kept to small areas. -->
+    <color name="dimm_muted">#E5D9CC</color>
+    <!-- Secondary: muted sage, exact — switch OFF track/ring and
+         control-normal (unchecked controls), so sage is visibly
+         present as the secondary colour, not only inside blends. -->
+    <color name="dimm_off">#A3A88B</color>
 
-    <!-- Player palette (always dark, every theme). -->
+    <!-- Player palette (always dark; accents follow the theme). -->
     <color name="player_muted">#AAAAAA</color>
     <color name="player_sub">#CCCCCC</color>
     <color name="player_track_on_bg">#2E0084FF</color>
     <color name="player_track_on_fg">#4DA3FF</color>
+    <!-- Dimm player accents: exact coral pink at 18% for the selected
+         track fill, solid coral pink for selected text/check. -->
+    <color name="player_track_on_bg_dimm">#2EEA9897</color>
+    <color name="player_track_on_fg_dimm">#EA9897</color>
 
     <color name="black">#000000</color>
     <color name="white">#FFFFFF</color>

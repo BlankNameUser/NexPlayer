@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.5.0: Forget-server total wipe + Settings clear cache/history.
+     Kept in its own file so parallel work on the other string files
+     never conflicts with these. -->
+<resources>
+    <!-- Forget: the dialog now says plainly that EVERYTHING for the
+         server goes, not only the login. -->
+    <string name="v450_forget_title">Forget %1$s?</string>
+    <string name="v450_forget_msg">This deletes everything NexPlayer has stored for %1$s: the saved login, watch history and resume points, remembered audio/subtitle tracks, favourites, thumbnails and cached listings. Other servers and local files are not touched. You will be asked to sign in again next time.</string>
+    <string name="v450_forget_confirm">Forget everything</string>
+    <string name="v450_forgotten_toast">%1$s forgotten — login, history, favourites and caches deleted.</string>
+    <string name="v450_forgotten_status">%1$s forgotten — everything stored for it was deleted.</string>
+
+    <!-- Settings › Library: clear cache / clear history. -->
+    <string name="v450_clear_cache">Clear cache</string>
+    <string name="v450_clear_cache_note">Thumbnails, icons and temporary files</string>
+    <string name="v450_clear_cache_msg">Delete %1$s of cached thumbnails, APK icons and temporary files? They are rebuilt as needed. Logins, favourites, history and settings are kept.</string>
+    <string name="v450_clear_cache_confirm">Clear cache</string>
+    <string name="v450_cache_cleared_toast">Cache cleared — %1$s freed.</string>
+    <string name="v450_cache_already_empty">Cache is already empty.</string>
+    <string name="v450_clear_history">Clear history</string>
+    <string name="v450_clear_history_note">Resume points, watched marks, Continue watching</string>
+    <string name="v450_clear_history_msg">Delete all watch history (%1$d entries)? Resume points, watched marks and Continue watching will be gone. Logins, favourites, remembered tracks and settings are kept.</string>
+    <string name="v450_clear_history_confirm">Clear history</string>
+    <string name="v450_history_cleared_toast">History cleared — %1$d entries deleted.</string>
+    <string name="v450_history_already_empty">History is already empty.</string>
+    <string name="v450_history_entries">%1$d entries</string>
+</resources>

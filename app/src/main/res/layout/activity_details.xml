@@ -25,7 +25,7 @@
             android:paddingTop="6dp" android:paddingBottom="24dp">
             <FrameLayout android:id="@+id/detailsHero"
                 android:layout_width="match_parent" android:layout_height="188dp"
-                android:background="@drawable/hero_bg" android:clipToOutline="true"
+                android:background="@drawable/hero_bg" android:clipToOutline="true" android:foreground="@drawable/ripple_white_r18"
                 android:clickable="true" android:focusable="true">
                 <ImageView android:id="@+id/detailsThumb"
                     android:layout_width="match_parent" android:layout_height="match_parent"
@@ -53,7 +53,7 @@
             <LinearLayout android:id="@+id/detailsInfo"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:orientation="vertical" android:background="@drawable/card_bg"
+                android:orientation="vertical" android:background="@drawable/card_bg" android:clipToOutline="true"
                 android:paddingStart="16dp" android:paddingEnd="16dp"
                 android:paddingTop="4dp" android:paddingBottom="4dp"/>
         </LinearLayout>

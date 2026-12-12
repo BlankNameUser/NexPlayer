@@ -42,6 +42,11 @@ public class Prefs {
     // Keys are the folder's own URI at runtime, never a hardcoded
     // folder name.
     public static final String KEY_FOLDER_AUDIO = "folder_audio_json";
+    // 4.1: last-known-good backups for the two folder stores, like
+    // KEY_HISTORY_BAK / KEY_TRACK_PREFS_BAK — a rename/move rewrite
+    // (KeyMigrator) must not be able to wipe them with one bad write.
+    public static final String KEY_FOLDER_SUBS_BAK = "folder_subtitle_json_bak";
+    public static final String KEY_FOLDER_AUDIO_BAK = "folder_audio_json_bak";
     // v4.0.2: per-file audio + subtitle track preferences (see
     // TrackPrefs), JSON object file URI -> {"audio", "sub",
     // "updated"}. Keys are the file's credentials-stripped URI at
@@ -81,6 +86,7 @@ public class Prefs {
     public static final String KEY_HISTORY_ENABLED = "history_enabled"; // default true
     public static final String KEY_SEEK_STEP = "seek_step_sec"; // 4.1: skip forward/back step, default 10
     public static final String KEY_HOME_RECENT = "home_recent"; // 4.1: Home "Recently added", default true
+    public static final String KEY_VIDEOS_TAB = "show_videos_tab"; // 4.1.4: Videos (All videos) bottom-nav tab + Home search, default true
     public static final String KEY_SHOW_NOMEDIA = "show_nomedia_videos"; // v3.4, default false
     public static final String KEY_SUB_SIZE = "sub_size"; // "small"/"medium"/"large", default medium
     public static final String KEY_SUB_BOLD = "sub_bold"; // default false
@@ -136,12 +142,16 @@ public class Prefs {
      *  KEY_FOLDER_SUBS). "{}" when nothing was ever picked. */
     public String folderSubtitleJson() { return sp.getString(KEY_FOLDER_SUBS, "{}"); }
     public void setFolderSubtitleJson(String json) { sp.edit().putString(KEY_FOLDER_SUBS, json).apply(); }
+    public String folderSubtitleJsonBak() { return sp.getString(KEY_FOLDER_SUBS_BAK, "{}"); }
+    public void setFolderSubtitleJsonBak(String json) { sp.edit().putString(KEY_FOLDER_SUBS_BAK, json).apply(); }
 
     /** v4.0.3: per-folder audio preference JSON (see
      *  KEY_FOLDER_AUDIO) — the mirror of folderSubtitleJson.
      *  "{}" when nothing was ever picked. */
     public String folderAudioJson() { return sp.getString(KEY_FOLDER_AUDIO, "{}"); }
     public void setFolderAudioJson(String json) { sp.edit().putString(KEY_FOLDER_AUDIO, json).apply(); }
+    public String folderAudioJsonBak() { return sp.getString(KEY_FOLDER_AUDIO_BAK, "{}"); }
+    public void setFolderAudioJsonBak(String json) { sp.edit().putString(KEY_FOLDER_AUDIO_BAK, json).apply(); }
 
     /** v4.0.2: per-file audio + subtitle track preferences (see
      *  TrackPrefs) — one JSON object, file URI -> {"audio", "sub",
@@ -343,6 +353,159 @@ public class Prefs {
             if (!s.host.equals(host)) kept.add(s);
         }
         writeServers(kept);
+    }
+
+    /** 4.5.0: remove every saved login whose host matches (forget
+     *  a server — case/port/encoding variants of one host, see
+     *  DataWipe), including any copy still sitting in the legacy
+     *  login stores, so a deferred migration can never bring a
+     *  forgotten login back. Returns logins removed. */
+    public int removeServersMatching(DataWipe.KeyMatcher hostMatcher) {
+        if (hostMatcher == null) return 0;
+        List<SavedServer> kept = new ArrayList<>();
+        int removed = 0;
+        for (SavedServer sv : parseServersJson(storedServersJson())) {
+            if (hostMatcher.matches(sv.host)) removed++;
+            else kept.add(sv);
+        }
+        writeServers(kept);
+        removed += purgeLegacyServers(hostMatcher);
+        return removed;
+    }
+
+    /** 4.5.0: scrub the pre-4.0 login stores of matching hosts.
+     *  Normally empty (migrateServersOnce moved and deleted them);
+     *  they only still exist when migration was deferred because
+     *  the legacy file could not be read into the new store. */
+    private int purgeLegacyServers(DataWipe.KeyMatcher hostMatcher) {
+        int removed = 0;
+        // Pre-3.4 plain string set in the main prefs file.
+        Set<String> plain = sp.getStringSet(KEY_SERVERS, null);
+        if (plain != null && !plain.isEmpty()) {
+            Set<String> kept = new HashSet<>();
+            for (String e : plain) {
+                String host = e == null ? "" : e.split("\\|", 2)[0];
+                if (hostMatcher.matches(host)) removed++;
+                else kept.add(e);
+            }
+            if (kept.isEmpty()) sp.edit().remove(KEY_SERVERS).apply();
+            else sp.edit().putStringSet(KEY_SERVERS, kept).apply();
+        }
+        java.io.File legacyFile = new java.io.File(
+                appCtx.getApplicationInfo().dataDir,
+                "shared_prefs/" + LEGACY_SECURE_NAME + ".xml");
+        if (!legacyFile.exists()) return removed;
+        // Released 3.4-3.5.5 format first (encrypted string set),
+        // exactly as migrateServersOnce reads it.
+        Set<String> encrypted = readEncryptedLegacyServers();
+        if (encrypted != null && !encrypted.isEmpty()) {
+            Set<String> kept = new HashSet<>();
+            for (String e : encrypted) {
+                String host = e == null ? "" : e.split("\\|", 2)[0];
+                if (hostMatcher.matches(host)) removed++;
+                else kept.add(e);
+            }
+            try {
+                MasterKey key = new MasterKey.Builder(appCtx)
+                        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build();
+                SharedPreferences old = EncryptedSharedPreferences.create(
+                        appCtx, LEGACY_SECURE_NAME, key,
+                        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
+                if (kept.isEmpty()) {
+                    old.edit().clear().commit();
+                    legacyFile.delete();
+                } else {
+                    old.edit().putStringSet(KEY_SERVERS, kept).commit();
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "legacy login scrub failed: " + e);
+            }
+            return removed;
+        }
+        // Unreleased feature-branch format: plain JSON in that file.
+        try {
+            SharedPreferences plainOld = appCtx.getSharedPreferences(
+                    LEGACY_SECURE_NAME, Context.MODE_PRIVATE);
+            String oldJson = plainOld.getString(KEY_SERVERS_JSON, null);
+            if (oldJson != null) {
+                List<SavedServer> kept = new ArrayList<>();
+                for (SavedServer sv : parseServersJson(oldJson)) {
+                    if (hostMatcher.matches(sv.host)) removed++;
+                    else kept.add(sv);
+                }
+                if (kept.isEmpty()) {
+                    plainOld.edit().clear().commit();
+                    legacyFile.delete();
+                } else {
+                    plainOld.edit().putString(KEY_SERVERS_JSON,
+                            serversToJson(kept)).commit();
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "legacy login scrub failed: " + e);
+        }
+        return removed;
+    }
+
+    /** 4.5.0: unpin every favourite whose URI matches (forget a
+     *  server). Through favorites()/setFavorites(), so pin order
+     *  of the rest and the legacy-set removal hold. */
+    public int removeFavoritesMatching(DataWipe.KeyMatcher uriMatcher) {
+        if (uriMatcher == null) return 0;
+        List<String> kept = new ArrayList<>();
+        int removed = 0;
+        for (String e : favorites()) {
+            if (uriMatcher.matches(favoriteUri(e))) removed++;
+            else kept.add(e);
+        }
+        if (removed > 0) setFavorites(kept);
+        return removed;
+    }
+
+    /** 4.5.0: drop remembered-server entries ("name|address")
+     *  matching on either part (forget a server — it must not
+     *  reappear from the discovery cache). */
+    public int removeCachedServersMatching(DataWipe.KeyMatcher hostMatcher) {
+        if (hostMatcher == null) return 0;
+        Set<String> kept = new HashSet<>();
+        int removed = 0;
+        for (String e : cachedServers()) {
+            String[] parts = e.split("\\|", -1);
+            boolean hit = parts.length >= 1 && hostMatcher.matches(parts[0])
+                    || parts.length >= 2 && hostMatcher.matches(parts[1]);
+            if (hit) removed++;
+            else kept.add(e);
+        }
+        if (removed > 0) setCachedServers(kept);
+        return removed;
+    }
+
+    /** 4.5.0: drop typed share names ("host|share") for matching
+     *  hosts (forget a server). */
+    public int removeSavedSharesMatching(DataWipe.KeyMatcher hostMatcher) {
+        if (hostMatcher == null) return 0;
+        Set<String> kept = new HashSet<>();
+        int removed = 0;
+        for (String e : sp.getStringSet(KEY_SAVED_SHARES, new HashSet<>())) {
+            String host = e == null ? "" : e.split("\\|", -1)[0];
+            if (hostMatcher.matches(host)) removed++;
+            else kept.add(e);
+        }
+        if (removed > 0) sp.edit().putStringSet(KEY_SAVED_SHARES, kept).apply();
+        return removed;
+    }
+
+    /** 4.5.0: clear the preferred-server marker when it points at
+     *  a matching host (forget a server). */
+    public boolean clearPreferredServerIfMatching(DataWipe.KeyMatcher hostMatcher) {
+        if (hostMatcher == null) return false;
+        String preferred = preferredServer();
+        if (!preferred.isEmpty() && hostMatcher.matches(preferred)) {
+            setPreferredServer("");
+            return true;
+        }
+        return false;
     }
 
     /** [user, pass] saved for a host, or null. Guest/empty-user entries
@@ -563,6 +726,11 @@ public class Prefs {
     public void setSeekStepSec(int v) { sp.edit().putInt(KEY_SEEK_STEP, v).apply(); }
     public boolean homeRecentEnabled() { return sp.getBoolean(KEY_HOME_RECENT, true); }
     public void setHomeRecentEnabled(boolean v) { sp.edit().putBoolean(KEY_HOME_RECENT, v).apply(); }
+    /** 4.1.4: show the Videos (All videos) tab in the bottom bar.
+     *  Default true. Hiding it also hides the Home search button
+     *  (which opens All videos) — see BottomNav / HomeActivity. */
+    public boolean videosTabShown() { return sp.getBoolean(KEY_VIDEOS_TAB, true); }
+    public void setVideosTabShown(boolean v) { sp.edit().putBoolean(KEY_VIDEOS_TAB, v).apply(); }
 
     /** v3.4: All Videos also lists videos inside folders that hold a
      *  .nomedia file (Android's media catalogue skips them). Default

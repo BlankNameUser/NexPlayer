@@ -48,7 +48,8 @@ final class SearchFilter {
             View c = activity.findViewById(CHIP_IDS[i]);
             c.setSelected(i == filter);
             CharSequence label = ((android.widget.TextView) c).getText();
-            c.setContentDescription(label + (i == filter ? ", selected" : ""));
+            c.setContentDescription(i == filter
+                    ? activity.getString(R.string.search_chip_selected, label) : label);
         }
     }
 
@@ -107,7 +108,7 @@ final class SearchFilter {
         List<MediaItem> out = new ArrayList<>();
         for (MediaItem it : src) {
             String name = it.name == null ? "" : it.name.toLowerCase(java.util.Locale.US);
-            if (name.contains(q) || it.displayName().toLowerCase(java.util.Locale.US).contains(q)) {
+            if (name.contains(q) || it.humanizedName().toLowerCase(java.util.Locale.US).contains(q)) {
                 out.add(it);
             }
         }
@@ -149,7 +150,8 @@ final class SearchFilter {
         activity.emptyView.setVisibility(filtered.isEmpty() ? View.VISIBLE : View.GONE);
         if (filtered.isEmpty()) {
             activity.emptyView.setText(searchQuery == null || searchQuery.trim().isEmpty()
-                    ? (filter == FILTER_ALL ? "Nothing here yet" : "No videos match this filter")
+                    ? activity.getString(filter == FILTER_ALL
+                            ? R.string.browser_nothing_here : R.string.search_no_filter_match)
                     : activity.getString(R.string.all_videos_no_match, searchQuery.trim()));
         }
         activity.playback.updateLastPlayedChip();

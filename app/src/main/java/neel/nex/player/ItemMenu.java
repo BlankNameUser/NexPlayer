@@ -40,6 +40,9 @@ import java.util.List;
  * shown, greyed, with the reason.
  */
 final class ItemMenu {
+    /** Most files one folder share hands to the share sheet. */
+    private static final int MAX_SHARE_FILES = 100;
+
     private final BrowserActivity a;
 
     ItemMenu(BrowserActivity activity) { a = activity; }
@@ -86,15 +89,27 @@ final class ItemMenu {
                         () -> markWatched(Collections.singletonList(item), !watched));
             }
         }
-        add(d, list, R.drawable.ic_copy, a.getString(R.string.menu_copy), true,
+        // R10: an item mid-copy/move (sheet hidden or not) cannot be
+        // copied, moved, renamed, shared or deleted until the
+        // transfer finishes — the rows say why instead of acting.
+        boolean busy = TransferService.isInFlight(item.uri);
+        View copy = add(d, list, R.drawable.ic_copy, a.getString(R.string.menu_copy), true,
                 () -> a.selection.startCopyFlow(Collections.singletonList(item)));
-        add(d, list, R.drawable.ic_move, a.getString(R.string.menu_move), false,
+        View move = add(d, list, R.drawable.ic_move, a.getString(R.string.menu_move), false,
                 () -> a.selection.startMoveFlow(Collections.singletonList(item)));
-        add(d, list, R.drawable.ic_edit, a.getString(R.string.menu_rename), false, () -> rename(item));
+        View ren = add(d, list, R.drawable.ic_edit, a.getString(R.string.menu_rename), false, () -> rename(item));
         View share = add(d, list, R.drawable.ic_share, a.getString(R.string.menu_share), false, () -> share(item));
         if (item.isSmb) disable(share, a.getString(R.string.menu_share_smb_note));
         add(d, list, R.drawable.ic_info, a.getString(R.string.menu_details), false, () -> details(item));
         View del = add(d, list, R.drawable.ic_delete, a.getString(R.string.menu_delete), true, () -> confirmDelete(item));
+        if (busy) {
+            String note = a.getString(R.string.fileops_in_transfer_note);
+            disable(copy, note);
+            disable(move, note);
+            disable(ren, note);
+            if (!item.isSmb) disable(share, note);
+            disable(del, note);
+        }
         int red = ContextCompat.getColor(a, R.color.nex_red);
         ((TextView) del.findViewById(R.id.actionLabel)).setTextColor(red);
         ImageViewCompat.setImageTintList(del.findViewById(R.id.actionIcon),
@@ -107,32 +122,76 @@ final class ItemMenu {
         ((TextView) root.findViewById(R.id.sheetMeta)).setText(metaFor(item));
         ImageView thumb = root.findViewById(R.id.sheetThumb);
         if (!item.isDirectory && item.isVideo()) {
-            thumb.setBackgroundColor(ContextCompat.getColor(a, R.color.nex_thumb));
-            a.thumbs.load(item, thumb, a.smbUser, a.smbPass);
+            // 4.1.4: 🎬 emoji placeholder on the accent-soft tile,
+            // same as the rows — a real frame replaces it (the
+            // loader hides the emoji), badges/meta untouched.
+            thumb.setBackgroundColor(Themes.color(a, R.attr.nexAccentSoft));
+            TextView emoji = addEmojiOverlay(thumb, "\uD83C\uDFAC"); // 🎬
+            a.thumbs.load(item, thumb, a.smbUser, a.smbPass, null, emoji);
+        } else if (!item.isDirectory && item.isAudio()) {
+            // 4.1.3: 🎵 emoji as text, same as the rows — no vector
+            // notes. The sheet layout is not ours to edit, so the
+            // emoji is an overlay TextView in the thumb's frame.
+            thumb.setBackgroundColor(Themes.color(a, R.attr.nexAccentSoft));
+            thumb.setImageDrawable(null);
+            thumb.setPadding(0, 0, 0, 0);
+            ImageViewCompat.setImageTintList(thumb, null);
+            addEmojiOverlay(thumb, "\uD83C\uDFB5"); // 🎵
+        } else if (!item.isDirectory && item.isApk()) {
+            // 4.1.4: real launcher icon over the generic fallback
+            // (APKs have no ⋮ menu today; this keeps the header
+            // correct if that ever changes).
+            thumb.setBackgroundColor(Themes.color(a, R.attr.nexAccentSoft));
+            thumb.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            int pad = Math.round(6 * a.getResources().getDisplayMetrics().density);
+            thumb.setPadding(pad, pad, pad, pad);
+            thumb.setImageResource(R.drawable.ic_apk);
+            ImageViewCompat.setImageTintList(thumb,
+                    android.content.res.ColorStateList.valueOf(Themes.color(a, R.attr.nexAccentFg)));
+            ApkIconLoader.load(a, item, thumb, a.smbUser, a.smbPass,
+                    Math.round(4 * a.getResources().getDisplayMetrics().density));
         } else {
             thumb.setBackgroundColor(Themes.color(a, R.attr.nexAccentSoft));
             thumb.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
             int pad = Math.round(6 * a.getResources().getDisplayMetrics().density);
             thumb.setPadding(pad, pad, pad, pad);
-            thumb.setImageResource(item.isDirectory ? R.drawable.ic_folder : R.drawable.ic_audio);
+            thumb.setImageResource(R.drawable.ic_folder);
             ImageViewCompat.setImageTintList(thumb,
                     android.content.res.ColorStateList.valueOf(Themes.color(a, R.attr.nexAccentFg)));
         }
+    }
+
+    /** Centred emoji overlay filling the sheet thumb's frame. */
+    private TextView addEmojiOverlay(ImageView thumb, String emojiText) {
+        android.widget.FrameLayout frame =
+                (android.widget.FrameLayout) thumb.getParent();
+        TextView emoji = new TextView(a);
+        emoji.setText(emojiText);
+        emoji.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 22f);
+        emoji.setGravity(android.view.Gravity.CENTER);
+        emoji.setIncludeFontPadding(false);
+        emoji.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        frame.addView(emoji, new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        return emoji;
     }
 
     /** "1080p · 17 min left · 1.8 GB" (video), "Folder", "Audio · 8 MB". */
     private String metaFor(MediaItem item) {
         List<String> parts = new ArrayList<>();
         if (item.isDirectory) {
-            parts.add("Folder");
+            parts.add(a.getString(R.string.fileops_folder));
         } else if (item.isVideo()) {
             String res = a.thumbs.resolutionFor(item.uri);
             if (res != null) parts.add(res);
             long dur = a.history.durationMs(item.uri), pos = a.history.resumePosition(item.uri);
-            if (dur > 0 && pos > 0) parts.add(minutes(dur - pos) + " left");
+            if (dur > 0 && pos > 0) parts.add(a.getString(R.string.fileops_left, minutes(dur - pos)));
             else if (dur > 0) parts.add(minutes(dur));
+        } else if (item.isApk()) {
+            parts.add(a.getString(R.string.row_apk));
         } else {
-            parts.add("Audio");
+            parts.add(a.getString(R.string.fileops_audio));
         }
         if (item.size > 0) parts.add(MediaItem.formatSize(item.size));
         return android.text.TextUtils.join(" · ", parts);
@@ -166,8 +225,8 @@ final class ItemMenu {
         TextView n = row.findViewById(R.id.actionNote);
         n.setText(note);
         n.setVisibility(View.VISIBLE);
-        row.setContentDescription(((TextView) row.findViewById(R.id.actionLabel)).getText()
-                + ", unavailable. " + note);
+        row.setContentDescription(a.getString(R.string.fileops_unavailable,
+                ((TextView) row.findViewById(R.id.actionLabel)).getText(), note));
     }
 
     // ---------------------------------------------------------- actions
@@ -192,10 +251,10 @@ final class ItemMenu {
         Prefs p = new Prefs(a);
         if (p.isFavoriteUri(item.uri)) {
             p.removeFavoriteUri(item.uri);
-            Toast.makeText(a, "Removed from favorites", Toast.LENGTH_SHORT).show();
+            Toast.makeText(a, R.string.fileops_fav_removed, Toast.LENGTH_SHORT).show();
         } else {
             p.addFavorite(item.name + "|" + item.uri);
-            Toast.makeText(a, "Added to favorites", Toast.LENGTH_SHORT).show();
+            Toast.makeText(a, R.string.fileops_fav_added, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -215,6 +274,10 @@ final class ItemMenu {
     // ----------------------------------------------------------- rename
 
     void rename(final MediaItem item) {
+        if (TransferService.isInFlight(item.uri)) {
+            Toast.makeText(a, R.string.fileops_in_transfer, Toast.LENGTH_LONG).show();
+            return;
+        }
         final String[] parts = FileOps.splitExtension(item);
         View v = LayoutInflater.from(a).inflate(R.layout.dialog_rename, null);
         ((TextView) v.findViewById(R.id.renameLabel)).setText(
@@ -231,14 +294,27 @@ final class ItemMenu {
         final AlertDialog dlg = new AlertDialog.Builder(a).setView(v).create();
         final View ok = v.findViewById(R.id.renameOk);
         v.findViewById(R.id.renameCancel).setOnClickListener(x -> dlg.dismiss());
-        final Runnable submit = () -> {
-            String base = et.getText().toString().trim();
+        // The typed name is used exactly as typed — never trimmed
+        // behind the user's back (leading spaces are legal; see
+        // FileOps.validateName for the honest SMB trailing rule).
+        // java.util.function needs API 24; minSdk is 23.
+        final String[][] attemptCreds = new String[1][];
+        // Holder so the attempt can re-run itself after sign-in
+        // (a lambda cannot reference its own variable).
+        final Runnable[] attemptRef = new Runnable[1];
+        final Runnable attempt = () -> {
+            String user = attemptCreds[0] == null ? null : attemptCreds[0][0];
+            String pass = attemptCreds[0] == null ? null : attemptCreds[0][1];
+            String base = et.getText().toString();
             String name = base + parts[1];
-            String bad = FileOps.validateName(base.isEmpty() ? "" : name);
+            String bad = FileOps.validateName(base.isEmpty() ? "" : name, item.isSmb);
             if (bad != null) { err.setText(bad); err.setVisibility(View.VISIBLE); return; }
             if (name.equals(item.name)) { dlg.dismiss(); return; }
             ok.setEnabled(false);
-            FileOps.rename(a, item, name, a.smb, a.smbUser, a.smbPass, new FileOps.RenameListener() {
+            boolean allowSignIn = user == null;
+            FileOps.rename(a, item, name, a.smb,
+                    user == null ? a.smbUser : user, pass == null ? a.smbPass : pass,
+                    allowSignIn, new FileOps.RenameListener() {
                 @Override public void onRenamed(String newUri) {
                     dlg.dismiss();
                     Toast.makeText(a, R.string.rename_done, Toast.LENGTH_SHORT).show();
@@ -250,11 +326,31 @@ final class ItemMenu {
                     err.setVisibility(View.VISIBLE);
                 }
                 @Override public void onNeedsSignIn() {
-                    dlg.dismiss();
-                    a.askCredentialsForServer(SmbClient.hostOf(item.uri));
+                    // Own sign-in dialog, then THIS rename resumes
+                    // with the login just typed (the browser's
+                    // sign-in has no rename pending to resume).
+                    // The rename dialog stays open underneath; a
+                    // cancelled sign-in re-enables it with a reason.
+                    FileOps.showSignIn(a, SmbClient.hostOf(item.uri),
+                            new FileOps.SignInListener() {
+                        @Override public void onSignIn(String u, String p) {
+                            a.smbUser = u;
+                            a.smbPass = p;
+                            a.syncAdapterCreds();
+                            attemptCreds[0] = new String[]{u, p};
+                            attemptRef[0].run();
+                        }
+                        @Override public void onCancelled() {
+                            ok.setEnabled(true);
+                            err.setText(R.string.rename_signin_cancelled);
+                            err.setVisibility(View.VISIBLE);
+                        }
+                    });
                 }
             });
         };
+        attemptRef[0] = attempt;
+        final Runnable submit = () -> { attemptCreds[0] = null; attempt.run(); };
         ok.setOnClickListener(x -> submit.run());
         et.setOnEditorActionListener((tv, id, e) -> {
             if (id == EditorInfo.IME_ACTION_DONE) { submit.run(); return true; }
@@ -265,7 +361,7 @@ final class ItemMenu {
             @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
             @Override public void afterTextChanged(Editable s) {
                 err.setVisibility(View.GONE);
-                ok.setEnabled(s.toString().trim().length() > 0);
+                ok.setEnabled(s.length() > 0);
             }
         });
         dlg.setOnShowListener(x -> {
@@ -284,18 +380,32 @@ final class ItemMenu {
      *  share sheet. Read access is granted per file for that share. */
     private void share(MediaItem item) {
         if (item.isSmb) return;
+        if (TransferService.isInFlight(item.uri)) {
+            Toast.makeText(a, R.string.fileops_in_transfer, Toast.LENGTH_LONG).show();
+            return;
+        }
         try {
             ArrayList<Uri> uris = new ArrayList<>();
             String mime;
             if (item.isDirectory) {
                 File[] kids = new File(item.uri).listFiles();
+                boolean truncated = false;
                 if (kids != null) {
                     java.util.Arrays.sort(kids);
                     for (File f : kids) {
                         if (f.isFile() && new MediaItem(f.getName(), f.getAbsolutePath(), false, false, 0).isVideo()) {
+                            // Bounded: an unbounded folder share can
+                            // hand hundreds of grants to the share
+                            // sheet and fail or hang there. Cap it
+                            // and tell the user it was capped.
+                            if (uris.size() >= MAX_SHARE_FILES) { truncated = true; break; }
                             uris.add(provide(f));
                         }
                     }
+                }
+                if (truncated) {
+                    Toast.makeText(a, a.getString(R.string.fileops_share_truncated,
+                            MAX_SHARE_FILES), Toast.LENGTH_LONG).show();
                 }
                 if (uris.isEmpty()) {
                     Toast.makeText(a, R.string.share_no_videos, Toast.LENGTH_SHORT).show();
@@ -332,8 +442,13 @@ final class ItemMenu {
     /** The design's delete confirm (§4.12). Folders take the same
      *  recursive delete as multi-select. */
     void confirmDelete(final MediaItem item) {
+        if (TransferService.isInFlight(item.uri)) {
+            Toast.makeText(a, R.string.fileops_in_transfer, Toast.LENGTH_LONG).show();
+            return;
+        }
         String size = item.size > 0 ? " (" + MediaItem.formatSize(item.size) + ")" : "";
-        String where = item.isSmb ? SmbClient.hostOf(item.uri) : "this phone";
+        String where = item.isSmb ? SmbClient.hostOf(item.uri)
+                : a.getString(R.string.fileops_this_phone);
         String body = a.getString(item.isDirectory ? R.string.delete_body_folder : R.string.delete_body_file,
                 item.name, size, where);
         showDeleteConfirm(a, a.getString(item.isDirectory ? R.string.delete_this_folder

@@ -6,13 +6,20 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent" android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@drawable/row_bg_selectable">
+    android:background="@drawable/row_bg_selectable" android:clipToOutline="true" android:foreground="@drawable/ripple_r16">
     <neel.nex.player.AspectFrameLayout android:id="@+id/itemThumbFrame"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:background="@drawable/thumb_clip_tile" android:clipToOutline="true">
         <ImageView android:id="@+id/itemThumb"
             android:layout_width="match_parent" android:layout_height="match_parent"
             android:background="@drawable/thumb_bg_tile" android:scaleType="centerCrop"
+            android:importantForAccessibility="no"/>
+        <!-- 4.1.3: audio shows 🎵 and a video without a frame
+             shows 🎬 as text; MediaAdapter toggles it per recycled row. -->
+        <TextView android:id="@+id/itemTypeEmoji"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center" android:includeFontPadding="false"
+            android:textSize="44sp" android:visibility="gone"
             android:importantForAccessibility="no"/>
         <ProgressBar android:id="@+id/itemProgress"
             style="?android:attr/progressBarStyleHorizontal"
@@ -24,7 +31,7 @@
             android:layout_width="26dp" android:layout_height="26dp"
             android:layout_gravity="top|start" android:layout_margin="6dp"
             android:src="@drawable/ic_check_circle"
-            android:contentDescription="Selected"
+            android:contentDescription="@string/row_selected"
             android:visibility="gone"/>
         <TextView android:id="@+id/itemResBadge" style="@style/NexResBadge"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -54,6 +61,6 @@
         <ImageButton android:id="@+id/itemMore" style="@style/NexIconButton"
             android:layout_width="36dp" android:layout_height="40dp"
             android:src="@drawable/ic_more_vert" app:tint="?attr/nexText2"
-            android:contentDescription="More options" android:visibility="gone"/>
+            android:contentDescription="@string/row_more" android:visibility="gone"/>
     </LinearLayout>
 </LinearLayout>

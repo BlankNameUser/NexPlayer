@@ -5,11 +5,11 @@
     android:layout_width="match_parent" android:layout_height="wrap_content"
     android:orientation="horizontal" android:gravity="center_vertical"
     android:paddingTop="4dp" android:paddingBottom="4dp"
-    android:background="?attr/selectableItemBackground"
+    android:background="@drawable/ripple_r12"
     android:clickable="true" android:focusable="true">
     <FrameLayout android:id="@+id/recentFrame"
         android:layout_width="72dp" android:layout_height="40dp"
-        android:background="@drawable/thumb_bg_light">
+        android:background="@drawable/thumb_bg_light" android:clipToOutline="true">
         <ImageView android:id="@+id/recentThumb"
             android:layout_width="match_parent" android:layout_height="match_parent"
             android:scaleType="centerCrop" android:importantForAccessibility="no"/>

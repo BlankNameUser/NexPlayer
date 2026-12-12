@@ -82,15 +82,15 @@
             <Button android:id="@+id/wizardBack" style="@style/NexButton.Card"
                 android:layout_width="0dp" android:layout_weight="1"
                 
-                android:text="Close"/>
+                android:text="@string/wizard_close"/>
             <Button android:id="@+id/wizardNext" style="@style/NexButton.Primary"
                 android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="8dp"
                 
-                android:text="Next"/>
+                android:text="@string/wizard_next"/>
             <Button android:id="@+id/wizardDone" style="@style/NexButton.Primary"
                 android:layout_width="0dp" android:layout_weight="1" android:layout_marginStart="8dp"
                 
-                android:text="Done" android:visibility="gone"/>
+                android:text="@string/wizard_done" android:visibility="gone"/>
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

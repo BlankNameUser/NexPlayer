@@ -73,7 +73,26 @@ final class SelectionManager {
 
     /** v2.2-phone: run the delete itself (after confirm + permission +
      *  sign-in), with the shared listener below. */
+    /** R10: items mid-transfer cannot be renamed/deleted/moved/
+     *  shared until it finishes (see TransferService registry). */
+    boolean anyInFlight(List<MediaItem> items) {
+        if (items != null) {
+            for (MediaItem it : items) {
+                if (it != null && TransferService.isInFlight(it.uri)) {
+                    Toast.makeText(activity, R.string.fileops_in_transfer,
+                            Toast.LENGTH_LONG).show();
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     void deleteFileNow(final MediaItem item, boolean allowSignInAsk) {
+        if (item != null && TransferService.isInFlight(item.uri)) {
+            Toast.makeText(activity, R.string.fileops_in_transfer, Toast.LENGTH_LONG).show();
+            return;
+        }
         FileDeleter.deleteNow(activity, item, activity.currentUri, activity.smb,
                 activity.smbUser, activity.smbPass, allowSignInAsk, deleteListener());
     }
@@ -93,7 +112,8 @@ final class SelectionManager {
                     activity.playback.returningFromPlayerUri = null;
                 }
                 Toast.makeText(activity,
-                        "Deleted " + item.name, Toast.LENGTH_SHORT).show();
+                        activity.getString(R.string.sel_deleted_one, item.name),
+                        Toast.LENGTH_SHORT).show();
                 activity.load();
             }
             @Override public void onFailed(MediaItem item, String reason) {
@@ -140,6 +160,7 @@ final class SelectionManager {
     }
 
     private void startTransferFlow(List<MediaItem> items, boolean move) {
+        if (anyInFlight(items)) return;
         pendingIsMove = move;
         pendingCopyItems = new ArrayList<>(items);
         pendingCopyItem = null;
@@ -193,9 +214,10 @@ final class SelectionManager {
     private FileCopier.BatchListener batchCopyListener() {
         return new FileCopier.BatchListener() {
             @Override public void onFinished(int copied, List<String> failures,
-                                             List<String> skipped) {
+                                             List<String> skipped,
+                                             List<FileCopier.DestinationMapping> destinations) {
                 restoreSourceCreds();
-                if (pendingIsMove) { finishMove(copied, failures, skipped); return; }
+                if (pendingIsMove) { finishMove(copied, failures, skipped, destinations); return; }
                 final int total = pendingCopyItems == null ? copied : pendingCopyItems.size();
                 final String destTitle = pendingCopyDestTitle;
                 pendingCopyItems = null;
@@ -210,11 +232,8 @@ final class SelectionManager {
                 StringBuilder msg = new StringBuilder();
                 msg.append(activity.getString(R.string.sel_copy_partial_title, copied, total));
                 if (!skipped.isEmpty()) {
-                    msg.append("\n\nSkipped: ");
-                    for (int i = 0; i < skipped.size(); i++) {
-                        if (i > 0) msg.append(", ");
-                        msg.append(skipped.get(i));
-                    }
+                    msg.append("\n\n").append(activity.getString(
+                            R.string.sel_skipped_list, android.text.TextUtils.join(", ", skipped)));
                 }
                 if (!failures.isEmpty()) {
                     msg.append("\n\n");
@@ -256,39 +275,48 @@ final class SelectionManager {
      *  inside a folder being moved. Null when fine, else why not. */
     String moveDestProblem(String destUri) {
         if (!pendingIsMove || pendingCopyItems == null || destUri == null) return null;
-        String dest = KeyMigrator.norm(destUri);
+        // Normalized comparison (R8): credentials stripped, SMB path
+        // percent-decoded and case-folded, separators unified, dot
+        // segments resolved — "TV/../TV", "%54V" or "tv" cannot
+        // disguise the same folder or a move into itself.
         for (MediaItem it : pendingCopyItems) {
-            if (KeyMigrator.norm(FileOps.parentOf(it)).equals(dest)) {
+            if (FileOps.samePlace(FileOps.parentOf(it), destUri)) {
                 return activity.getString(R.string.move_same_folder);
             }
-            if (it.isDirectory) {
-                String src = KeyMigrator.norm(it.uri);
-                if (dest.equals(src) || dest.startsWith(src + "/")) {
-                    return activity.getString(R.string.move_into_itself);
-                }
+            if (it.isDirectory && FileOps.isSameOrInside(destUri, it.uri)) {
+                return activity.getString(R.string.move_into_itself);
             }
         }
         return null;
     }
 
-    /** 4.1: the copy half of a Move is done. Everything copied →
-     *  move the remembered positions / track picks / favourites to the
-     *  new location, then delete the originals. Anything less → keep
-     *  every original and say exactly what happened. */
-    private void finishMove(int copied, List<String> failures, List<String> skipped) {
+    /** 4.1: the copy half of a Move is done. Order matters (R1/R2):
+     *  snapshot the remembered state, delete the originals, THEN
+     *  migrate keys to the ACTUAL destinations FileCopier reported
+     *  ("Keep both" names, merged-folder contents) — and only for
+     *  sources that are really gone, so a failed/partial delete
+     *  leaves surviving originals with their resume positions and
+     *  track picks. Anything less than a complete copy keeps every
+     *  original and says exactly what happened. The items stay
+     *  registered in-flight until this finishes. */
+    private void finishMove(int copied, List<String> failures, List<String> skipped,
+                            List<FileCopier.DestinationMapping> destinations) {
         final List<MediaItem> items = pendingCopyItems == null
                 ? new ArrayList<MediaItem>() : new ArrayList<>(pendingCopyItems);
-        final String destUri = pendingCopyDestUri;
-        final boolean destIsSmb = pendingCopyDestIsSmb;
         final String destTitle = pendingCopyDestTitle;
+        final List<String> srcUris = new ArrayList<>();
+        for (MediaItem it : items) srcUris.add(it.uri);
         pendingCopyItems = null;
         pendingCopyBatchNeedsSignIn = false;
         pendingIsMove = false;
         exitSelectionMode();
         if (!failures.isEmpty() || !skipped.isEmpty() || copied < items.size()) {
+            TransferService.unregisterInFlight(srcUris);
             StringBuilder why = new StringBuilder();
             why.append(activity.getString(R.string.sel_copy_partial_title, copied, items.size()));
-            for (String s : skipped) why.append("\n• Skipped: ").append(s);
+            for (String s : skipped) {
+                why.append("\n• ").append(activity.getString(R.string.sel_skipped_one, s));
+            }
             for (String f : failures) why.append("\n• ").append(f);
             new AlertDialog.Builder(activity)
                     .setTitle(R.string.move_kept_title)
@@ -298,24 +326,125 @@ final class SelectionManager {
             activity.load();
             return;
         }
-        for (MediaItem it : items) {
-            KeyMigrator.move(activity, it.uri,
-                    FileOps.childUri(destUri, it.name, destIsSmb, it.isDirectory), it.isDirectory);
-        }
+        final KeyMigrator.Snapshot snap = KeyMigrator.capture(activity,
+                FileCopier.toKeyMappings(destinations));
         showBatchDeleteProgress();
-        boolean started = FileDeleter.deleteItems(activity, items, activity.currentUri,
+        // Identity check first (off the UI thread): a file whose
+        // size changed since the copy started is a different,
+        // recreated file — deleting by the old URI would delete
+        // the wrong thing, so it is kept and reported.
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final List<MediaItem> safe = new ArrayList<>();
+                final List<String> changed = new ArrayList<>();
+                for (MediaItem it : items) {
+                    if (!it.isDirectory && it.size > 0 && sizeChanged(it)) changed.add(it.name);
+                    else safe.add(it);
+                }
+                activity.runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        deleteMoveOriginals(items, safe, changed, snap, destTitle, srcUris);
+                    }
+                });
+            }
+        }, "nex-move-check").start();
+    }
+
+    private boolean sizeChanged(MediaItem it) {
+        try {
+            long now;
+            if (it.isSmb) {
+                String[] c = FileOps.credsFor(activity, it.uri, activity.smbUser, activity.smbPass);
+                now = activity.smb.openFile(it.uri,
+                        c == null ? "" : c[0], c == null ? "" : c[1]).length();
+            } else {
+                java.io.File f = new java.io.File(it.uri);
+                if (!f.exists()) return false; // already gone: delete is a no-op
+                now = f.length();
+            }
+            return now != it.size;
+        } catch (Exception e) {
+            return false; // inconclusive: the delete itself reports honestly
+        }
+    }
+
+    private void deleteMoveOriginals(final List<MediaItem> items, final List<MediaItem> safe,
+                                     final List<String> changed,
+                                     final KeyMigrator.Snapshot snap,
+                                     final String destTitle, final List<String> srcUris) {
+        if (safe.isEmpty()) {
+            dismissBatchDeleteProgress();
+            migrateAfterMoveDelete(items, changed, new ArrayList<String>(), snap, destTitle, srcUris);
+            return;
+        }
+        boolean started = FileDeleter.deleteItems(activity, safe, activity.currentUri,
                 activity.smb, activity.smbUser, activity.smbPass, false,
                 new FileDeleter.BatchListener() {
-                    @Override public void onFinished(int deleted, List<String> fails) {
+                    @Override public void onFinished(int deleted, final List<String> fails) {
+                        migrateAfterMoveDelete(items, changed, fails, snap, destTitle, srcUris);
+                    }
+                    @Override public void onNeedsSignIn() {
                         dismissBatchDeleteProgress();
+                        TransferService.unregisterInFlight(srcUris);
+                        if (activity.isFinishing() || activity.isDestroyed()) return;
                         activity.load();
-                        if (fails.isEmpty()) {
+                        new AlertDialog.Builder(activity)
+                                .setTitle(R.string.move_kept_title)
+                                .setMessage(activity.getString(R.string.move_delete_failed, destTitle)
+                                        + "\n• " + activity.getString(R.string.sel_signin_needed_source))
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show();
+                    }
+                });
+        if (!started) {
+            // Permission ask bounced the delete: originals kept,
+            // state untouched, items no longer busy.
+            dismissBatchDeleteProgress();
+            TransferService.unregisterInFlight(srcUris);
+            if (!activity.isFinishing() && !activity.isDestroyed()) {
+                new AlertDialog.Builder(activity)
+                        .setTitle(R.string.move_kept_title)
+                        .setMessage(activity.getString(R.string.move_delete_failed, destTitle))
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show();
+                activity.load();
+            }
+        }
+    }
+
+    /** Delete step done: migrate remembered state only for sources
+     *  verified gone; survivors keep theirs. Then report honestly. */
+    private void migrateAfterMoveDelete(final List<MediaItem> items, final List<String> changed,
+                                        final List<String> fails,
+                                        final KeyMigrator.Snapshot snap,
+                                        final String destTitle, final List<String> srcUris) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                java.util.Set<Integer> gone = new java.util.HashSet<>();
+                for (int i = 0; i < snap.mappings.size(); i++) {
+                    if (!FileCopier.sourceStillExists(activity, snap.mappings.get(i).from,
+                            activity.smb, activity.smbUser, activity.smbPass)) {
+                        gone.add(i);
+                    }
+                }
+                KeyMigrator.applySnapshot(activity, snap, gone);
+                activity.runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        dismissBatchDeleteProgress();
+                        TransferService.unregisterInFlight(srcUris);
+                        if (activity.isFinishing() || activity.isDestroyed()) return;
+                        activity.load();
+                        if (fails.isEmpty() && changed.isEmpty()) {
                             Toast.makeText(activity, activity.getString(R.string.move_done,
                                     items.size(), destTitle), Toast.LENGTH_SHORT).show();
                             return;
                         }
-                        StringBuilder msg = new StringBuilder(
-                                activity.getString(R.string.move_delete_failed, destTitle));
+                        StringBuilder msg = new StringBuilder(activity.getString(
+                                R.string.move_original_kept_state, destTitle));
+                        for (String c : changed) {
+                            msg.append("\n• ").append(activity.getString(
+                                    R.string.move_original_changed, c));
+                        }
                         for (String f : fails) msg.append("\n• ").append(f);
                         new AlertDialog.Builder(activity)
                                 .setTitle(R.string.move_kept_title)
@@ -323,18 +452,9 @@ final class SelectionManager {
                                 .setPositiveButton(android.R.string.ok, null)
                                 .show();
                     }
-                    @Override public void onNeedsSignIn() {
-                        dismissBatchDeleteProgress();
-                        activity.load();
-                        new AlertDialog.Builder(activity)
-                                .setTitle(R.string.move_kept_title)
-                                .setMessage(activity.getString(R.string.move_delete_failed, destTitle)
-                                        + "\n• Sign-in needed for the source server.")
-                                .setPositiveButton(android.R.string.ok, null)
-                                .show();
-                    }
                 });
-        if (!started) dismissBatchDeleteProgress();
+            }
+        }, "nex-move-migrate").start();
     }
 
     /** v2.5-phone: run a batch DELETE (the whole selection) with
@@ -347,6 +467,7 @@ final class SelectionManager {
      *  just played was inside a deleted folder, its Up-next return
      *  flag is cleared so no offer points at a gone file. */
     void deleteItemsNow(final List<MediaItem> items, boolean allowSignInAsk) {
+        if (anyInFlight(items)) return;
         pendingDeleteItems = new ArrayList<>(items);
         pendingDeleteBatchNeedsSignIn = false;
         if (activity.playback.returningFromPlayerUri != null) {
@@ -436,6 +557,64 @@ final class SelectionManager {
         if (activity.mode == BrowserActivity.MODE_SMB
                 && SmbClient.isServerRoot(activity.currentUri)) return false; // shares list
         return !FileDeleter.isStorageRoot(activity, item);
+    }
+
+    /** 4.5.0: forget a server — drop its selected URIs and any
+     *  pending copy/move state (item + logins) belonging to it, so
+     *  a forgotten login cannot be reused by a later transfer. */
+    void purgeHost(String normalizedHost) {
+        java.util.Set<String> hosts =
+                java.util.Collections.singleton(normalizedHost);
+        java.util.Iterator<String> it = selectedUris.iterator();
+        while (it.hasNext()) {
+            if (DataWipe.keyMatchesHosts(it.next(), hosts)) it.remove();
+        }
+        if (selectedUris.isEmpty() && selectionMode) exitSelectionMode();
+        else if (activity.adapter != null) {
+            activity.adapter.setSelectedUris(selectedUris);
+        }
+        boolean pendingHit = pendingCopyItem != null
+                && DataWipe.keyMatchesHosts(pendingCopyItem.uri, hosts);
+        if (!pendingHit && pendingCopyItems != null) {
+            for (MediaItem item : pendingCopyItems) {
+                if (item != null && DataWipe.keyMatchesHosts(item.uri, hosts)) {
+                    pendingHit = true;
+                    break;
+                }
+            }
+        }
+        if (!pendingHit && pendingCopyDestUri != null
+                && DataWipe.keyMatchesHosts(pendingCopyDestUri, hosts)) {
+            pendingHit = true;
+        }
+        if (pendingDeleteItem != null
+                && DataWipe.keyMatchesHosts(pendingDeleteItem.uri, hosts)) {
+            pendingDeleteItem = null;
+            pendingDeleteNeedsSignIn = false;
+        }
+        if (pendingDeleteItems != null) {
+            for (MediaItem item : pendingDeleteItems) {
+                if (item != null && DataWipe.keyMatchesHosts(item.uri, hosts)) {
+                    pendingDeleteItems = null;
+                    pendingDeleteBatchNeedsSignIn = false;
+                    break;
+                }
+            }
+        }
+        if (pendingHit) {
+            pendingCopyItem = null;
+            pendingCopyItems = null;
+            pendingCopySrcUser = "";
+            pendingCopySrcPass = "";
+            pendingCopyDestUri = null;
+            pendingCopyDestIsSmb = false;
+            pendingCopyDestUser = "";
+            pendingCopyDestPass = "";
+            pendingCopyDestTitle = "";
+            pendingCopyNeedsSignIn = false;
+            pendingCopyBatchNeedsSignIn = false;
+            pendingCopySide = "";
+        }
     }
 
     void enterSelectionMode() {

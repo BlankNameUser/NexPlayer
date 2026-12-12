@@ -97,7 +97,7 @@ public class SetupWizardActivity extends ThemedActivity {
                     startActivity(new Intent(Settings.ACTION_SETTINGS));
                 } catch (Exception e) {
                     Toast.makeText(SetupWizardActivity.this,
-                            "Could not open Settings on this device.",
+                            R.string.wizard_open_settings_failed,
                             Toast.LENGTH_SHORT).show();
                 }
             }
@@ -118,7 +118,14 @@ public class SetupWizardActivity extends ThemedActivity {
             @Override public void onClick(View v) { finish(); }
         });
 
-        showStep(0);
+        // Rotation / process death: stay on the step the user was on.
+        showStep(savedInstanceState == null
+                ? 0 : savedInstanceState.getInt("step", 0));
+    }
+
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("step", step);
     }
 
     @Override protected void onStart() {
@@ -155,9 +162,11 @@ public class SetupWizardActivity extends ThemedActivity {
         stepStorage.setVisibility(step == 0 ? View.VISIBLE : View.GONE);
         stepSmb.setVisibility(step == 1 ? View.VISIBLE : View.GONE);
         stepUsb.setVisibility(step == 2 ? View.VISIBLE : View.GONE);
-        String[] titles = {"Storage", "SMB User Mode", "USB / OTG"};
-        tvStepTitle.setText("Step " + (step + 1) + " of 3 — " + titles[step]);
-        btnBack.setText(step == 0 ? "Close" : "Back");
+        int[] titles = {R.string.wizard_step_storage,
+                R.string.wizard_step_smb, R.string.wizard_step_usb};
+        tvStepTitle.setText(getString(R.string.wizard_step_of,
+                step + 1, getString(titles[step])));
+        btnBack.setText(step == 0 ? R.string.wizard_close : R.string.wizard_back);
         btnNext.setVisibility(step < 2 ? View.VISIBLE : View.GONE);
         btnDone.setVisibility(step == 2 ? View.VISIBLE : View.GONE);
         refreshStates();
@@ -192,9 +201,13 @@ public class SetupWizardActivity extends ThemedActivity {
                     == PackageManager.PERMISSION_GRANTED;
         }
         boolean media = mediaPermissionGranted();
-        state.setText("All-files access: " + (allFiles ? "granted" : "not granted")
-                + "\nMedia access: " + (media ? "granted" : "not granted")
-                + "\n\nStorage access covers internal storage and USB drives.");
+        state.setText(getString(R.string.wizard_all_files_state,
+                        getString(allFiles ? R.string.wizard_granted
+                                : R.string.wizard_not_granted))
+                + "\n" + getString(R.string.wizard_media_state,
+                        getString(media ? R.string.wizard_granted
+                                : R.string.wizard_not_granted))
+                + "\n\n" + getString(R.string.wizard_storage_covers));
     }
 
     private boolean mediaPermissionGranted() {
@@ -214,44 +227,44 @@ public class SetupWizardActivity extends ThemedActivity {
             for (Prefs.SavedServer s : new Prefs(this).savedServers()) {
                 if (b.length() > 0) b.append('\n');
                 b.append(s.host).append(" — user ")
-                        .append(s.user.isEmpty() ? "(guest)" : s.user);
+                        .append(s.user.isEmpty()
+                                ? getString(R.string.wizard_smb_guest_user) : s.user);
             }
         } catch (Exception ignored) {}
         if (b.length() == 0) {
-            state.setText("SMB User Mode is not set up yet.\n"
-                    + "Set it up to play from a network share (router / NAS).");
+            state.setText(R.string.wizard_smb_not_setup);
         } else {
-            state.setText("Saved SMB servers:\n" + b.toString());
+            state.setText(getString(R.string.wizard_smb_saved, b.toString()));
         }
     }
 
     private void refreshUsbState() {
         TextView state = findViewById(R.id.wizardUsbState);
         if (state == null) return;
-        StringBuilder b = new StringBuilder();
         List<String> devices = UsbStorageMonitor.attachedUsbDevices(this);
         List<UsbStorageMonitor.UsbVolume> vols = UsbStorageMonitor.listVolumes(this);
-        b.append("USB devices attached: ");
-        if (devices.isEmpty()) b.append("none");
+        StringBuilder deviceList = new StringBuilder();
+        if (devices.isEmpty()) deviceList.append(getString(R.string.wizard_none));
         else {
             for (int i = 0; i < devices.size(); i++) {
-                if (i > 0) b.append(", ");
-                b.append(devices.get(i));
+                if (i > 0) deviceList.append(", ");
+                deviceList.append(devices.get(i));
             }
         }
-        b.append("\nMounted USB storage: ");
-        if (vols.isEmpty()) b.append("none");
+        StringBuilder volList = new StringBuilder();
+        if (vols.isEmpty()) volList.append(getString(R.string.wizard_none));
         else {
             for (int i = 0; i < vols.size(); i++) {
-                if (i > 0) b.append(", ");
-                b.append(vols.get(i).label).append(" (").append(vols.get(i).path).append(")");
+                if (i > 0) volList.append(", ");
+                volList.append(vols.get(i).label)
+                        .append(" (").append(vols.get(i).path).append(")");
             }
         }
+        StringBuilder b = new StringBuilder();
+        b.append(getString(R.string.wizard_usb_attached, deviceList.toString()));
+        b.append("\n").append(getString(R.string.wizard_usb_mounted, volList.toString()));
         if (!devices.isEmpty() && vols.isEmpty()) {
-            b.append("\n\nA USB device is attached but Android has not mounted it "
-                    + "as storage. Unplug it and plug it back in firmly, try "
-                    + "another port or adapter, and check the TV's USB settings. "
-                    + "Encrypted drives cannot be opened.");
+            b.append("\n\n").append(getString(R.string.wizard_usb_unmounted_note));
         }
         state.setText(b.toString());
     }
@@ -260,7 +273,7 @@ public class SetupWizardActivity extends ThemedActivity {
     private void grantAllFilesAccess() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             if (Environment.isExternalStorageManager()) {
-                Toast.makeText(this, "All-files access is already granted",
+                Toast.makeText(this, R.string.wizard_all_files_already,
                         Toast.LENGTH_SHORT).show();
                 refreshStates();
                 return;
@@ -272,7 +285,7 @@ public class SetupWizardActivity extends ThemedActivity {
             } catch (Exception e) {
                 startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
             }
-            Toast.makeText(this, "Allow all file access, then come back here",
+            Toast.makeText(this, R.string.wizard_all_files_come_back,
                     Toast.LENGTH_LONG).show();
         } else {
             requestMediaPermission();
@@ -293,7 +306,7 @@ public class SetupWizardActivity extends ThemedActivity {
                     != PackageManager.PERMISSION_GRANTED) granted = false;
         }
         if (granted) {
-            Toast.makeText(this, "Media access is already granted", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.wizard_media_already, Toast.LENGTH_SHORT).show();
             refreshStates();
         } else {
             ActivityCompat.requestPermissions(this, perms, REQ_MEDIA);

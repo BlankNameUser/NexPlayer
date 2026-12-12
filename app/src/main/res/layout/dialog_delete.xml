@@ -20,11 +20,11 @@
     <Button android:id="@+id/deleteOk" style="@style/NexButton.Primary"
         android:layout_width="match_parent" android:layout_height="48dp"
         android:layout_marginTop="22dp"
-        android:background="@drawable/btn_danger" android:textColor="@color/white"
+        android:background="@drawable/btn_danger" android:foreground="@drawable/ripple_white_r999" android:textColor="@color/white"
         android:text="@string/delete_button"/>
     <Button android:id="@+id/deleteCancel" style="@style/NexButton.Primary"
         android:layout_width="match_parent" android:layout_height="48dp"
         android:layout_marginTop="8dp"
-        android:background="@drawable/btn_muted" android:textColor="?attr/nexText"
+        android:background="@drawable/btn_muted" android:foreground="@drawable/ripple_r999" android:textColor="?attr/nexText"
         android:text="@android:string/cancel"/>
 </LinearLayout>

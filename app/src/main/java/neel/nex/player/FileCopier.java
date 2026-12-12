@@ -361,6 +361,8 @@ public class FileCopier {
         progress.setNow(activity.getString(R.string.copy_sheet_now, src.name, 1, 1));
         progress.setIndeterminate(size <= 0);
         progress.show();
+        TransferService.registerInFlight(src.uri);
+        TransferService.registerInFlight(destFileUri);
         new Thread(new Runnable() {
             @Override public void run() {
                 final java.util.concurrent.atomic.AtomicLong copied =
@@ -376,9 +378,11 @@ public class FileCopier {
                 final boolean wasCancelled = isCancelled(cancelled);
                 final String fail = failure;
                 runOnUi(activity, new Runnable() {
-                    @Override public void run() {
+                    public void run() {
                         try { progress.dismiss(); } catch (Exception ignored) {}
                         TransferService.end(activity.getApplicationContext());
+                        TransferService.unregisterInFlight(src.uri);
+                        TransferService.unregisterInFlight(destFileUri);
                         if (wasCancelled || fail != null) {
                             // Never leave a partial file behind.
                             deletePartial(activity, smb, destFileUri, destIsSmb, destCreds);
@@ -609,20 +613,26 @@ public class FileCopier {
         }
     }
 
-    /** Throttled progress report shared by both engines: only
-     *  posts to the UI thread when the percent actually changed. */
+    /** Throttled progress report shared by both engines: at most
+     *  one UI post per ~300 ms (plus the final 100%). The old
+     *  percent-change throttle froze the speed/ETA line for whole
+     *  percent steps of a multi-GB file — minutes at a time — then
+     *  jumped; a time throttle keeps it smooth and honest. */
     private static void reportProgress(final Activity activity, final CopySheet progress,
             java.util.concurrent.atomic.AtomicLong sharedCopied, long totalBytes,
-            java.util.concurrent.atomic.AtomicInteger lastPct) {
+            java.util.concurrent.atomic.AtomicLong lastReportAt) {
         if (progress == null || totalBytes <= 0) return;
-        int pct = (int) Math.min(100, sharedCopied.get() * 100 / totalBytes);
-        if (lastPct.getAndSet(pct) == pct) return;
         final long done = sharedCopied.get();
-        // v3.4.1-phone: the same % change also refreshes the
+        long now = android.os.SystemClock.elapsedRealtime();
+        long last = lastReportAt.get();
+        if (done < totalBytes && now - last < 300) return;
+        if (!lastReportAt.compareAndSet(last, now) && done < totalBytes) return;
+        // v3.4.1-phone: the same update also refreshes the
         // foreground-service notification, so the copy keeps
         // showing progress while the app is in the background.
-        // The service call is cheap (one intent, throttled here
-        // to % changes) and safe if the activity is gone — it
+        // The service call is cheap (one intent; TransferService
+        // itself throttles to % changes) and safe if the
+        // activity is gone — it
         // uses the application context.
         try {
             if (activity != null) {
@@ -695,8 +705,8 @@ public class FileCopier {
         // (closed in the finally below, after the streams).
         SmbjCopy srcSmbj = null;
         SmbjCopy dstSmbj = null;
-        java.util.concurrent.atomic.AtomicInteger lastPct =
-                new java.util.concurrent.atomic.AtomicInteger(-1);
+        java.util.concurrent.atomic.AtomicLong lastReportAt =
+                new java.util.concurrent.atomic.AtomicLong(0);
         try {
             // v3.5-phone: try the SMBJ engine first — one
             // connection per SMB side, streams over it. Any
@@ -742,7 +752,7 @@ public class FileCopier {
                 if (isCancelled(cancelled)) return null;
                 out.write(buf, 0, n);
                 sharedCopied.addAndGet(n);
-                reportProgress(activity, progress, sharedCopied, totalBytes, lastPct);
+                reportProgress(activity, progress, sharedCopied, totalBytes, lastReportAt);
             }
             out.flush();
             return null;
@@ -887,8 +897,8 @@ public class FileCopier {
                 new java.util.concurrent.atomic.AtomicInteger(0);
         final java.util.concurrent.atomic.AtomicReference<String> failure =
                 new java.util.concurrent.atomic.AtomicReference<String>(null);
-        final java.util.concurrent.atomic.AtomicInteger lastPct =
-                new java.util.concurrent.atomic.AtomicInteger(-1);
+        final java.util.concurrent.atomic.AtomicLong lastReportAt =
+                new java.util.concurrent.atomic.AtomicLong(0);
         java.util.concurrent.ExecutorService pool =
                 java.util.concurrent.Executors.newFixedThreadPool(workers,
                         new java.util.concurrent.ThreadFactory() {
@@ -928,7 +938,7 @@ public class FileCopier {
                             dstIO.write(buf, 0, (int) len);
                             sharedCopied.addAndGet(len);
                             reportProgress(activity, progress, sharedCopied,
-                                    totalBytes, lastPct);
+                                    totalBytes, lastReportAt);
                         } catch (Exception e) {
                             failure.compareAndSet(null, classifyError(e, false));
                             return;
@@ -1067,8 +1077,7 @@ public class FileCopier {
     private static boolean sameFile(MediaItem src, String destFileUri) {
         try {
             if (src.isSmb) {
-                return SmbClient.stripCredentials(src.uri)
-                        .equalsIgnoreCase(SmbClient.stripCredentials(destFileUri));
+                return FileOps.samePlace(src.uri, destFileUri);
             }
             File a = new File(src.uri);
             File b = new File(destFileUri);
@@ -1189,16 +1198,35 @@ public class FileCopier {
      *  answered Cancel). Empty failures + skipped means everything
      *  went. */
     public interface BatchListener {
+        /** destinations: where each copied item ACTUALLY landed
+         *  (source key URI -> actual destination key URI), including
+         *  "Keep both" renames and files inside merged folders. A
+         *  Move migrates remembered state to these, never to the
+         *  name it merely asked for. */
         void onFinished(int copiedItems, java.util.List<String> failures,
-                        java.util.List<String> skipped);
+                        java.util.List<String> skipped,
+                        java.util.List<DestinationMapping> destinations);
         void onNeedsSignIn(String side);
         void onCancelled();
+    }
+
+    /** One copied item's real destination, in remembered-state key
+     *  form (credentials-stripped, SMB segments encoded exactly as
+     *  the listing will show them — FileOps.childUri). merged=true
+     *  only for a folder merged into an existing destination folder:
+     *  its destination-only contents keep their remembered state. */
+    public static final class DestinationMapping {
+        public final String sourceUri, actualDestUri;
+        public final boolean isDirectory, merged;
+        DestinationMapping(String s, String d, boolean dir, boolean merged) {
+            sourceUri = s; actualDestUri = d; isDirectory = dir; this.merged = merged;
+        }
     }
 
     /** v2.5-phone: "apply to all" state for file conflicts inside
      *  one batch — one answer covers every conflict after it. */
     private static final class CopyPolicy {
-        static final int ASK = 0, OVERWRITE = 1, KEEP_BOTH = 2;
+        static final int ASK = 0, OVERWRITE = 1, KEEP_BOTH = 2, SKIP = 3;
         int fileConflict = ASK;
         /** 4.1: files in the whole batch (folders walked) and how many
          *  have been reached — "Now: name · 2 of 3", "Apply to all (n more)". */
@@ -1288,7 +1316,8 @@ public class FileCopier {
                 failures.add("Sign-in rejected — NexPlayer could not copy these files.");
                 runOnUi(activity, new Runnable() {
                     @Override public void run() {
-                        listener.onFinished(0, failures, new java.util.ArrayList<String>());
+                        listener.onFinished(0, failures, new java.util.ArrayList<String>(),
+                                new java.util.ArrayList<DestinationMapping>());
                     }
                 });
             }
@@ -1305,7 +1334,8 @@ public class FileCopier {
                 failures.add("Sign-in rejected — NexPlayer could not copy these files.");
                 runOnUi(activity, new Runnable() {
                     @Override public void run() {
-                        listener.onFinished(0, failures, new java.util.ArrayList<String>());
+                        listener.onFinished(0, failures, new java.util.ArrayList<String>(),
+                                new java.util.ArrayList<DestinationMapping>());
                     }
                 });
             }
@@ -1321,12 +1351,21 @@ public class FileCopier {
                 CopySheet.titleFor(activity, items.size(), isMove), isMove,
                 () -> cancelled.set(true));
         progress.show();
+        // R10: sources are busy until the transfer (and, for a move,
+        // the delete + key migration) finishes — rename/delete/
+        // move/share on them is refused meanwhile, sheet hidden or
+        // not. Unregistered in runBatchCopy's completion, except a
+        // move handed to the listener, which unregisters after its
+        // delete step.
+        java.util.List<String> srcUris = new java.util.ArrayList<>();
+        for (MediaItem it : items) srcUris.add(it.uri);
+        TransferService.registerInFlight(srcUris);
         final CopyPolicy policy = new CopyPolicy();
         new Thread(new Runnable() {
             @Override public void run() {
                 runBatchCopy(activity, items, srcFolderUri, srcCreds,
                         destFolderUri, destIsSmb, destCreds, destTitle,
-                        smb, policy, cancelled, progress, listener);
+                        smb, policy, cancelled, progress, isMove, listener);
             }
         }).start();
         return true;
@@ -1348,7 +1387,7 @@ public class FileCopier {
                                      final Creds destCreds, final String destTitle,
                                      final SmbClient smb, final CopyPolicy policy,
                                      final java.util.concurrent.atomic.AtomicBoolean cancelled,
-                                     final CopySheet progress,
+                                     final CopySheet progress, final boolean isMove,
                                      final BatchListener listener) {
         TransferService.begin(activity.getApplicationContext());
         final java.util.List<Prepared> prepared = new java.util.ArrayList<>();
@@ -1440,6 +1479,7 @@ public class FileCopier {
         int copiedItems = 0;
         final java.util.List<String> failures = new java.util.ArrayList<>();
         final java.util.List<String> skipped = new java.util.ArrayList<>();
+        final java.util.List<DestinationMapping> destinations = new java.util.ArrayList<>();
         final long[] copiedBytes = new long[] { 0 };
         for (Prepared p : prepared) {
             if (isCancelled(cancelled)) break;
@@ -1450,26 +1490,52 @@ public class FileCopier {
             if (p.item.isDirectory) {
                 int r = copyFolderBatch(activity, p, srcCreds, destFolderUri, destIsSmb,
                         destCreds, smb, policy, cancelled, progress,
-                        fTotal, copiedBytes, failures, skipped);
+                        fTotal, copiedBytes, failures, skipped, destinations);
                 if (r == BATCH_COPIED) copiedItems++;
             } else {
                 java.util.List<String> created = new java.util.ArrayList<>();
-                int r = copyFileBatch(activity, p.item, srcCreds, destFolderUri, destIsSmb,
+                int r = copyFileBatch(activity, p.item, p.item.uri, srcCreds, destFolderUri,
+                        destFolderUri, destIsSmb,
                         destCreds, smb, policy, cancelled, progress, fTotal, copiedBytes,
-                        created, failures, skipped, p.size);
+                        created, failures, skipped, destinations, p.size);
                 if (r == FILE_OK) copiedItems++;
             }
         }
         final int fCopied = copiedItems;
+        final boolean wasCancelled = isCancelled(cancelled);
+        final java.util.List<String> srcUris = new java.util.ArrayList<>();
+        for (MediaItem it : items) srcUris.add(it.uri);
         runOnUi(activity, new Runnable() {
             @Override public void run() {
                 try { progress.dismiss(); } catch (Exception ignored) {}
                 TransferService.end(activity.getApplicationContext());
-                // v3.4.1-phone: same dead-activity guard as the
-                // single copy — the folder refreshes on resume.
-                if (activity.isFinishing() || activity.isDestroyed()) return;
-                if (isCancelled(cancelled)) listener.onCancelled();
-                else listener.onFinished(fCopied, failures, skipped);
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    // R10: the screen is gone but the transfer is
+                    // not abandoned. A finished move still deletes
+                    // its originals and migrates remembered state
+                    // (application context, background thread) and
+                    // posts a result notification; anything less
+                    // keeps the originals and says so. No silent
+                    // duplicates, no originals deleted blind.
+                    if (isMove && !wasCancelled) {
+                        finalizeMoveWithoutActivity(activity, items, srcCreds, smb,
+                                fCopied, failures, skipped, destinations, destTitle);
+                    } else {
+                        TransferService.unregisterInFlight(srcUris);
+                        if (isMove) {
+                            TransferService.notifyResult(activity.getApplicationContext(),
+                                    activity.getString(R.string.move_kept_title),
+                                    activity.getString(R.string.copy_cancelled));
+                        }
+                    }
+                    return;
+                }
+                // A move handed to the listener stays registered
+                // until its delete + migration step finishes there;
+                // every other outcome ends here.
+                if (!isMove || wasCancelled) TransferService.unregisterInFlight(srcUris);
+                if (wasCancelled) listener.onCancelled();
+                else listener.onFinished(fCopied, failures, skipped, destinations);
             }
         });
     }
@@ -1484,7 +1550,9 @@ public class FileCopier {
      *  copy can remove it). A cancelled or failed copy never leaves
      *  a partial file behind. */
     private static int copyFileBatch(final Activity activity, final MediaItem src,
+                                     final String sourceKeyUri,
                                      final Creds srcCreds, final String destFolderUri,
+                                     final String destKeyFolderUri,
                                      final boolean destIsSmb, final Creds destCreds,
                                      final SmbClient smb, final CopyPolicy policy,
                                      final java.util.concurrent.atomic.AtomicBoolean cancelled,
@@ -1493,6 +1561,7 @@ public class FileCopier {
                                      final java.util.List<String> created,
                                      final java.util.List<String> failures,
                                      final java.util.List<String> skipped,
+                                     final java.util.List<DestinationMapping> destinations,
                                      final long size) {
         // v3.4: top-level files arrive as a plain name, files inside a
         // copied folder as their rel path ("a/b.mkv") — every segment
@@ -1533,16 +1602,22 @@ public class FileCopier {
             return FILE_FAILED;
         }
         String finalDestUri = destFileUri;
+        String actualRel = src.name;
         if (exists) {
             int how = policy.fileConflict;
             String keepBoth = null;
+            if (how == CopyPolicy.SKIP) {
+                // "Apply to all + Skip" really applies: no re-ask.
+                skipped.add(src.name);
+                return FILE_SKIPPED;
+            }
             if (how == CopyPolicy.ASK) {
                 keepBoth = firstFreeName(activity, smb, destFolderUri, destIsSmb, destCreds, src.name);
-                ConflictAnswer ans = askFileConflictBatch(activity, leaf, destFolderUri,
+                ConflictAnswer ans = askFileConflictBatch(activity, progress, leaf, destFolderUri,
                         keepBoth, Math.max(0, policy.filesTotal - policy.filesDone));
                 if (ans.applyAll) {
                     policy.fileConflict = ans.choice == 0 ? CopyPolicy.OVERWRITE
-                            : ans.choice == 1 ? CopyPolicy.KEEP_BOTH : CopyPolicy.ASK;
+                            : ans.choice == 1 ? CopyPolicy.KEEP_BOTH : CopyPolicy.SKIP;
                 }
                 if (ans.choice == 2) {
                     skipped.add(src.name);
@@ -1554,9 +1629,12 @@ public class FileCopier {
                 if (keepBoth == null) {
                     keepBoth = firstFreeName(activity, smb, destFolderUri, destIsSmb, destCreds, src.name);
                 }
+                actualRel = keepBoth;
                 finalDestUri = joinName(destFolderUri, keepBoth);
             }
-            // OVERWRITE: finalDestUri stays the existing file.
+            // OVERWRITE: finalDestUri stays the existing file, and
+            // actualRel stays the asked-for name — which IS the
+            // actual destination in that case.
         }
         // v3.4: last line of defence — a local destination must still
         // resolve inside the folder it was meant for.
@@ -1564,8 +1642,18 @@ public class FileCopier {
             failures.add(src.name + " — this name could write outside the destination folder, so it was not copied.");
             return FILE_FAILED;
         }
-        String failure = streamCopy(activity, src, srcCreds, finalDestUri, destIsSmb,
-                destCreds, smb, cancelled, progress, totalBytes, copiedBytes, size);
+        // The destination file is busy while it is being written:
+        // renaming/deleting the partial from another screen must
+        // not corrupt the transfer or the move completion.
+        String destKeyUri = FileOps.childRelUri(destKeyFolderUri, actualRel, destIsSmb, false);
+        TransferService.registerInFlight(destKeyUri);
+        String failure;
+        try {
+            failure = streamCopy(activity, src, srcCreds, finalDestUri, destIsSmb,
+                    destCreds, smb, cancelled, progress, totalBytes, copiedBytes, size);
+        } finally {
+            TransferService.unregisterInFlight(destKeyUri);
+        }
         if (isCancelled(cancelled)) {
             deletePartial(activity, smb, finalDestUri, destIsSmb, destCreds);
             return FILE_FAILED;
@@ -1576,6 +1664,9 @@ public class FileCopier {
             return FILE_FAILED;
         }
         created.add(finalDestUri);
+        // Report where it ACTUALLY landed, in key form — a move
+        // migrates remembered state to this, not to destFileUri.
+        destinations.add(new DestinationMapping(sourceKeyUri, destKeyUri, false, false));
         return FILE_OK;
     }
 
@@ -1595,7 +1686,8 @@ public class FileCopier {
                                        final CopySheet progress, final long totalBytes,
                                        final long[] copiedBytes,
                                        final java.util.List<String> failures,
-                                       final java.util.List<String> skipped) {
+                                       final java.util.List<String> skipped,
+                                       final java.util.List<DestinationMapping> destinations) {
         MediaItem src = p.item;
         if (src.isSmb && srcCreds == null) {
             failures.add(src.name + " — sign-in rejected.");
@@ -1630,20 +1722,28 @@ public class FileCopier {
             return BATCH_FAILED;
         }
         String finalTop = destTop;
+        String actualTopName = src.name;
         boolean merging = false;
         if (topExists) {
             String keepBoth = firstFreeFolderName(activity, smb, destFolderUri, destIsSmb,
                     destCreds, src.name);
-            FolderAnswer ans = askFolderConflictBatch(activity, src.name,
+            FolderAnswer ans = askFolderConflictBatch(activity, progress, src.name,
                     destIsSmb ? SmbClient.stripCredentials(destFolderUri) : destFolderUri,
                     keepBoth);
             if (ans == FolderAnswer.CANCEL) {
                 skipped.add(src.name);
                 return BATCH_SKIPPED;
             }
-            if (ans == FolderAnswer.KEEP_BOTH) finalTop = joinName(destFolderUri, keepBoth);
-            else merging = true;
+            if (ans == FolderAnswer.KEEP_BOTH) {
+                actualTopName = keepBoth;
+                finalTop = joinName(destFolderUri, keepBoth);
+            } else merging = true;
         }
+        // Actual destinations inside this folder, collected locally
+        // and only reported when the whole folder copied — a failed
+        // or cancelled folder must not migrate any keys.
+        final java.util.List<DestinationMapping> folderDestinations = new java.util.ArrayList<>();
+        String destKeyTop = FileOps.childUri(destFolderUri, actualTopName, destIsSmb, true);
         // Everything this folder creates — removed on cancel.
         final java.util.List<String> created = new java.util.ArrayList<>();
         if (!merging) {
@@ -1697,9 +1797,13 @@ public class FileCopier {
             // subfolder of a copied folder failed.
             String entryDestFolder = finalTop;
             MediaItem entryItem = new MediaItem(en.rel, en.uri, false, src.isSmb, en.size);
-            int r = copyFileBatch(activity, entryItem, srcCreds, entryDestFolder, destIsSmb,
+            // Source key in listing form (built from the folder's
+            // listed URI + encoded rel), not the walk's raw URI.
+            String sourceKey = FileOps.childRelUri(src.uri, en.rel, src.isSmb, false);
+            int r = copyFileBatch(activity, entryItem, sourceKey, srcCreds, entryDestFolder,
+                    destKeyTop, destIsSmb,
                     destCreds, smb, policy, cancelled, progress, totalBytes, copiedBytes,
-                    created, failures, skipped, en.size);
+                    created, failures, skipped, folderDestinations, en.size);
             if (r == FILE_FAILED) failedFiles++;
             // FILE_SKIPPED (a conflict answered Cancel) is not a
             // failure — it is already in the skipped list.
@@ -1710,7 +1814,10 @@ public class FileCopier {
             deleteCreated(activity, smb, created, destIsSmb, destCreds);
             return BATCH_FAILED;
         }
-        return failedFiles > 0 ? BATCH_FAILED : BATCH_COPIED;
+        if (failedFiles > 0) return BATCH_FAILED;
+        destinations.add(new DestinationMapping(src.uri, destKeyTop, true, merging));
+        destinations.addAll(folderDestinations);
+        return BATCH_COPIED;
     }
 
     /** v2.5-phone: the stream copy itself (batch path). Copies src
@@ -1737,6 +1844,7 @@ public class FileCopier {
      *  worker thread waits on the latch for the answer. Cancel (or
      *  dismissing the dialog) means: skip this file. */
     private static ConflictAnswer askFileConflictBatch(final Activity activity,
+                                                       final CopySheet progress,
                                                        final String name, final String destFolderUri,
                                                        final String keepBothName, final int more) {
         final java.util.concurrent.CountDownLatch latch =
@@ -1744,6 +1852,8 @@ public class FileCopier {
         final ConflictAnswer ans = new ConflictAnswer();
         ans.choice = 2; // skip by default — dismissing skips the file
         if (activity.isFinishing()) return ans;
+        // Dialog wait is not transfer time (speed/ETA clock).
+        runOnUi(activity, () -> { if (progress != null) progress.pauseClock(); });
         runOnUi(activity, new Runnable() {
             @Override public void run() {
                 if (activity.isFinishing() || activity.isDestroyed()) { latch.countDown(); return; }
@@ -1757,6 +1867,7 @@ public class FileCopier {
             }
         });
         try { latch.await(); } catch (InterruptedException e) { ans.choice = 2; }
+        runOnUi(activity, () -> { if (progress != null) progress.resumeClock(); });
         return ans;
     }
 
@@ -1764,12 +1875,14 @@ public class FileCopier {
      *  Cancel. Shown on the UI thread; the worker thread waits on
      *  the latch for the answer. Dismissing the dialog cancels. */
     private static FolderAnswer askFolderConflictBatch(final Activity activity,
+                                                       final CopySheet progress,
                                                        final String name, final String destPath,
                                                        final String keepBothName) {
         final java.util.concurrent.CountDownLatch latch =
                 new java.util.concurrent.CountDownLatch(1);
         final FolderAnswer[] ans = new FolderAnswer[] { FolderAnswer.CANCEL };
         if (activity.isFinishing()) return FolderAnswer.CANCEL;
+        runOnUi(activity, () -> { if (progress != null) progress.pauseClock(); });
         runOnUi(activity, new Runnable() {
             @Override public void run() {
                 if (activity.isFinishing()) { latch.countDown(); return; }
@@ -1805,6 +1918,7 @@ public class FileCopier {
             }
         });
         try { latch.await(); } catch (InterruptedException e) { ans[0] = FolderAnswer.CANCEL; }
+        runOnUi(activity, () -> { if (progress != null) progress.resumeClock(); });
         return ans[0];
     }
 
@@ -1864,11 +1978,9 @@ public class FileCopier {
     private static boolean isSelfCopyFolder(MediaItem src, String destFolderUri) {
         try {
             if (src.isSmb) {
-                String s = SmbClient.stripCredentials(src.uri);
-                String d = SmbClient.stripCredentials(destFolderUri);
-                if (!s.endsWith("/")) s += "/";
-                if (!d.endsWith("/")) d += "/";
-                return d.startsWith(s);
+                // Normalized: credentials, %-encoding, dot segments
+                // and case cannot disguise a copy into itself.
+                return FileOps.isSameOrInside(destFolderUri, src.uri);
             }
             String s = new File(src.uri).getCanonicalPath();
             String d = new File(destFolderUri).getCanonicalPath();
@@ -1885,13 +1997,158 @@ public class FileCopier {
     private static boolean sameFolder(MediaItem src, String destTopUri) {
         try {
             if (src.isSmb) {
-                return SmbClient.stripCredentials(src.uri)
-                        .equalsIgnoreCase(SmbClient.stripCredentials(destTopUri));
+                return FileOps.samePlace(src.uri, destTopUri);
             }
             return new File(src.uri).getCanonicalPath()
                     .equals(new File(destTopUri).getCanonicalPath());
         } catch (Exception e) {
             return src.uri.equals(destTopUri);
+        }
+    }
+
+    /** DestinationMappings -> KeyMigrator mappings (shared with
+     *  SelectionManager's move completion). */
+    static java.util.List<KeyMigrator.Mapping> toKeyMappings(
+            java.util.List<DestinationMapping> destinations) {
+        java.util.List<KeyMigrator.Mapping> out = new java.util.ArrayList<>();
+        if (destinations != null) {
+            for (DestinationMapping d : destinations) {
+                out.add(new KeyMigrator.Mapping(d.sourceUri, d.actualDestUri,
+                        d.isDirectory, d.isDirectory && !d.merged));
+            }
+        }
+        return out;
+    }
+
+    /** Does this source still exist? Inconclusive (network error,
+     *  no login) counts as YES — remembered state is only migrated
+     *  away from an original that is certainly gone. */
+    static boolean sourceStillExists(android.content.Context ctx, String uri,
+                                     SmbClient smb, String user, String pass) {
+        try {
+            if (uri != null && uri.startsWith("smb://")) {
+                String u = user, p = pass;
+                if (u == null || u.isEmpty()) {
+                    String[] saved = new Prefs(ctx).credsFor(SmbClient.hostOf(uri));
+                    if (saved != null) { u = saved[0]; p = saved[1]; }
+                    else { u = ""; p = ""; }
+                }
+                return smb.openFile(uri, u, p).exists();
+            }
+            return new File(uri).exists();
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /**
+     * R10: a move whose screen was destroyed mid-copy. Runs on a
+     * background thread with the application context: same order as
+     * the on-screen completion — snapshot remembered state, delete
+     * the originals, then migrate keys only for sources really gone
+     * — and a result notification either way. Anything less than a
+     * complete copy keeps every original.
+     */
+    private static void finalizeMoveWithoutActivity(
+            final Activity activity, final java.util.List<MediaItem> items,
+            final Creds srcCreds, final SmbClient smb, final int copied,
+            final java.util.List<String> failures, final java.util.List<String> skipped,
+            final java.util.List<DestinationMapping> destinations, final String destTitle) {
+        final android.content.Context app = activity.getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                java.util.List<String> srcUris = new java.util.ArrayList<>();
+                for (MediaItem it : items) srcUris.add(it.uri);
+                try {
+                    if (!failures.isEmpty() || !skipped.isEmpty() || copied < items.size()) {
+                        StringBuilder why = new StringBuilder();
+                        why.append(app.getString(R.string.sel_copy_partial_title, copied, items.size()));
+                        for (String s : skipped) why.append("\n• Skipped: ").append(s);
+                        for (String f : failures) why.append("\n• ").append(f);
+                        TransferService.notifyResult(app,
+                                app.getString(R.string.move_kept_title),
+                                app.getString(R.string.move_kept_msg, why.toString()));
+                        return;
+                    }
+                    KeyMigrator.Snapshot snap = KeyMigrator.capture(app, toKeyMappings(destinations));
+                    java.util.List<String> deleteFails = new java.util.ArrayList<>();
+                    for (MediaItem it : items) {
+                        String fail = deleteOriginalSync(app, it, srcCreds, smb);
+                        if (fail != null) deleteFails.add(it.name + " — " + fail);
+                    }
+                    java.util.Set<Integer> gone = new java.util.HashSet<>();
+                    for (int i = 0; i < snap.mappings.size(); i++) {
+                        String from = snap.mappings.get(i).from;
+                        if (!sourceStillExists(app, from, smb,
+                                srcCreds == null ? "" : srcCreds.user,
+                                srcCreds == null ? "" : srcCreds.pass)) {
+                            gone.add(i);
+                        }
+                    }
+                    KeyMigrator.applySnapshot(app, snap, gone);
+                    if (deleteFails.isEmpty()) {
+                        TransferService.notifyResult(app,
+                                app.getString(R.string.move_done, items.size(), destTitle), destTitle);
+                    } else {
+                        StringBuilder msg = new StringBuilder(
+                                app.getString(R.string.move_delete_failed, destTitle));
+                        for (String f : deleteFails) msg.append("\n• ").append(f);
+                        TransferService.notifyResult(app,
+                                app.getString(R.string.move_kept_title), msg.toString());
+                    }
+                } catch (Exception e) {
+                    NexLog.survived("finalize move without activity", e);
+                } finally {
+                    TransferService.unregisterInFlight(srcUris);
+                }
+            }
+        }, "nex-move-finalize").start();
+    }
+
+    /** Synchronous recursive delete of one move original (the
+     *  no-activity path; the on-screen path uses FileDeleter).
+     *  Refuses when a file's size changed since the copy started —
+     *  that is a different, recreated file, never deleted blind.
+     *  Returns null on success, else the reason. */
+    private static String deleteOriginalSync(android.content.Context ctx, MediaItem item,
+                                             Creds srcCreds, SmbClient smb) {
+        try {
+            if (item.isSmb) {
+                if (srcCreds == null) return "sign-in rejected.";
+                SmbFile root = smb.openFile(item.uri, srcCreds.user, srcCreds.pass);
+                if (!root.exists()) return null; // already gone
+                if (!item.isDirectory) {
+                    if (item.size > 0 && root.length() != item.size) {
+                        return "it changed while moving, so it was kept.";
+                    }
+                    root.delete();
+                    return null;
+                }
+                java.util.List<FolderTree.Entry> entries =
+                        FolderTree.walkSmb(smb, item.uri, srcCreds.user, srcCreds.pass);
+                for (int i = entries.size() - 1; i >= 0; i--) {
+                    smb.openFile(entries.get(i).uri, srcCreds.user, srcCreds.pass).delete();
+                }
+                root.delete();
+                return null;
+            }
+            File root = new File(item.uri);
+            if (!root.exists()) return null;
+            if (!item.isDirectory) {
+                if (item.size > 0 && root.length() != item.size) {
+                    return "it changed while moving, so it was kept.";
+                }
+                return root.delete() ? null : "could not be deleted.";
+            }
+            java.util.List<FolderTree.Entry> entries = FolderTree.walkLocal(root);
+            for (int i = entries.size() - 1; i >= 0; i--) {
+                if (!new File(entries.get(i).uri).delete()) {
+                    return "some contents could not be deleted.";
+                }
+            }
+            return root.delete() ? null : "could not be deleted.";
+        } catch (Exception e) {
+            return classifyError(e, true);
         }
     }
 

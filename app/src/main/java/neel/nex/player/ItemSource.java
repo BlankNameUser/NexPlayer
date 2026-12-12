@@ -23,36 +23,44 @@ final class ItemSource {
         this.activity = activity;
     }
 
-    /** The items for the activity's current mode/URI. Runs off the
-     *  UI thread (see BrowserActivity.load) — it does network and
-     *  disk I/O. */
-    List<MediaItem> loadItems() {
-        List<MediaItem> all = loadAll();
+    /** The items for one listing. Runs off the UI thread (see
+     *  BrowserActivity.load) — it does network and disk I/O. Every
+     *  input is a snapshot taken on the UI thread when the load was
+     *  started: reading the activity's live fields from here raced
+     *  with navigation (a slow listing could list the NEXT folder
+     *  and show it under the previous title). */
+    List<MediaItem> loadItems(int mode, String uri, String user, String pass,
+                              boolean pickMode, boolean pickRoot, boolean pickUsbList,
+                              boolean showingShares) {
+        List<MediaItem> all = loadAll(mode, uri, user, pass, pickMode, pickRoot,
+                pickUsbList, showingShares);
         // 4.1 Phase 4: the Copy/Move picker lists folders only
         // (design §4.13) — a file can't be a destination.
-        if (!activity.pickMode) return all;
+        if (!pickMode) return all;
         List<MediaItem> dirs = new ArrayList<>();
         for (MediaItem it : all) if (it.isDirectory) dirs.add(it);
         return dirs;
     }
 
-    private List<MediaItem> loadAll() {
+    private List<MediaItem> loadAll(int mode, String currentUri, String smbUser,
+                                    String smbPass, boolean pickMode, boolean pickRoot,
+                                    boolean pickUsbList, boolean showingShares) {
         List<MediaItem> out = new ArrayList<>();
         // v2.4-phone: pick-mode root — the three storages a copy
         // can go to (Internal / Local Network / USB, only when a
         // drive is attached). Shown instead of a real listing.
-        if (activity.pickMode && activity.pickRoot) {
-            out.add(new MediaItem("Internal storage", "nexplayer://root-internal", true, false, 0));
-            out.add(new MediaItem("Local Network", "nexplayer://root-local", true, true, 0));
+        if (pickMode && pickRoot) {
+            out.add(new MediaItem(activity.getString(R.string.pick_root_internal), "nexplayer://root-internal", true, false, 0));
+            out.add(new MediaItem(activity.getString(R.string.pick_root_local), "nexplayer://root-local", true, true, 0));
             List<UsbStorageMonitor.UsbVolume> vols = UsbStorageMonitor.listVolumes(activity);
             if (vols != null && !vols.isEmpty()) {
-                out.add(new MediaItem("USB storage", "nexplayer://root-usb", true, false, 0));
+                out.add(new MediaItem(activity.getString(R.string.pick_root_usb), "nexplayer://root-usb", true, false, 0));
             }
             return out;
         }
         // v2.4-phone: pick-mode USB volume list — one row per
         // attached drive (tap one to enter it as a local folder).
-        if (activity.pickMode && activity.pickUsbList) {
+        if (pickMode && pickUsbList) {
             List<UsbStorageMonitor.UsbVolume> vols = UsbStorageMonitor.listVolumes(activity);
             if (vols != null) {
                 for (UsbStorageMonitor.UsbVolume v : vols) {
@@ -61,7 +69,7 @@ final class ItemSource {
             }
             return out;
         }
-        if (activity.mode == BrowserActivity.MODE_LOCAL && !activity.showingShares) {
+        if (mode == BrowserActivity.MODE_LOCAL && !showingShares) {
             // v3.3-phone: NO "Scan network for servers" row any more
             // — port of the TV 3.0.1 removal. The "Add a new server"
             // card on Home already opens SmbSetupActivity, which
@@ -76,22 +84,30 @@ final class ItemSource {
             }
             return out;
         }
-        if (activity.mode == BrowserActivity.MODE_SMB) {
+        // 4.1 bug 2: the "Show hidden media folders" setting governs
+        // dot-names everywhere, not just .nomedia in All videos. Off
+        // (default): dot folders/files are hidden, as before. On:
+        // they list like anything else. (.nomedia itself is never a
+        // media file, so it never shows either way.)
+        boolean showHidden = new Prefs(activity).showNomediaVideos();
+        if (mode == BrowserActivity.MODE_SMB) {
             // libVLC first (same engine as stock VLC), JCIFS fallback.
             // A server-root URI (smb://host/) returns its shares here.
-            out.addAll(activity.smb.listFiles(activity, activity.currentUri,
-                    activity.smbUser, activity.smbPass));
-        } else if (activity.mode == BrowserActivity.MODE_ALL_VIDEOS) {
+            for (MediaItem it : activity.smb.listFiles(activity, currentUri, smbUser, smbPass)) {
+                if (!showHidden && it.name != null && it.name.startsWith(".")) continue;
+                out.add(it);
+            }
+        } else if (mode == BrowserActivity.MODE_ALL_VIDEOS) {
             // v2.5.8-phone: the flat All Videos list — one list,
             // most recent first. v3.4: read from Android's media
             // catalogue (VideoIndex) instead of a depth-4 walk.
             out.addAll(VideoIndex.allVideos(activity));
         } else {
-            File dir = new File(activity.currentUri == null ? "/" : activity.currentUri);
+            File dir = new File(currentUri == null ? "/" : currentUri);
             File[] files = dir.listFiles();
             if (files != null) {
                 for (File f : files) {
-                    if (f.getName().startsWith(".")) continue;
+                    if (!showHidden && f.getName().startsWith(".")) continue;
                     boolean isDir = f.isDirectory();
                     MediaItem m = new MediaItem(f.getName(), f.getAbsolutePath(), isDir, false, isDir ? 0 : f.length());
                     // v2.0: .apk files are listed in local folders too
@@ -105,8 +121,15 @@ final class ItemSource {
         // v2.5.8-phone: All Videos keeps its own order (most
         // recent first) — the folder sort (folders first, then
         // natural name order) would destroy it.
-        if (activity.mode != BrowserActivity.MODE_ALL_VIDEOS) {
-            sortItems(out, new Prefs(activity).folderSort());
+        // 4.1 R4: the folder sort must not scramble lists that are
+        // not folders — the picker's destination list and a server's
+        // share list always read in natural name order, whatever
+        // sort the last media folder used.
+        if (mode != BrowserActivity.MODE_ALL_VIDEOS) {
+            boolean plainName = pickMode
+                    || (mode == BrowserActivity.MODE_SMB && SmbClient.isServerRoot(currentUri));
+            sortItems(out, plainName ? SORT_NAME
+                    : clampSort(new Prefs(activity).folderSort()));
         }
         return out;
     }
@@ -117,10 +140,21 @@ final class ItemSource {
     static final int SORT_NAME = 0, SORT_NAME_DESC = 1, SORT_NEWEST = 2, SORT_OLDEST = 3, SORT_LARGEST = 4;
     static final int[] SORT_LABELS = {R.string.sort_name_az, R.string.sort_name_za,
             R.string.sort_newest, R.string.sort_oldest, R.string.sort_largest};
+    /** Short labels for the portrait sort button (bug 14). */
+    static final int[] SORT_LABELS_SHORT = {R.string.sort_name_az_short,
+            R.string.sort_name_za_short, R.string.sort_newest_short,
+            R.string.sort_oldest_short, R.string.sort_largest_short};
+
+    /** 4.1 R4: a stored sort value outside the known range (older
+     *  build, restored backup) must never crash the label lookup. */
+    static int clampSort(int order) {
+        return order < 0 || order >= SORT_LABELS.length ? SORT_NAME : order;
+    }
 
     /** Re-sort in place. Runs on a background thread for the date
      *  orders (one lastModified per file, read once). */
-    static void sortItems(List<MediaItem> items, final int order) {
+    static void sortItems(List<MediaItem> items, int orderIn) {
+        final int order = clampSort(orderIn);
         if (order == SORT_NAME) { sortItems(items); return; }
         final java.util.Map<String, Long> dates = new java.util.HashMap<>();
         if (order == SORT_NEWEST || order == SORT_OLDEST) {
@@ -166,9 +200,19 @@ final class ItemSource {
                 int si = i, sj = j;
                 while (i < a.length() && Character.isDigit(a.charAt(i))) i++;
                 while (j < b.length() && Character.isDigit(b.charAt(j))) j++;
-                long na = Long.parseLong(a.substring(si, i));
-                long nb = Long.parseLong(b.substring(sj, j));
-                if (na != nb) return Long.compare(na, nb);
+                // Numeric compare without parseLong: skip leading
+                // zeros, longer run wins, then lexicographic. Same
+                // order as before, no substring/parse allocation per
+                // comparison (sorting a big folder does thousands),
+                // and no overflow on very long digit runs.
+                while (si < i - 1 && a.charAt(si) == '0') si++;
+                while (sj < j - 1 && b.charAt(sj) == '0') sj++;
+                int la = i - si, lb = j - sj;
+                if (la != lb) return la < lb ? -1 : 1;
+                for (int k = 0; k < la; k++) {
+                    char da = a.charAt(si + k), db = b.charAt(sj + k);
+                    if (da != db) return da < db ? -1 : 1;
+                }
             } else {
                 if (ca != cb) return Character.toLowerCase(ca) - Character.toLowerCase(cb);
                 i++;

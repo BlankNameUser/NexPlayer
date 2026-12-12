@@ -881,6 +881,30 @@ public class SmbClient {
     /** NBNS (NetBIOS name service) results, cached per IP for the session. */
     private static final Map<String, String> NAME_CACHE = Collections.synchronizedMap(new HashMap<String, String>());
 
+    /** 4.5.0: drop cached display names for these hosts (forget a
+     *  server, see DataWipe) — by address key and by cached name,
+     *  so the forgotten server is not even labelled from cache.
+     *  Discovery itself is untouched; a fresh scan re-resolves. */
+    public static void purgeCachedNames(java.util.Set<String> normalizedHosts) {
+        if (normalizedHosts == null || normalizedHosts.isEmpty()) return;
+        synchronized (NAME_CACHE) {
+            java.util.Iterator<java.util.Map.Entry<String, String>> it =
+                    NAME_CACHE.entrySet().iterator();
+            while (it.hasNext()) {
+                java.util.Map.Entry<String, String> e = it.next();
+                if (normalizedHosts.contains(DataWipe.normalizeHost(e.getKey()))
+                        || normalizedHosts.contains(DataWipe.normalizeHost(e.getValue()))) {
+                    it.remove();
+                }
+            }
+        }
+    }
+
+    /** 4.5.0: Settings > Clear cache — every cached display name. */
+    public static void clearCachedNames() {
+        NAME_CACHE.clear();
+    }
+
     /**
      * Best-effort display name for an IP — the name the server itself
      * emits. Order: NBNS node-status query (what Windows/Samba answer
@@ -1421,7 +1445,7 @@ public class SmbClient {
                     n = f.getName();
                 } catch (Exception e) { continue; }
                 if (n == null) continue;
-                try { n = java.net.URLDecoder.decode(n, "UTF-8"); } catch (Exception ignored) {}
+                try { n = java.net.URLDecoder.decode(n.replace("+", "%2B"), "UTF-8"); } catch (Exception ignored) {}
                 if (!n.toLowerCase(java.util.Locale.US).endsWith(".apk")) continue;
                 long len = -1;
                 try { len = f.length(); } catch (Exception ignored) {}

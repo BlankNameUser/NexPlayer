@@ -128,13 +128,15 @@ final class PlaybackLauncher {
                 activity.smbUser = "";
                 activity.smbPass = "";
                 activity.showingShares = true;
-                ((TextView) activity.findViewById(R.id.tvTitle)).setText("Shares on " + activity.sharesHost);
+                ((TextView) activity.findViewById(R.id.tvTitle)).setText(
+                        activity.getString(R.string.browser_shares_on, activity.sharesHost));
                 activity.loadShares(activity.sharesHost);
                 return;
             }
             activity.credPromptShown = false;
             activity.showingShares = true;
-            ((TextView) activity.findViewById(R.id.tvTitle)).setText("Shares on " + activity.sharesHost);
+            ((TextView) activity.findViewById(R.id.tvTitle)).setText(
+                        activity.getString(R.string.browser_shares_on, activity.sharesHost));
             activity.loadShares(activity.sharesHost);
             return;
         }
@@ -292,25 +294,35 @@ final class PlaybackLauncher {
      *  audio player's queue. Same shape as collectSubtitles: the list
      *  this activity already has, no network call. URIs are play URIs
      *  (credentials in for SMB), titles are the raw filenames. */
-    private ArrayList<String> collectAudioUris() {
-        ArrayList<String> out = new ArrayList<>();
+    /** This folder's audio files in natural (track) order — the
+     *  queue must not follow the display sort (R4), or Z-A would
+     *  play the album backwards. */
+    private List<MediaItem> audioInOrder() {
+        List<MediaItem> out = new ArrayList<>();
         try {
             for (MediaItem it : activity.adapter.getItems()) {
-                if (it.isDirectory || !it.isAudio()) continue;
-                out.add(it.isSmb ? SmbClient.playUri(it.uri, activity.smbUser, activity.smbPass) : it.uri);
+                if (!it.isDirectory && it.isAudio()) out.add(it);
             }
         } catch (Exception ignored) {}
+        java.util.Collections.sort(out, new java.util.Comparator<MediaItem>() {
+            @Override public int compare(MediaItem a, MediaItem b) {
+                return ItemSource.naturalCompare(a.name, b.name);
+            }
+        });
+        return out;
+    }
+
+    private ArrayList<String> collectAudioUris() {
+        ArrayList<String> out = new ArrayList<>();
+        for (MediaItem it : audioInOrder()) {
+            out.add(it.isSmb ? SmbClient.playUri(it.uri, activity.smbUser, activity.smbPass) : it.uri);
+        }
         return out;
     }
 
     private ArrayList<String> collectAudioTitles() {
         ArrayList<String> out = new ArrayList<>();
-        try {
-            for (MediaItem it : activity.adapter.getItems()) {
-                if (it.isDirectory || !it.isAudio()) continue;
-                out.add(it.name);
-            }
-        } catch (Exception ignored) {}
+        for (MediaItem it : audioInOrder()) out.add(it.name);
         return out;
     }
 
@@ -361,28 +373,45 @@ final class PlaybackLauncher {
         return n.endsWith(".srt") || n.endsWith(".ass") || n.endsWith(".ssa") || n.endsWith(".vtt");
     }
 
-    /** v1.3: the next VIDEO in this folder's existing order
-     *  after the given item — same folder only, never another folder.
-     *  Used by the Up-next prompt and the Up-next chip. Returns null
-     *  when there is no next video (last episode, or one-video folder).
-     *  Generic: derived from the actual folder contents at runtime —
-     *  no folder name, episode number or count is assumed. */
-    private static MediaItem nextVideoAfter(List<MediaItem> items, MediaItem item) {
-        if (items == null || item == null) return null;
-        int at = -1;
-        for (int i = 0; i < items.size(); i++) {
-            MediaItem it = items.get(i);
-            if (!it.isDirectory && it.isVideo() && item.uri.equals(it.uri)) {
-                at = i;
-                break;
+    /** v1.3: the next VIDEO after the given item — same folder only,
+     *  never another folder. Used by the Up-next prompt, the
+     *  Up-next chip, the player's Next-episode pill and autoplay.
+     *  Returns null when there is no next video (last episode, or
+     *  one-video folder). Generic: derived from the actual folder
+     *  contents at runtime — no folder name, episode number or
+     *  count is assumed.
+     *  4.1 R4: "next" is computed in natural (episode) name order,
+     *  NOT the displayed list order — under Z-A / Largest / Newest
+     *  sorting the old code offered the wrong episode. The
+     *  same-folder test also matters in All videos, whose flat
+     *  list mixes folders. */
+    static MediaItem nextVideoAfter(List<MediaItem> items, MediaItem item) {
+        if (items == null || item == null || item.uri == null) return null;
+        String parent = parentKey(item.uri);
+        List<MediaItem> videos = new ArrayList<>();
+        for (MediaItem it : items) {
+            if (it.isDirectory || !it.isVideo() || it.uri == null) continue;
+            if (parentKey(it.uri).equals(parent)) videos.add(it);
+        }
+        java.util.Collections.sort(videos, new java.util.Comparator<MediaItem>() {
+            @Override public int compare(MediaItem a, MediaItem b) {
+                return ItemSource.naturalCompare(a.name, b.name);
+            }
+        });
+        for (int i = 0; i < videos.size(); i++) {
+            if (item.uri.equals(videos.get(i).uri)) {
+                return i + 1 < videos.size() ? videos.get(i + 1) : null;
             }
         }
-        if (at < 0) return null;
-        for (int i = at + 1; i < items.size(); i++) {
-            MediaItem it = items.get(i);
-            if (!it.isDirectory && it.isVideo()) return it;
-        }
         return null;
+    }
+
+    /** Folder identity of a video URI/path (credentials stripped for
+     *  SMB), for the same-folder test above. */
+    private static String parentKey(String uri) {
+        String u = uri.startsWith("smb://") ? SmbClient.stripCredentials(uri) : uri;
+        int slash = u.lastIndexOf('/');
+        return slash >= 0 ? u.substring(0, slash + 1) : u;
     }
 
     /** v1-tv3: show the "Last played" chip when this folder
@@ -425,9 +454,8 @@ final class PlaybackLauncher {
             prefix.setText(activity.getString(upNext ? R.string.up_next_title
                     : R.string.chip_last_played) + " \u00B7");
         }
-        lastPlayedChip.setContentDescription(upNext
-                ? "Up next episode — tap to play"
-                : "Last played episode — tap to resume");
+        lastPlayedChip.setContentDescription(activity.getString(upNext
+                ? R.string.chip_up_next_desc : R.string.chip_last_played_desc));
         TextView label = activity.findViewById(R.id.lastPlayedText);
         if (label != null) label.setText(lastPlayedLabel(target));
         lastPlayedChip.setVisibility(View.VISIBLE);
@@ -435,7 +463,7 @@ final class PlaybackLauncher {
 
     /** Chip label: short name + the episode token, so the episode
      *  number is always visible ("Example Show S01E06"). shortName()
-     *  alone drops the episode token; displayName() keeps the whole
+     *  alone drops the episode token; humanizedName() keeps the whole
      *  release string. Movies (no episode token) show just the short
      *  name. */
     /** 4.1: "Severance · 1080p" — the folder name, plus the
@@ -456,7 +484,7 @@ final class PlaybackLauncher {
         String shortName = MediaItem.shortName(item.name);
         java.util.regex.Matcher m = java.util.regex.Pattern
                 .compile("(?i)\\bS\\d+E\\d+\\b|\\bE\\d+\\b")
-                .matcher(item.displayName());
+                .matcher(item.humanizedName());
         if (m.find()) {
             String ep = m.group().toUpperCase(java.util.Locale.US);
             if (!shortName.toUpperCase(java.util.Locale.US).contains(ep)) {
@@ -584,6 +612,9 @@ final class PlaybackLauncher {
             b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
             b.setTextSize(tv ? 18 : 15);
         }
+        // 4.5.1: press ripples masked to each button's shape.
+        btnPlay.setForeground(activity.getDrawable(R.drawable.ripple_white_r24));
+        btnStay.setForeground(activity.getDrawable(R.drawable.ripple_r999));
         // D-pad Left/Right between the two choices, deterministically
         // (geometric focus search alone is not trusted on TV).
         btnPlay.setId(View.generateViewId());

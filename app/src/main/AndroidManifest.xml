@@ -63,22 +63,58 @@
         <activity android:name=".SmbSetupActivity" android:exported="false" />
         <activity android:name=".HomeActivity" android:exported="false" />
         <activity android:name=".BrowserActivity" android:exported="false" />
+        <!-- Open with: other apps (file managers, galleries) can hand
+             NexPlayer a video via ACTION_VIEW with a content:// or
+             file:// URI. singleTop so a second open while the player
+             is on top arrives in onNewIntent instead of stacking a
+             second player. Internal launches (extras) are unchanged.
+             Direct entry bypasses MainActivity/Welcome on purpose:
+             an external open must play straight away. -->
         <activity android:name=".PlayerActivity"
-            android:exported="false"
+            android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.NexPlayer.Player"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:screenOrientation="landscape" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:screenOrientation="landscape">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:mimeType="video/*" />
+                <data android:scheme="file" android:mimeType="video/*" />
+            </intent-filter>
+            <!-- MKV is sometimes typed application/x-matroska instead
+                 of video/x-matroska by file managers. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:mimeType="application/x-matroska" />
+                <data android:scheme="file" android:mimeType="application/x-matroska" />
+            </intent-filter>
+        </activity>
         <!-- v2.2-phone: dedicated audio player — portrait, locked.
              No video surface, so audio can never show a black video
              box or force a rotation. Same black player theme.
              v2.3: singleTop — a second tap while the screen is open
              forwards the new queue to the SAME service (onNewIntent),
              never a stacked screen or a second player. -->
+        <!-- Open with (audio): ACTION_VIEW with a content:// or
+             file:// audio URI; AudioPlayerActivity handles the
+             incoming URI itself. -->
         <activity android:name=".AudioPlayerActivity"
-            android:exported="false"
-            android:theme="@style/Theme.NexPlayer.Player"
+            android:exported="true"
+            android:theme="@style/Theme.NexPlayer.Audio"
             android:launchMode="singleTop"
-            android:screenOrientation="portrait" />
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:mimeType="audio/*" />
+                <data android:scheme="file" android:mimeType="audio/*" />
+            </intent-filter>
+        </activity>
         <!-- v2.3-phone: the audio playback service (VLC's
              PlaybackService pattern) — foreground, mediaPlayback
              type, so audio keeps playing with the screen off and the

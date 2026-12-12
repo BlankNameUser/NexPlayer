@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One row of the audio player's queue: track number + title.
-     4.1: design §4.17 — 44dp row, number 13/700, name 14/500; the
+     4.1: design §4.17 — 40dp row, number 13/700, name 14/500; the
      playing row is #4DA3FF (set by the adapter). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="44dp"
+    android:layout_width="match_parent" android:layout_height="40dp"
     android:orientation="horizontal" android:gravity="center_vertical"
     android:background="?attr/selectableItemBackground"
     android:paddingStart="16dp" android:paddingEnd="16dp">
     <TextView android:id="@+id/queueRowIndex"
-        android:layout_width="18dp" android:layout_height="wrap_content"
+        android:layout_width="20dp" android:layout_height="wrap_content"
         android:textSize="13sp" android:textStyle="bold" android:textColor="#FFFFFF"/>
     <TextView android:id="@+id/queueRowTitle"
         android:layout_width="0dp" android:layout_height="wrap_content"

@@ -61,24 +61,46 @@ public class MediaItem {
         return String.format(Locale.US, "%.2f GB", bytes / 1073741824.0);
     }
 
-    /** Short, human-friendly name for the LIST only: replace '.' and
-     *  '_' in the base name with spaces, collapse multiple spaces and
-     *  trim — keeping the extension. With spaces instead of dots the
-     *  TextView wraps at word boundaries and ellipsizes cleanly, instead
-     *  of splitting mid-word ("Monster.2004.S01E48.The.Scariest.T /
-     *  hing.1080p…"). The player title keeps the raw filename. */
+    /** The name as it really is — dots, dashes and underscores intact
+     *  (4.1 bug 9). The old displayName() humanized every name, so a
+     *  server "TR3000 (192.168.10.1)" read "192 168 10 1" and folder
+     *  names lost their dots. Every list/header now shows the true
+     *  name; the humanized form survives only for search matching
+     *  (humanizedName) and inside shortName(). */
     public String displayName() {
-        String base = name;
+        return name == null ? "" : name;
+    }
+
+    private String humanizedCache;
+
+    /** Search-only form: '.' and '_' in the base name become spaces,
+     *  so "bleach s04" matches "Bleach.S04E10.mkv". Cached — search
+     *  re-runs this per item per keystroke, and the old code ran a
+     *  regex replaceAll every time. Never shown as a name. */
+    public String humanizedName() {
+        if (humanizedCache != null) return humanizedCache;
+        String base = name == null ? "" : name;
         String ext = "";
-        int dot = name.lastIndexOf('.');
+        int dot = base.lastIndexOf('.');
         if (dot > 0 && !isDirectory) {
-            base = name.substring(0, dot);
-            ext = name.substring(dot); // includes the dot
+            ext = base.substring(dot); // includes the dot
+            base = base.substring(0, dot);
         }
-        String human = base.replace('.', ' ').replace('_', ' ');
-        human = human.replaceAll("\\s+", " ").trim();
+        StringBuilder sb = new StringBuilder(base.length());
+        boolean lastSpace = true; // also trims the front
+        for (int i = 0; i < base.length(); i++) {
+            char c = base.charAt(i);
+            if (c == '.' || c == '_' || Character.isWhitespace(c)) {
+                if (!lastSpace) { sb.append(' '); lastSpace = true; }
+            } else {
+                sb.append(c);
+                lastSpace = false;
+            }
+        }
+        String human = sb.toString().trim();
         if (human.isEmpty()) human = base;
-        return human + ext;
+        humanizedCache = human + ext;
+        return humanizedCache;
     }
 
     /** v16: SHORT name for tight places (the Home Favorite card
@@ -91,7 +113,7 @@ public class MediaItem {
      *  label is never changed — this only shortens it for display. */
     public static String shortName(String rawName) {
         if (rawName == null) return "";
-        String human = new MediaItem(rawName, "", true, false, 0).displayName();
+        String human = new MediaItem(rawName, "", true, false, 0).humanizedName();
         String[] words = human.split(" ");
         StringBuilder sb = new StringBuilder();
         for (String w : words) {

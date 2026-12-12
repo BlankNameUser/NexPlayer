@@ -149,7 +149,7 @@ public final class FolderTree {
      *  directories — decode both away (same as mergeApkEntries). */
     private static String decodeName(String raw) {
         String n = raw.endsWith("/") ? raw.substring(0, raw.length() - 1) : raw;
-        try { return java.net.URLDecoder.decode(n, "UTF-8"); } catch (Exception e) { return n; }
+        try { return java.net.URLDecoder.decode(n.replace("+", "%2B"), "UTF-8"); } catch (Exception e) { return n; }
     }
 
     private static String ensureTrailingSlash(String u) {

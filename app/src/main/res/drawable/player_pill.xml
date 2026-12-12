@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 4.1: player "Next episode" pill: white 16%, r18. -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#33FFFFFF">
+    <item android:id="@android:id/mask"><shape android:shape="rectangle"><corners android:radius="18dp"/><solid android:color="#FFFFFF"/></shape></item>
     <item><shape android:shape="rectangle">
         <corners android:radius="18dp"/><solid android:color="#29FFFFFF"/>
     </shape></item>

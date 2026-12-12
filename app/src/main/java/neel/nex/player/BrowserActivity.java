@@ -100,6 +100,11 @@ public class BrowserActivity extends ThemedActivity {
     int mode;
     String currentUri;
     String smbUser = "", smbPass = "";
+    /** 4.5.0: DataWipe generation when this screen's SMB login was
+     *  obtained. If the host is forgotten while this screen sits in
+     *  the back stack, onResume drops the stale login + listing
+     *  instead of reloading the old folder with it. */
+    private long credGen = DataWipe.generation();
     /** v1.4: APK tapped while no login was on file for its server —
      *  the sign-in dialog is showing; when it closes, install this
      *  APK with the login just typed instead of reloading the list. */
@@ -172,6 +177,22 @@ public class BrowserActivity extends ThemedActivity {
     private String lastErrorDetails;
     /** v11: true while a listing is running — progress posts go to the empty view only then. */
     private boolean loading = false;
+    /** 4.1 R4: listing generation — every load / share list / re-sort
+     *  bumps it, and a result that finishes after a newer one started
+     *  is dropped instead of overwriting the newer listing. */
+    private int listingGen = 0;
+    /** 4.1.4: identity of the listing currently shown (mode + URI +
+     *  picker/share state). A load for a DIFFERENT listing is a
+     *  folder/list open and starts at the top; a reload of the SAME
+     *  listing (returning from the player, rename, mark watched…)
+     *  keeps the scroll position where the user left it. */
+    private String shownListingKey = null;
+    /** 4.1 perf: onCreate already loads; the first onResume right
+     *  after it must not start a second (network) listing. */
+    private boolean resumedOnce = false;
+    /** Gesture/navigation-bar bottom inset, for the list's bottom
+     *  padding on screens with no bottom bar of their own. */
+    private int navBarInset = 0;
     /** v2.0: USB mount/unmount monitor — if the volume this folder
      *  lives on is unplugged, go back Home instead of showing a
      *  dead folder. Registered in onResume, unregistered in onPause. */
@@ -211,6 +232,20 @@ public class BrowserActivity extends ThemedActivity {
         adapter.setSmbCreds(smbUser, smbPass);
         listView.setLayoutManager(new LinearLayoutManager(this));
         listView.setAdapter(adapter);
+        // 4.1 perf: the list's own size never depends on its rows
+        // (it fills the weighted listArea) — say so, so binds never
+        // re-measure the whole list. (Was TV-only below.)
+        listView.setHasFixedSize(true);
+        // 4.1.3: no fading edges / overscroll glow — cards clip
+        // cleanly at the list bounds (solid header/sort area above,
+        // bottom bar or gesture area below). clipToPadding stays
+        // false so the first/last card rests fully clear via the
+        // top/bottom padding instead of being half-cut at rest.
+        listView.setVerticalFadingEdgeEnabled(false);
+        listView.setHorizontalFadingEdgeEnabled(false);
+        listView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        listView.setClipToPadding(false);
+        applyListInsets();
         // 4.1: 8dp between list rows, 12dp between grid tiles (design §4.5/4.7).
         final int gap8 = Math.round(8 * getResources().getDisplayMetrics().density);
         listView.addItemDecoration(new RecyclerView.ItemDecoration() {
@@ -280,7 +315,7 @@ public class BrowserActivity extends ThemedActivity {
                                     ClipboardManager cm = (ClipboardManager)
                                             getSystemService(Context.CLIPBOARD_SERVICE);
                                     if (cm != null) cm.setPrimaryClip(
-                                            ClipData.newPlainText("NexPlayer diagnostics",
+                                            ClipData.newPlainText(getString(R.string.browser_diagnostics_label),
                                                     lastErrorDetails));
                                     Toast.makeText(BrowserActivity.this,
                                             R.string.browser_details_copied,
@@ -538,14 +573,43 @@ public class BrowserActivity extends ThemedActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        // 4.5.0: forgotten while in the back stack? Drop the stale
+        // login and listing; the reload below is a fresh guest
+        // attempt, which offers sign-in on auth failure exactly
+        // like a first connect — never the old cached folder.
+        String resumeHost = showingShares ? sharesHost
+                : SmbClient.hostOf(currentUri);
+        if (resumeHost != null && !resumeHost.isEmpty()
+                && DataWipe.hostPurgedAfter(resumeHost, credGen)) {
+            credGen = DataWipe.generation();
+            // A login saved AFTER the forget is fresh — use it.
+            // Otherwise guest-first, like a first connect.
+            String[] savedNow = new Prefs(this).credsFor(resumeHost);
+            smbUser = savedNow == null ? "" : savedNow[0];
+            smbPass = savedNow == null ? "" : savedNow[1];
+            guestFirstAttempt = savedNow == null;
+            credPromptShown = false;
+            shownListingKey = null;
+            if (adapter != null) {
+                adapter.setSmbCreds(smbUser, smbPass);
+                adapter.setItems(new ArrayList<MediaItem>());
+            }
+            if (selection != null) {
+                selection.purgeHost(DataWipe.normalizeHost(resumeHost));
+            }
+        }
         // v15: the adapter's SMB credentials go stale after a sign-in
         // in this activity (askCredentialsForServer updates the
         // fields but the adapter kept the onCreate values — thumbnails
         // then loaded as guest and failed). Re-sync on every resume.
         syncAdapterCreds();
         updatePinButton();
+        updateSortButtonLabel();
         // Refresh badges (watched/resume) after coming back from the player.
-        load();
+        // The first resume follows onCreate, which already loaded —
+        // listing again here doubled every (network) listing.
+        if (resumedOnce) load();
+        resumedOnce = true;
         // v2.0: watch for the USB volume vanishing under this folder.
         usbReceiver = UsbStorageMonitor.register(this, new UsbStorageMonitor.Listener() {
             @Override public void onVolumesChanged(List<UsbStorageMonitor.UsbVolume> volumes) {
@@ -569,11 +633,11 @@ public class BrowserActivity extends ThemedActivity {
         File cur = new File(currentUri);
         if (!cur.getAbsolutePath().startsWith("/storage/")) return;
         try {
-            File primary = Environment.getExternalStorageDirectory();
+            File primary = new File(BottomNav.primaryStorageRoot(this));
             if (cur.getCanonicalPath().startsWith(primary.getCanonicalPath())) return;
         } catch (Exception ignored) {}
         if (!cur.exists()) {
-            Toast.makeText(this, "USB storage removed", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.browser_usb_removed, Toast.LENGTH_SHORT).show();
             finish();
         }
     }
@@ -593,7 +657,7 @@ public class BrowserActivity extends ThemedActivity {
         if (pickMode) { updatePickTitle(); return; }
         TextView sub = findViewById(R.id.tvSubtitle);
         if (sub == null) return;
-        String crumb = breadcrumbFor(currentUri);
+        String crumb = breadcrumbFor(currentUri, getString(R.string.browser_phone));
         if (mode == MODE_ALL_VIDEOS || pickRoot || crumb.isEmpty()) {
             sub.setVisibility(View.GONE);
         } else {
@@ -603,6 +667,10 @@ public class BrowserActivity extends ThemedActivity {
     }
 
     static String breadcrumbFor(String uri) {
+        return breadcrumbFor(uri, "Phone");
+    }
+
+    static String breadcrumbFor(String uri, String phoneLabel) {
         if (uri == null || uri.isEmpty() || uri.startsWith("nexplayer://")) return "";
         String path;
         if (uri.startsWith("smb://")) {
@@ -611,17 +679,80 @@ public class BrowserActivity extends ThemedActivity {
             int slash = path.indexOf('/');
             if (at >= 0 && (slash < 0 || at < slash)) path = path.substring(at + 1); // never show a login
         } else {
-            String root = android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
-            path = uri.startsWith(root) ? "Phone" + uri.substring(root.length()) : uri;
+            // Static helper (CopySheet calls it): no Context here,
+            // primaryStorageRoot(null) yields the same path.
+            String root = BottomNav.primaryStorageRoot(null);
+            path = uri.startsWith(root) ? phoneLabel + uri.substring(root.length()) : uri;
         }
+        boolean smb = uri.startsWith("smb://");
         StringBuilder out = new StringBuilder();
         for (String part : path.split("/")) {
             if (part.isEmpty()) continue;
             if (out.length() > 0) out.append(" \u203A ");
-            try { part = java.net.URLDecoder.decode(part, "UTF-8"); } catch (Exception ignored) {}
+            // 4.1 R12f: only SMB segments are percent-encoded, and
+            // URLDecoder is form decoding — it turned a literal '+'
+            // into a space ("A+B" showed "A B"). Protect '+' first,
+            // as HomeActivity/PlaybackLauncher already do. Local
+            // path segments are shown exactly as they are.
+            if (smb) {
+                try {
+                    part = java.net.URLDecoder.decode(part.replace("+", "%2B"), "UTF-8");
+                } catch (Exception ignored) {}
+            }
             out.append(part);
         }
         return out.toString();
+    }
+
+    /** Keep the last card clear of the gesture bar
+     *  on screens with no bottom nav / action bar / picker footer
+     *  (those bars already sit above it). The inset is read once
+     *  and re-applied whenever a load finishes, since bar
+     *  visibility changes with mode and selection. */
+    private void applyListInsets() {
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(listView,
+                new androidx.core.view.OnApplyWindowInsetsListener() {
+                    @Override public androidx.core.view.WindowInsetsCompat onApplyWindowInsets(
+                            View v, androidx.core.view.WindowInsetsCompat insets) {
+                        navBarInset = insets.getInsets(
+                                androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom;
+                        updateListBottomPadding();
+                        return insets;
+                    }
+                });
+    }
+
+    private void updateListBottomPadding() {
+        if (listView == null) return;
+        // Post: the overlap maths below needs final layout, which
+        // the inset callback can precede.
+        listView.post(new Runnable() {
+            @Override public void run() {
+                if (isFinishing() || isDestroyed()) return;
+                boolean ownBar = findViewById(R.id.bottomNav).getVisibility() == View.VISIBLE
+                        || findViewById(R.id.selectionActions).getVisibility() == View.VISIBLE
+                        || findViewById(R.id.pickFooter).getVisibility() == View.VISIBLE;
+                int base = Math.round((pickMode ? 8 : 16)
+                        * getResources().getDisplayMetrics().density);
+                int extra = 0;
+                if (!ownBar && navBarInset > 0) {
+                    // Only the part of the gesture bar that actually
+                    // overlaps the list needs padding: with the decor
+                    // fitting system windows the window already ends
+                    // above it (overlap 0 — adding the full inset
+                    // would just leave a gap); edge-to-edge it
+                    // overlaps by the whole inset.
+                    android.graphics.Rect frame = new android.graphics.Rect();
+                    getWindow().getDecorView().getWindowVisibleDisplayFrame(frame);
+                    int[] loc = new int[2];
+                    listView.getLocationOnScreen(loc);
+                    int overlap = (loc[1] + listView.getHeight()) - frame.bottom;
+                    extra = Math.max(0, Math.min(navBarInset, overlap));
+                }
+                listView.setPadding(listView.getPaddingStart(), listView.getPaddingTop(),
+                        listView.getPaddingEnd(), base + extra);
+            }
+        });
     }
 
     private void toggleViewMode() {
@@ -629,12 +760,12 @@ public class BrowserActivity extends ThemedActivity {
             adapter.setMode(MediaAdapter.MODE_GRID);
             listView.setLayoutManager(new GridLayoutManager(this, 2));
             ((android.widget.ImageButton) findViewById(R.id.btnViewMode)).setImageResource(R.drawable.ic_list);
-            findViewById(R.id.btnViewMode).setContentDescription("List view");
+            findViewById(R.id.btnViewMode).setContentDescription(getString(R.string.browser_list_view));
         } else {
             adapter.setMode(MediaAdapter.MODE_LIST);
             listView.setLayoutManager(new LinearLayoutManager(this));
             ((android.widget.ImageButton) findViewById(R.id.btnViewMode)).setImageResource(R.drawable.ic_grid);
-            findViewById(R.id.btnViewMode).setContentDescription("Grid view");
+            findViewById(R.id.btnViewMode).setContentDescription(getString(R.string.browser_grid_view));
         }
     }
 
@@ -674,7 +805,7 @@ public class BrowserActivity extends ThemedActivity {
             star.startAnimation(pop);
         }
         Toast.makeText(this,
-                added ? "Added to favorites" : "Removed from favorites",
+                added ? R.string.browser_added_favorite : R.string.browser_removed_favorite,
                 Toast.LENGTH_SHORT).show();
     }
 
@@ -690,7 +821,8 @@ public class BrowserActivity extends ThemedActivity {
         androidx.core.widget.ImageViewCompat.setImageTintList(star,
                 android.content.res.ColorStateList.valueOf(Themes.color(this,
                         pinned ? R.attr.nexAccentFg : R.attr.nexText)));
-        star.setContentDescription(pinned ? "Remove from favorites" : "Pin to home");
+        star.setContentDescription(getString(pinned
+                ? R.string.browser_unpin_home : R.string.browser_pin_home));
     }
 
     /** v2.5-phone: long-press NEVER favourites anything any more —
@@ -711,21 +843,23 @@ public class BrowserActivity extends ThemedActivity {
             final String host = SmbClient.hostOf(item.uri);
             String[] saved = new Prefs(this).credsFor(host);
             if (saved == null) { askCredentialsForServer(host); return; }
+            // 4.5.0: Forget is a TOTAL WIPE for this host (login,
+            // history, track memory, favourites, caches — see
+            // DataWipe), and the dialog says so plainly.
             new AlertDialog.Builder(this)
-                    .setTitle("Saved login")
-                    .setMessage("Saved login for " + host + ".")
-                    .setPositiveButton("Forget login", new DialogInterface.OnClickListener() {
+                    .setTitle(getString(R.string.v450_forget_title, host))
+                    .setMessage(getString(R.string.v450_forget_msg, host))
+                    .setPositiveButton(R.string.v450_forget_confirm, new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface d, int which) {
-                            new Prefs(BrowserActivity.this).removeServer(host);
-                            load();
+                            forgetServer(host);
                         }
                     })
-                    .setNegativeButton("Sign in as different user", new DialogInterface.OnClickListener() {
+                    .setNegativeButton(R.string.browser_sign_in_other, new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface d, int which) {
                             askCredentialsForServer(host);
                         }
                     })
-                    .setNeutralButton("Cancel", null)
+                    .setNeutralButton(R.string.browser_cancel, null)
                     .show();
             return;
         }
@@ -735,6 +869,56 @@ public class BrowserActivity extends ThemedActivity {
         if (!selection.isSelectable(item)) return;
         selection.enterSelectionMode();
         selection.toggleSelection(item);
+    }
+
+    /** 4.5.0: forget a server completely (DataWipe.purgeHost).
+     *  In-memory browsing state for the host is dropped first and
+     *  the listing generation bumped, so a listing still in flight
+     *  can neither show its old folders/files nor re-save its
+     *  login on success; then the wipe runs off the UI thread and
+     *  the server list reloads from what is actually saved now. */
+    private void forgetServer(final String host) {
+        listingGen++;
+        loading = false;
+        shownListingKey = null;
+        credPromptShown = false;
+        guestFirstAttempt = false;
+        sharePromptShown = false;
+        lastErrorDetails = null;
+        String normalized = DataWipe.normalizeHost(host);
+        if (normalized.equals(DataWipe.normalizeHost(sharesHost))
+                || normalized.equals(DataWipe.normalizeHost(currentUri))) {
+            smbUser = "";
+            smbPass = "";
+            if (adapter != null) adapter.setSmbCreds("", "");
+        }
+        if (pendingApkItem != null
+                && DataWipe.keyMatchesHosts(pendingApkItem.uri,
+                        java.util.Collections.singleton(normalized))) {
+            pendingApkItem = null;
+        }
+        if (playback != null && playback.returningFromPlayerUri != null
+                && DataWipe.keyMatchesHosts(playback.returningFromPlayerUri,
+                        java.util.Collections.singleton(normalized))) {
+            playback.returningFromPlayerUri = null;
+        }
+        if (selection != null) selection.purgeHost(normalized);
+        if (adapter != null) adapter.setItems(new ArrayList<MediaItem>());
+        new Thread(new Runnable() {
+            @Override public void run() {
+                DataWipe.purgeHost(BrowserActivity.this, host);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        Toast.makeText(BrowserActivity.this,
+                                getString(R.string.v450_forgotten_toast, host),
+                                Toast.LENGTH_LONG).show();
+                        updatePinButton();
+                        load();
+                    }
+                });
+            }
+        }).start();
     }
 
     // ---------------------------------------------------------------
@@ -758,7 +942,7 @@ public class BrowserActivity extends ThemedActivity {
             pickRoot = false;
             pickUsbList = false;
             mode = MODE_INTERNAL;
-            currentUri = Environment.getExternalStorageDirectory().getAbsolutePath();
+            currentUri = BottomNav.primaryStorageRoot(this);
             showingShares = false;
             sharesHost = "";
             load();
@@ -807,7 +991,8 @@ public class BrowserActivity extends ThemedActivity {
             }
             pushPickNav();
             showingShares = true;
-            if (!pickMode) ((TextView) findViewById(R.id.tvTitle)).setText("Shares on " + sharesHost);
+            if (!pickMode) ((TextView) findViewById(R.id.tvTitle)).setText(
+                        getString(R.string.browser_shares_on, sharesHost));
             adapter.setPickKind("share");
             loadShares(sharesHost);
             return;
@@ -952,12 +1137,13 @@ public class BrowserActivity extends ThemedActivity {
         if (mode != MODE_SMB) {
             for (UsbStorageMonitor.UsbVolume v : UsbStorageMonitor.listVolumes(this)) {
                 if (v.path != null && (uri.equals(v.path) || uri.startsWith(v.path + "/"))) {
-                    String rest = breadcrumbFor("/" + uri.substring(v.path.length()));
+                    String rest = breadcrumbFor("/" + uri.substring(v.path.length()),
+                            getString(R.string.browser_phone));
                     return getString(R.string.pick_crumb_usb) + (rest.isEmpty() ? "" : " \u203A " + rest);
                 }
             }
         }
-        String c = breadcrumbFor(uri);
+        String c = breadcrumbFor(uri, getString(R.string.browser_phone));
         return c.isEmpty() ? getString(R.string.pick_crumb_phone) : c;
     }
 
@@ -1020,7 +1206,7 @@ public class BrowserActivity extends ThemedActivity {
         lp.setMarginStart(m16);
         lp.setMarginEnd(m16);
         area.setLayoutParams(lp);
-        listView.setPadding(0, 0, 0, 0);
+        listView.setPadding(0, 0, 0, Math.round(8 * getResources().getDisplayMetrics().density));
         adapter.setMode(MediaAdapter.MODE_PICK);
         findViewById(R.id.pickNewFolder).setOnClickListener(v -> showNewFolderDialog());
         android.widget.Button here = findViewById(R.id.btnCopyHere);
@@ -1072,6 +1258,8 @@ public class BrowserActivity extends ThemedActivity {
             if (!enabled) tv.setContentDescription(defs.get(i)[1] + ", " + getString(R.string.home_usb_none));
             tv.setClickable(true);
             tv.setFocusable(true);
+            // 4.5.1: press ripple masked to the tab's r10 shape.
+            tv.setForeground(getDrawable(R.drawable.ripple_r10));
             tv.setOnClickListener(v -> { if (!key.equals(pickTab)) selectPickTab(key, true); });
             tabs.addView(tv);
         }
@@ -1121,7 +1309,7 @@ public class BrowserActivity extends ThemedActivity {
                 currentUri = "";
             }
         } else {
-            currentUri = Environment.getExternalStorageDirectory().getAbsolutePath();
+            currentUri = BottomNav.primaryStorageRoot(this);
         }
         buildPickTabs();
         adapter.setPickKind(pickUsbList ? "drive" : "");
@@ -1150,8 +1338,8 @@ public class BrowserActivity extends ThemedActivity {
         final boolean isSmbDest = mode == MODE_SMB;
         final String u = smbUser, pw = smbPass;
         final Runnable submit = () -> {
-            final String name = et.getText().toString().trim();
-            String bad = FileOps.validateName(name);
+            final String name = et.getText().toString();
+            String bad = FileOps.validateName(name, isSmbDest);
             if (bad != null) { err.setText(bad); err.setVisibility(View.VISIBLE); return; }
             ok.setEnabled(false);
             new Thread(new Runnable() {
@@ -1169,13 +1357,13 @@ public class BrowserActivity extends ThemedActivity {
                             newUri = f.getAbsolutePath();
                             if (f.exists()) fail = getString(R.string.new_folder_exists, name);
                             else if (!f.mkdir()) fail = getString(R.string.new_folder_failed,
-                                    "Android didn’t allow it. The storage may be read-only.");
+                                    getString(R.string.browser_new_folder_readonly));
                         }
                     } catch (Exception e) {
                         NexLog.survived("new folder", e);
                         String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                         if (m.contains("ACCESS_DENIED") || m.contains("Access is denied")) {
-                            m = "the server didn’t allow it (no permission to change this folder).";
+                            m = getString(R.string.browser_new_folder_denied);
                         }
                         fail = getString(R.string.new_folder_failed, m);
                     }
@@ -1210,7 +1398,7 @@ public class BrowserActivity extends ThemedActivity {
             @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
             @Override public void afterTextChanged(android.text.Editable s) {
                 err.setVisibility(View.GONE);
-                ok.setEnabled(s.toString().trim().length() > 0);
+                ok.setEnabled(s.length() > 0);
             }
         });
         ok.setEnabled(false);
@@ -1238,7 +1426,7 @@ public class BrowserActivity extends ThemedActivity {
             File f = new File(currentUri);
             String name = f.getName();
             if (name == null || name.isEmpty()) {
-                File primary = Environment.getExternalStorageDirectory();
+                File primary = new File(BottomNav.primaryStorageRoot(this));
                 if (f.getCanonicalPath().equals(primary.getCanonicalPath())) {
                     return getString(R.string.home_internal);
                 }
@@ -1262,7 +1450,13 @@ public class BrowserActivity extends ThemedActivity {
         if (last != null && !history.isWatched(last.uri)) target = last;
         if (target == null && adapter.getNextIndex() >= 0) target = items.get(adapter.getNextIndex());
         if (target == null) {
-            for (MediaItem it : items) if (!it.isDirectory && it.isVideo()) { target = it; break; }
+            // R4: first in natural (episode) order, not display order.
+            for (MediaItem it : items) {
+                if (it.isDirectory || !it.isVideo()) continue;
+                if (target == null || ItemSource.naturalCompare(it.name, target.name) < 0) {
+                    target = it;
+                }
+            }
         }
         if (target == null) {
             Toast.makeText(this, R.string.menu_no_videos, Toast.LENGTH_SHORT).show();
@@ -1272,7 +1466,23 @@ public class BrowserActivity extends ThemedActivity {
     }
 
     void load() {
+        // Showing a server's shares is loadShares' job — a plain
+        // load() here used to fall through to listing a local
+        // directory ("/") under the shares title on resume.
+        if (mode == MODE_LOCAL && showingShares && !pickRoot) {
+            if (pickMode) adapter.setPickKind("share");
+            loadShares(sharesHost);
+            return;
+        }
         loading = true;
+        final int gen = ++listingGen;
+        // Snapshot every input on the UI thread (see ItemSource).
+        final int fMode = mode;
+        final String fUri = currentUri, fUser = smbUser, fPass = smbPass;
+        final boolean fPick = pickMode, fPickRoot = pickRoot;
+        final boolean fPickUsb = pickUsbList, fShares = showingShares;
+        final String fListingKey = fMode + "|" + fUri + "|" + fPick
+                + "|" + fPickRoot + "|" + fPickUsb + "|" + fShares;
         if (pickMode) adapter.setPickKind(pickUsbList ? "drive" : "");
         updateBreadcrumb();
         if (btnSignIn != null) btnSignIn.setVisibility(View.GONE);
@@ -1286,12 +1496,12 @@ public class BrowserActivity extends ThemedActivity {
                 String err;
                 String diag;
                 try {
-                    items = itemSource.loadItems();
+                    items = itemSource.loadItems(fMode, fUri, fUser, fPass, fPick, fPickRoot, fPickUsb, fShares);
                     err = smb.lastError();
                     diag = smb.lastDiagnostics();
                 } catch (Throwable t) {
                     items = new ArrayList<>();
-                    err = "Something went wrong — please try again.";
+                    err = getString(R.string.browser_listing_failed);
                     diag = "unexpected error: " + String.valueOf(t.getMessage());
                 }
                 final List<MediaItem> fItems = items;
@@ -1301,15 +1511,29 @@ public class BrowserActivity extends ThemedActivity {
                     @Override public void run() {
                         // v3.4: the screen may have closed while the work ran.
                         if (isFinishing() || isDestroyed()) return;
+                        // R4: a newer listing started meanwhile — this
+                        // result is stale and must not overwrite it.
+                        if (gen != listingGen) return;
                         loading = false;
+                        updateListBottomPadding();
                         // v2.5.8-phone: All Videos shows the live
                         // search filter, not the raw scan — the full
                         // list is kept for re-filtering on keystroke
                         // (applySearchFilter), and a reload must not
                         // wipe an active query.
                         final List<MediaItem> shownItems =
-                                searchFilter.shownItemsFor(mode, fItems);
+                                searchFilter.shownItemsFor(fMode, fItems);
                         adapter.setItems(shownItems);
+                        // 4.1.4: a newly opened folder/list (local,
+                        // SMB, favourite, All Videos, picker level)
+                        // opens at the top / first file. Reloading
+                        // the same listing preserves position — in
+                        // particular returning from the player no
+                        // longer chases the Up-next episode (below).
+                        if (!fListingKey.equals(shownListingKey)) {
+                            shownListingKey = fListingKey;
+                            listView.scrollToPosition(0);
+                        }
                         if (autoplayPending) {
                             autoplayPending = false;
                             autoplayFirst(shownItems);
@@ -1367,7 +1591,7 @@ public class BrowserActivity extends ThemedActivity {
                                     askCredentialsForServer(SmbClient.hostOf(currentUri));
                                 }
                             } else if (guestEmpty) {
-                                emptyView.setText("Sign in to see this folder — guests can list the server but not open its shares.");
+                                emptyView.setText(R.string.browser_guest_empty);
                                 if (btnSignIn != null) btnSignIn.setVisibility(View.VISIBLE);
                                 if (btnDetails != null) btnDetails.setVisibility(View.GONE);
                                 if (!credPromptShown) {
@@ -1386,16 +1610,16 @@ public class BrowserActivity extends ThemedActivity {
                                     // 4.1 Phase 4: an empty folder is still a destination.
                                     emptyView.setText(R.string.pick_no_subfolders);
                                 } else {
-                                    emptyView.setText("Nothing here yet");
+                                    emptyView.setText(R.string.browser_nothing_here);
                                 }
                             }
                         }
-                        int next = adapter.getNextIndex();
-                        if (next >= 0) {
-                            // Badge in the list already marks it "Up next" —
-                            // no toast: it used to overlap the player controls.
-                            listView.scrollToPosition(next);
-                        }
+                        // 4.1.4: NO auto-scroll to the Up-next episode
+                        // on open/reload — the "Up next" badge and the
+                        // Last played / Up next pill (a manual tap that
+                        // resumes/plays, in PlaybackLauncher) are how
+                        // the user jumps there. Next-episode playback
+                        // and resume are untouched.
                         playback.updateLastPlayedChip();
                         // v2.4-phone: in pick mode the list change
                         // is also a folder change — refresh the
@@ -1408,14 +1632,22 @@ public class BrowserActivity extends ThemedActivity {
                         // has no focused child — D-pad arrows do nothing
                         // and the user cannot tell where they are (the
                         // tv2 video opens on a list with NO focus
-                        // indicator at all). Land focus on the Up-next
-                        // row (or the first row) whenever nothing in
-                        // this activity has focus — first open, and
-                        // coming back from the player. Never yank focus
-                        // away from a header button the user is using.
+                        // indicator at all). Land focus on the first
+                        // VISIBLE row whenever nothing in this activity
+                        // has focus — the first row on open (4.1.4: no
+                        // longer the Up-next row), and the row already
+                        // on screen when coming back from the player,
+                        // so focus never drags the list somewhere new.
+                        // Never yank focus away from a header button.
                         if (TvUtil.isTelevision(BrowserActivity.this)
                                 && getCurrentFocus() == null) {
-                            final int target = next >= 0 ? next : 0;
+                            int firstVisible = -1;
+                            RecyclerView.LayoutManager lm0 = listView.getLayoutManager();
+                            if (lm0 instanceof LinearLayoutManager) {
+                                firstVisible = ((LinearLayoutManager) lm0)
+                                        .findFirstVisibleItemPosition();
+                            }
+                            final int target = firstVisible >= 0 ? firstVisible : 0;
                             listView.post(new Runnable() {
                                 @Override public void run() {
                                     if (getCurrentFocus() != null) return;
@@ -1445,20 +1677,20 @@ public class BrowserActivity extends ThemedActivity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(48, 24, 48, 24);
         final EditText etShare = new EditText(this);
-        etShare.setHint("Share name (e.g. Movies)");
+        etShare.setHint(R.string.browser_share_name_hint);
         etShare.setSingleLine(true);
         etShare.setImeOptions(EditorInfo.IME_ACTION_DONE);
         String savedShare = new Prefs(this).shareFor(host);
         if (savedShare != null && !savedShare.isEmpty()) etShare.setText(savedShare);
         TextView hint = new TextView(this);
-        hint.setText("This server does not list its shares. Type the share name to open it directly — it will be remembered for this server.");
+        hint.setText(R.string.browser_share_name_note);
         hint.setTextSize(13);
         layout.addView(etShare);
         layout.addView(hint);
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Open a share on " + host)
+                .setTitle(getString(R.string.browser_open_share_title, host))
                 .setView(layout)
-                .setPositiveButton("Open", new DialogInterface.OnClickListener() {
+                .setPositiveButton(R.string.browser_open, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         String share = etShare.getText().toString().trim();
                         if (share.isEmpty()) return;
@@ -1466,7 +1698,7 @@ public class BrowserActivity extends ThemedActivity {
                         loadShares(host);
                     }
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.browser_cancel, null)
                 .show();
         etShare.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
@@ -1497,7 +1729,7 @@ public class BrowserActivity extends ThemedActivity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(48, 24, 48, 24);
         final EditText etUser = new EditText(this);
-        etUser.setHint("Username");
+        etUser.setHint(R.string.browser_username);
         // v1-tv4 (TV keyboard, photo 8334): Enter must act as NEXT, not
         // a newline. The fields were multi-line by default, so the TV
         // on-screen keyboard's return key inserted a new line instead
@@ -1505,32 +1737,44 @@ public class BrowserActivity extends ThemedActivity {
         etUser.setSingleLine(true);
         etUser.setImeOptions(EditorInfo.IME_ACTION_NEXT);
         final EditText etPass = new EditText(this);
-        etPass.setHint("Password");
-        etPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        etPass.setHint(R.string.browser_password);
         // Password Enter -> Connect (via the editor-action listener
         // below, which clicks the dialog's positive button).
+        // 4.1 bug 3: setSingleLine(true) must come FIRST — it swaps
+        // in the single-line transformation and silently dropped
+        // the password masking set just before it, so the password
+        // showed in plain text until "Show password" was toggled.
         etPass.setSingleLine(true);
+        etPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        etPass.setTransformationMethod(
+                android.text.method.PasswordTransformationMethod.getInstance());
         etPass.setImeOptions(EditorInfo.IME_ACTION_DONE);
         // v9: "Show password" toggle + hint — the router password
         // contains : % ) characters that are easy to mistype blind, and
         // a single wrong character is an "Access denied" with no other
         // clue. The password is still read untrimmed (see below).
         final CheckBox cbShow = new CheckBox(this);
-        cbShow.setText("Show password");
+        cbShow.setText(R.string.browser_show_password);
         cbShow.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                int sel = etPass.getSelectionEnd();
+                int selStart = etPass.getSelectionStart();
+                int selEnd = etPass.getSelectionEnd();
                 etPass.setInputType(InputType.TYPE_CLASS_TEXT | (isChecked
                         ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                         : InputType.TYPE_TEXT_VARIATION_PASSWORD));
-                etPass.setSelection(Math.max(0, Math.min(sel, etPass.getText().length())));
+                etPass.setTransformationMethod(isChecked
+                        ? android.text.method.HideReturnsTransformationMethod.getInstance()
+                        : android.text.method.PasswordTransformationMethod.getInstance());
+                int len = etPass.getText().length();
+                etPass.setSelection(Math.max(0, Math.min(selStart, len)),
+                        Math.max(0, Math.min(selEnd, len)));
             }
         });
         TextView hint = new TextView(this);
         // v1-tv4: generic wording — the old hint named "your router's
         // USB Sharing panel", which is specific to the author's router and
         // means nothing for any other server.
-        hint.setText("Type it exactly — passwords are case-sensitive.");
+        hint.setText(R.string.browser_password_note);
         hint.setTextSize(13);
         layout.addView(etUser);
         layout.addView(etPass);
@@ -1540,13 +1784,14 @@ public class BrowserActivity extends ThemedActivity {
         // is specific to the author's router; other servers have no fixed
         // router username, so the dialog must not say that.
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Sign in to " + host)
-                .setMessage("This server needs a username and password.")
+                .setTitle(getString(R.string.browser_sign_in_title, host))
+                .setMessage(R.string.browser_sign_in_msg)
                 .setView(layout)
-                .setPositiveButton("Connect", new DialogInterface.OnClickListener() {
+                .setPositiveButton(R.string.browser_connect, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         smbUser = etUser.getText().toString().trim();
                         smbPass = etPass.getText().toString(); // never trim a password
+                        credGen = DataWipe.generation();
                         // v12: remember the login NOW (see SmbSetupActivity).
                         if (!smbUser.isEmpty()) {
                             new Prefs(BrowserActivity.this).saveServer(host, "", smbUser, smbPass);
@@ -1554,10 +1799,11 @@ public class BrowserActivity extends ThemedActivity {
                         openAfterSignIn(host);
                     }
                 })
-                .setNegativeButton("Guest", new DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.browser_guest, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         smbUser = "";
                         smbPass = "";
+                        credGen = DataWipe.generation();
                         openAfterSignIn(host);
                     }
                 })
@@ -1673,7 +1919,8 @@ public class BrowserActivity extends ThemedActivity {
         }
         if (!sharesHost.isEmpty() || SmbClient.isServerRoot(currentUri)) {
             showingShares = true;
-            if (!pickMode) ((TextView) findViewById(R.id.tvTitle)).setText("Shares on " + host);
+            if (!pickMode) ((TextView) findViewById(R.id.tvTitle)).setText(
+                    getString(R.string.browser_shares_on, host));
             loadShares(host);
         } else {
             load();
@@ -1682,6 +1929,8 @@ public class BrowserActivity extends ThemedActivity {
 
     void loadShares(final String host) {
         loading = true;
+        final int gen = ++listingGen;
+        final String fUser = smbUser, fPass = smbPass;
         sharePromptShown = false;
         if (btnSignIn != null) btnSignIn.setVisibility(View.GONE);
         new Thread(new Runnable() {
@@ -1692,27 +1941,40 @@ public class BrowserActivity extends ThemedActivity {
                 String err;
                 String diag;
                 try {
-                    shares = smb.listShares(BrowserActivity.this, host, smbUser, smbPass);
+                    shares = smb.listShares(BrowserActivity.this, host, fUser, fPass);
                     err = smb.lastError();
                     diag = smb.lastDiagnostics();
                 } catch (Throwable t) {
                     shares = new ArrayList<>();
-                    err = "Something went wrong — please try again.";
+                    err = getString(R.string.browser_listing_failed);
                     diag = "unexpected error: " + String.valueOf(t.getMessage());
                 }
                 final List<String> fShares = shares;
                 final String fErr = err;
                 final String fDiag = diag;
                 final List<MediaItem> items = new ArrayList<>();
+                boolean showHidden = new Prefs(BrowserActivity.this).showNomediaVideos();
                 for (String s : fShares) {
+                    // Bug 2: dot shares follow the same hidden toggle.
+                    if (!showHidden && s != null && s.startsWith(".")) continue;
                     items.add(new MediaItem(s, "smb://" + host + "/" + s + "/", true, true, 0));
                 }
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         // v3.4: the screen may have closed while the work ran.
                         if (isFinishing() || isDestroyed()) return;
+                        // R4: a newer listing started meanwhile — this
+                        // result is stale and must not overwrite it.
+                        if (gen != listingGen) return;
                         loading = false;
+                        updateListBottomPadding();
                         adapter.setItems(items);
+                        // 4.1.4: same open-at-top rule as load().
+                        String sharesKey = "shares|" + host;
+                        if (!sharesKey.equals(shownListingKey)) {
+                            shownListingKey = sharesKey;
+                            listView.scrollToPosition(0);
+                        }
                         playback.updateLastPlayedChip(); // shares are folders — hides the chip
                         // v2.4-phone: in pick mode the shares list is
                         // not a folder — "Copy here" stays disabled.
@@ -1755,7 +2017,31 @@ public class BrowserActivity extends ThemedActivity {
                                     // recording showed the saved login
                                     // vanishing after a failed folder
                                     // open that was not an auth failure).
-                                    new Prefs(BrowserActivity.this).removeServer(host);
+                                    // 4.5.0: credential-only removal
+                                    // (saved login + libVLC keystore),
+                                    // NOT the Forget total wipe — a
+                                    // changed password must not delete
+                                    // history/favourites. Sequenced
+                                    // before the re-prompt so it can
+                                    // never delete the login the user
+                                    // is about to type.
+                                    smbUser = "";
+                                    smbPass = "";
+                                    if (adapter != null) adapter.setSmbCreds("", "");
+                                    new Thread(new Runnable() {
+                                        @Override public void run() {
+                                            DataWipe.forgetCredentialsOnly(
+                                                    BrowserActivity.this, host);
+                                            runOnUiThread(new Runnable() {
+                                                @Override public void run() {
+                                                    if (!isFinishing() && !isDestroyed()) {
+                                                        askCredentialsForServer(host);
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    }).start();
+                                    return;
                                 }
                                 askCredentialsForServer(host);
                             }
@@ -1771,7 +2057,7 @@ public class BrowserActivity extends ThemedActivity {
                                 askShareNameForServer(host);
                             }
                         } else {
-                            emptyView.setText("Nothing here yet");
+                            emptyView.setText(R.string.browser_nothing_here);
                         }
                     }
                 });
@@ -1786,12 +2072,28 @@ public class BrowserActivity extends ThemedActivity {
     private void showListingError(String shortText, String details, boolean showSignInHint) {
         lastErrorDetails = details;
         String text = shortText;
-        if (showSignInHint) text += "\nTap SIGN IN to retry.";
+        if (showSignInHint) text += "\n" + getString(R.string.browser_sign_in_retry_hint);
         emptyView.setText(text);
         if (btnDetails != null) {
             btnDetails.setVisibility(
                     details != null && !details.isEmpty() ? View.VISIBLE : View.GONE);
         }
+    }
+
+    /** 4.1 bug 14: in portrait the sort button shows the short
+     *  label ("A–Z", not "Name A–Z") so the Last-played pill can
+     *  never squeeze it into a truncated fragment; landscape keeps
+     *  the full label. The content description always reads full. */
+    private void updateSortButtonLabel() {
+        android.widget.Button btn = findViewById(R.id.btnSort);
+        if (btn == null || btn.getVisibility() != View.VISIBLE) return;
+        int order = ItemSource.clampSort(new Prefs(this).folderSort());
+        boolean portrait = getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        btn.setText(portrait ? ItemSource.SORT_LABELS_SHORT[order]
+                : ItemSource.SORT_LABELS[order]);
+        btn.setContentDescription(getString(R.string.sort_title) + ": "
+                + getString(ItemSource.SORT_LABELS[order]));
     }
 
     private void bindSortButton() {
@@ -1800,8 +2102,7 @@ public class BrowserActivity extends ThemedActivity {
         if (mode != MODE_INTERNAL && mode != MODE_SMB) { btn.setVisibility(View.GONE); return; }
         final Prefs p = new Prefs(this);
         btn.setVisibility(View.VISIBLE);
-        btn.setText(ItemSource.SORT_LABELS[p.folderSort()]);
-        btn.setContentDescription(getString(R.string.sort_title) + ": " + btn.getText());
+        updateSortButtonLabel();
         btn.setOnClickListener(v -> {
             // Newest / Oldest need file dates — local folders only.
             final int[] orders = mode == MODE_SMB
@@ -1812,7 +2113,7 @@ public class BrowserActivity extends ThemedActivity {
             int checked = 0;
             for (int i = 0; i < orders.length; i++) {
                 names[i] = getString(ItemSource.SORT_LABELS[orders[i]]);
-                if (orders[i] == p.folderSort()) checked = i;
+                if (orders[i] == ItemSource.clampSort(p.folderSort())) checked = i;
             }
             new android.app.AlertDialog.Builder(this)
                     .setTitle(R.string.sort_title)
@@ -1820,19 +2121,22 @@ public class BrowserActivity extends ThemedActivity {
                         d.dismiss();
                         final int order = orders[which];
                         p.setFolderSort(order);
-                        btn.setText(ItemSource.SORT_LABELS[order]);
-                        btn.setContentDescription(getString(R.string.sort_title) + ": " + btn.getText());
+                        updateSortButtonLabel();
                         final List<MediaItem> items = new ArrayList<>(adapter.getItems());
+                        // R4: a re-sort is a listing too — if a newer
+                        // load started meanwhile, drop this result.
+                        final int gen = ++listingGen;
                         new Thread(() -> {
                             ItemSource.sortItems(items, order);
                             runOnUiThread(() -> {
                                 if (isFinishing() || isDestroyed()) return;
+                                if (gen != listingGen) return;
                                 adapter.setItems(items);
                                 listView.scrollToPosition(0);
                             });
                         }).start();
                     })
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(R.string.browser_cancel, null)
                     .show();
         });
     }

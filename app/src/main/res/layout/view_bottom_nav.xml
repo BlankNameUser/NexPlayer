@@ -1,68 +1,97 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 4.1: bottom tab bar (design §3): Home, Videos, Network, Settings.
-     nexCard with a 1dp top divider; active tab in nexAccentFg (set by
-     BottomNav.attach). -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Bottom tab bar: ONE straight, solid, compact pill (JellyNavView
+     draws the solid pill + jelly selection indicator) sitting low in
+     its own area at the bottom of the layout flow — content above it
+     is never overlapped or clipped, it simply ends a small gap above
+     the pill. The outer frame is transparent so the page background
+     (nexBg) shows around the pill: seamless, no colour band, no
+     shadow, no elevation anywhere.
+
+     Geometry (keep in sync with BottomNav's inset constants):
+       side margin 12dp · gap above pill 6dp · pill height 56dp ·
+       margin below pill 6dp above the gesture bar / keyboard.
+     BottomNav adds the navigation-bar / IME inset to the bottom
+     padding only; the values here are the resting base. Tab ids and
+     destinations are unchanged. 4.1.4: the Videos cell's layout
+     weight is animated 1 <-> 0 by JellyNavView when the Videos tab
+     is hidden/shown in Settings (weight 0 = gone, siblings glide);
+     the XML weight stays 1 and BottomNav applies the saved state
+     before first draw on every screen. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/bottomNav"
     android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:orientation="horizontal" android:background="@drawable/tab_divider_top"
-    android:paddingStart="8dp" android:paddingEnd="8dp"
-    android:paddingTop="6dp" android:paddingBottom="14dp">
-    <LinearLayout android:id="@+id/navHome"
-        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-        android:orientation="vertical" android:gravity="center_horizontal"
-        android:paddingTop="6dp" android:paddingBottom="6dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:clickable="true" android:focusable="true">
-        <ImageView android:id="@+id/navHomeIcon" android:layout_width="24dp" android:layout_height="24dp"
-            android:src="@drawable/ic_home" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
-        <TextView android:id="@+id/navHomeLabel"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="2dp" android:textSize="11sp"
-            android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
-            android:text="@string/nav_home"/>
-    </LinearLayout>
-    <LinearLayout android:id="@+id/navVideos"
-        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-        android:orientation="vertical" android:gravity="center_horizontal"
-        android:paddingTop="6dp" android:paddingBottom="6dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:clickable="true" android:focusable="true">
-        <ImageView android:id="@+id/navVideosIcon" android:layout_width="24dp" android:layout_height="24dp"
-            android:src="@drawable/ic_movie" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
-        <TextView android:id="@+id/navVideosLabel"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="2dp" android:textSize="11sp"
-            android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
-            android:text="@string/nav_videos"/>
-    </LinearLayout>
-    <LinearLayout android:id="@+id/navNetwork"
-        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-        android:orientation="vertical" android:gravity="center_horizontal"
-        android:paddingTop="6dp" android:paddingBottom="6dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:clickable="true" android:focusable="true">
-        <ImageView android:id="@+id/navNetworkIcon" android:layout_width="24dp" android:layout_height="24dp"
-            android:src="@drawable/ic_server" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
-        <TextView android:id="@+id/navNetworkLabel"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="2dp" android:textSize="11sp"
-            android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
-            android:text="@string/nav_network"/>
-    </LinearLayout>
-    <LinearLayout android:id="@+id/navSettings"
-        android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-        android:orientation="vertical" android:gravity="center_horizontal"
-        android:paddingTop="6dp" android:paddingBottom="6dp"
-        android:background="?attr/selectableItemBackgroundBorderless"
-        android:clickable="true" android:focusable="true">
-        <ImageView android:id="@+id/navSettingsIcon" android:layout_width="24dp" android:layout_height="24dp"
-            android:src="@drawable/ic_tune" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
-        <TextView android:id="@+id/navSettingsLabel"
-            android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="2dp" android:textSize="11sp"
-            android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
-            android:text="@string/nav_settings"/>
-    </LinearLayout>
-</LinearLayout>
+    android:background="@android:color/transparent"
+    android:paddingStart="12dp" android:paddingEnd="12dp"
+    android:paddingTop="6dp" android:paddingBottom="6dp">
+    <neel.nex.player.JellyNavView android:id="@+id/jellyNav"
+        android:layout_width="match_parent" android:layout_height="56dp"
+        android:background="@android:color/transparent"
+        android:elevation="0dp"
+        android:orientation="horizontal">
+        <LinearLayout android:id="@+id/navHome"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true" android:focusable="true"
+            android:importantForAccessibility="yes">
+            <ImageView android:id="@+id/navHomeIcon" android:layout_width="24dp" android:layout_height="24dp"
+                android:src="@drawable/ic_home" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/navHomeLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="2dp" android:textSize="11sp"
+                android:maxLines="1"
+                android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
+                android:importantForAccessibility="no"
+                android:text="@string/nav_home"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/navVideos"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true" android:focusable="true"
+            android:importantForAccessibility="yes">
+            <ImageView android:id="@+id/navVideosIcon" android:layout_width="24dp" android:layout_height="24dp"
+                android:src="@drawable/ic_movie" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/navVideosLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="2dp" android:textSize="11sp"
+                android:maxLines="1"
+                android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
+                android:importantForAccessibility="no"
+                android:text="@string/nav_videos"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/navNetwork"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true" android:focusable="true"
+            android:importantForAccessibility="yes">
+            <ImageView android:id="@+id/navNetworkIcon" android:layout_width="24dp" android:layout_height="24dp"
+                android:src="@drawable/ic_server" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/navNetworkLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="2dp" android:textSize="11sp"
+                android:maxLines="1"
+                android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
+                android:importantForAccessibility="no"
+                android:text="@string/nav_network"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/navSettings"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true" android:focusable="true"
+            android:importantForAccessibility="yes">
+            <ImageView android:id="@+id/navSettingsIcon" android:layout_width="24dp" android:layout_height="24dp"
+                android:src="@drawable/ic_tune" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/navSettingsLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="2dp" android:textSize="11sp"
+                android:maxLines="1"
+                android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
+                android:importantForAccessibility="no"
+                android:text="@string/nav_settings"/>
+        </LinearLayout>
+    </neel.nex.player.JellyNavView>
+</FrameLayout>

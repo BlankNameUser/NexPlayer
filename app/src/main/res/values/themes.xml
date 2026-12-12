@@ -38,10 +38,34 @@
         <item name="android:fontFamily">sans-serif</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.NexPlayer.Dialog</item>
         <item name="android:alertDialogTheme">@style/ThemeOverlay.NexPlayer.Dialog</item>
+        <item name="android:windowAnimationStyle">@style/NexWindowAnim</item>
     </style>
 
-    <!-- Dimm: warm ivory surfaces, coral accent. A light theme, so the
-         system bars keep dark icons. -->
+    <!-- Page-to-page transitions: shared-axis slide + fade, ~200-240ms
+         (fast enough to never feel like waiting). Tab switches opt out
+         in BottomNav (the jelly indicator is the transition there). -->
+    <style name="NexWindowAnim">
+        <item name="android:activityOpenEnterAnimation">@anim/nex_act_open_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/nex_act_open_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/nex_act_close_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/nex_act_close_exit</item>
+    </style>
+    <!-- Player entry/exit: plain fade, no slide over the video. -->
+    <style name="NexPlayerWindowAnim">
+        <item name="android:activityOpenEnterAnimation">@anim/nex_fade_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/nex_fade_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/nex_fade_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/nex_fade_out</item>
+    </style>
+
+    <!-- Dimm (4.1.2): pinkish role palette — coral pink #EA9897 leads
+         (nexAccent fills, 60%-coral nexAccentSoft, blush nexCard),
+         warm ivory #F4EFE8 background, cream #E5D9CC muted surface,
+         muted sage #A3A88B secondary/off, warm charcoal #403A35 text,
+         deep coral #BD6868 accent foreground / focus outline. Same
+         nex* attribute names and semantics as White/Dark; only the
+         values behind them change (see dimm_* in colors.xml). A light
+         theme, so the system bars keep dark icons. -->
     <style name="Theme.NexPlayer.Dimm">
         <item name="nexBg">@color/dimm_bg</item>
         <item name="nexCard">@color/dimm_card</item>
@@ -50,7 +74,7 @@
         <item name="nexDivider">@color/dimm_divider</item>
         <item name="nexAccent">@color/dimm_accent</item>
         <item name="nexAccentFg">@color/dimm_accent_fg</item>
-        <item name="nexAccentInk">@color/dimm_accent_fg</item>
+        <item name="nexAccentInk">@color/dimm_accent_ink</item>
         <item name="nexAccentSoft">@color/dimm_accent_soft</item>
         <item name="nexOnAccent">@color/dimm_on_accent</item>
         <item name="nexRedSoft">@color/dimm_red_soft</item>
@@ -62,6 +86,17 @@
         <item name="colorAccent">@color/dimm_accent_fg</item>
         <item name="colorControlActivated">@color/dimm_accent_fg</item>
         <item name="colorControlNormal">@color/dimm_off</item>
+        <item name="colorControlHighlight">@color/dimm_accent_soft</item>
+        <!-- Framework widgets too (checkbox/radio/seekbar in dialogs,
+             pressed ripple, text selection, overscroll): deep coral /
+             soft coral in Dimm, never the inherited blue-grey. -->
+        <item name="android:colorAccent">@color/dimm_accent_fg</item>
+        <item name="android:colorControlActivated">@color/dimm_accent_fg</item>
+        <item name="android:colorControlNormal">@color/dimm_off</item>
+        <item name="android:colorControlHighlight">@color/dimm_accent_soft</item>
+        <item name="android:colorEdgeEffect">@color/dimm_accent_fg</item>
+        <item name="android:textColorLink">@color/dimm_accent_ink</item>
+        <item name="android:textColorHighlight">@color/dimm_accent_soft</item>
         <item name="android:windowBackground">@color/dimm_bg</item>
         <item name="android:statusBarColor">@color/dimm_bg</item>
         <item name="android:navigationBarColor">@color/dimm_bg</item>
@@ -90,6 +125,8 @@
         <item name="android:textAllCaps">false</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textSize">15sp</item>
+            <item name="android:background">@android:color/transparent</item>
+        <item name="android:foreground">@drawable/ripple_r999</item>
     </style>
     <style name="NexDialogButton.Quiet">
         <item name="android:textColor">?attr/nexText</item>
@@ -154,6 +191,31 @@
         <item name="android:textAllCaps">false</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textSize">15sp</item>
+            <item name="android:background">@android:color/transparent</item>
+        <item name="android:foreground">@drawable/ripple_white_r999</item>
+    </style>
+
+    <!-- Dimm player dialogs: same dark player surface, coral accents
+         instead of blue so player chrome follows the Dimm palette. -->
+    <style name="ThemeOverlay.NexPlayer.PlayerDialog.Dimm" parent="ThemeOverlay.NexPlayer.PlayerDialog">
+        <item name="android:colorAccent">@color/dimm_coral</item>
+        <item name="colorAccent">@color/dimm_coral</item>
+        <item name="android:colorControlActivated">@color/dimm_deep_coral</item>
+        <item name="colorControlActivated">@color/dimm_deep_coral</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/NexPlayerDialogButton.Dimm</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/NexPlayerDialogButton.Dimm</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/NexPlayerDialogButton.Dimm</item>
+        <item name="buttonBarPositiveButtonStyle">@style/NexPlayerDialogButton.Dimm</item>
+        <item name="buttonBarNegativeButtonStyle">@style/NexPlayerDialogButton.Dimm</item>
+        <item name="buttonBarNeutralButtonStyle">@style/NexPlayerDialogButton.Dimm</item>
+    </style>
+    <style name="NexPlayerDialogButton.Dimm" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="android:textColor">@color/dimm_coral</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">15sp</item>
+            <item name="android:background">@android:color/transparent</item>
+        <item name="android:foreground">@drawable/ripple_white_r999</item>
     </style>
 
     <!-- 4.1: Audio & subtitles panel window: full screen, black 50%
@@ -169,6 +231,22 @@
     </style>
 
     <style name="Theme.NexPlayer.Player" parent="Theme.AppCompat.NoActionBar">
+        <!-- nex* tokens too (values-night flips them for Dark; Dimm
+             overrides via its own theme): the audio player reads its
+             accent from here, and without these it resolved black. -->
+        <item name="nexBg">@color/nex_bg</item>
+        <item name="nexCard">@color/nex_card</item>
+        <item name="nexText">@color/nex_text</item>
+        <item name="nexText2">@color/nex_text_secondary</item>
+        <item name="nexDivider">@color/nex_divider</item>
+        <item name="nexAccent">@color/nex_blue</item>
+        <item name="nexAccentFg">@color/nex_accent_fg</item>
+        <item name="nexAccentInk">@color/nex_blue_dark</item>
+        <item name="nexAccentSoft">@color/nex_blue_light</item>
+        <item name="nexOnAccent">@color/nex_on_accent</item>
+        <item name="nexRedSoft">@color/nex_red_light</item>
+        <item name="nexMuted">@color/nex_muted</item>
+        <item name="nexOff">@color/nex_off</item>
         <item name="android:alertDialogTheme">@style/ThemeOverlay.NexPlayer.PlayerDialog</item>
         <item name="alertDialogTheme">@style/ThemeOverlay.NexPlayer.PlayerDialog</item>
         <item name="colorPrimary">@color/black</item>
@@ -180,5 +258,50 @@
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
         <item name="android:statusBarColor">@color/black</item>
         <item name="android:navigationBarColor">@color/black</item>
+        <item name="android:windowAnimationStyle">@style/NexPlayerWindowAnim</item>
+    </style>
+
+    <!-- Dimm video player: black playback surface and fullscreen
+         behaviour unchanged; nex* accents and dialog accents use the
+         exact Dimm role palette instead of blue. PlayerActivity
+         applies this before super.onCreate() when Dimm is selected. -->
+    <style name="Theme.NexPlayer.Player.Dimm" parent="Theme.NexPlayer.Player">
+        <item name="nexBg">@color/dimm_bg</item>
+        <item name="nexCard">@color/dimm_card</item>
+        <item name="nexText">@color/dimm_text</item>
+        <item name="nexText2">@color/dimm_text_secondary</item>
+        <item name="nexDivider">@color/dimm_divider</item>
+        <item name="nexAccent">@color/dimm_accent</item>
+        <item name="nexAccentFg">@color/dimm_accent_fg</item>
+        <item name="nexAccentInk">@color/dimm_accent_ink</item>
+        <item name="nexAccentSoft">@color/dimm_accent_soft</item>
+        <item name="nexOnAccent">@color/dimm_on_accent</item>
+        <item name="nexRedSoft">@color/dimm_red_soft</item>
+        <item name="nexMuted">@color/dimm_muted</item>
+        <item name="nexOff">@color/dimm_off</item>
+        <item name="android:alertDialogTheme">@style/ThemeOverlay.NexPlayer.PlayerDialog.Dimm</item>
+        <item name="alertDialogTheme">@style/ThemeOverlay.NexPlayer.PlayerDialog.Dimm</item>
+        <item name="colorAccent">@color/dimm_coral</item>
+        <item name="android:colorAccent">@color/dimm_coral</item>
+        <item name="colorControlActivated">@color/dimm_deep_coral</item>
+        <item name="android:colorControlActivated">@color/dimm_deep_coral</item>
+    </style>
+
+    <!-- Audio player: NOT fullscreen (the old Player theme's fullscreen
+         pushed "Now playing" under the notch behind a black strip).
+         Edge-to-edge over the frosted artwork instead: transparent
+         bars, content laid out into the cutout area on API 28+
+         (shortEdges) with insets padding applied in the activity, so
+         nothing is clipped on any API level. AudioPlayerActivity also
+         sets these at runtime, so it is correct even while the
+         manifest still points at Theme.NexPlayer.Player. -->
+    <style name="Theme.NexPlayer.Audio" parent="Theme.NexPlayer.Player">
+        <item name="android:windowFullscreen">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowAnimationStyle">@style/NexPlayerWindowAnim</item>
     </style>
 </resources>

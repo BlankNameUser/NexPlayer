@@ -153,6 +153,35 @@ public final class ApkInstaller {
 
     private ApkInstaller() {}
 
+    /** 4.5.0: forget a server — drop any pending/working-variant
+     *  APK state (item, login, diagnostics) belonging to it, so a
+     *  forgotten login cannot be reused by a later install step.
+     *  Other hosts' state is untouched. */
+    static void purgeHostMemory(java.util.Set<String> normalizedHosts) {
+        boolean hit = false;
+        if (pendingItem != null
+                && DataWipe.keyMatchesHosts(pendingItem.uri, normalizedHosts)) {
+            pendingItem = null;
+            pendingUser = "";
+            pendingPass = "";
+            pendingSmb = null;
+            hit = true;
+        }
+        if (workingVariantUri != null
+                && DataWipe.keyMatchesHosts(workingVariantUri, normalizedHosts)) {
+            workingVariantUri = null;
+            workingVariantUser = "";
+            workingVariantPass = "";
+            workingVariantLabel = "";
+            hit = true;
+        }
+        if (hit) {
+            diagLines.setLength(0);
+            diagStep = "";
+            diagError = "";
+        }
+    }
+
     /** v2.0: a local file (internal storage or a USB volume) — not
      *  an smb:// URI. Local APKs need no server, no login and no
      *  JCIFS: the file is read straight off the disk. */

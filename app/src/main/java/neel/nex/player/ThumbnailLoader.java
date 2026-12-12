@@ -5,7 +5,11 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 import android.util.LruCache;
+import android.view.View;
 import android.widget.ImageView;
+import android.widget.TextView;
+
+import androidx.core.widget.ImageViewCompat;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -42,6 +46,17 @@ public class ThumbnailLoader {
     private static final int MAX_HEAD_BYTES = 6 * 1024 * 1024;
     private static final long DISK_CACHE_MAX_BYTES = 50L * 1024 * 1024;
 
+    /** 4.5.0: disk cache dir. Bumped from thumbs_v10 because file
+     *  names now carry a host tag ("<md5>.<host-tag>.jpg", see
+     *  DataWipe) so forgetting a server can delete exactly its
+     *  frames/badges; the old bare-hash files cannot be attributed
+     *  to a host and are deleted whole on migration/purge/clear. */
+    static final String DISK_DIR = "thumbs_v11";
+
+    /** 4.5.0: ONE memory cache for the whole app (was per-activity,
+     *  so a forgotten host's frames survived in another screen's
+     *  loader). Same size budget as before, now shared. */
+    private static volatile LruCache<String, Bitmap> sharedMemCache;
     private final LruCache<String, Bitmap> memCache;
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
     private final File diskDir;
@@ -52,8 +67,33 @@ public class ThumbnailLoader {
      *  frame — local files always, SMB head chunks when their header
      *  is present. Persisted in a sidecar file next to the cached
      *  frame so it survives restarts without re-opening the file. */
-    private final Map<String, String> resolutionCache =
+    /** 4.5.0: shared like the frame cache, for the same reason. */
+    private static final Map<String, String> resolutionCache =
             Collections.synchronizedMap(new HashMap<String, String>());
+
+    /** 4.5.0: forget a server — drop its frames + resolution
+     *  badges from memory (disk side is DataWipe's host-tag scan). */
+    static void purgeHosts(java.util.Set<String> normalizedHosts) {
+        LruCache<String, Bitmap> mem = sharedMemCache;
+        if (mem != null) {
+            for (String key : mem.snapshot().keySet()) {
+                if (DataWipe.keyMatchesHosts(key, normalizedHosts)) mem.remove(key);
+            }
+        }
+        synchronized (resolutionCache) {
+            java.util.Iterator<String> it = resolutionCache.keySet().iterator();
+            while (it.hasNext()) {
+                if (DataWipe.keyMatchesHosts(it.next(), normalizedHosts)) it.remove();
+            }
+        }
+    }
+
+    /** 4.5.0: Settings > Clear cache — memory side. */
+    static void clearMemoryCache() {
+        LruCache<String, Bitmap> mem = sharedMemCache;
+        if (mem != null) mem.evictAll();
+        resolutionCache.clear();
+    }
 
     /** Resolution label for a URI, or null when not known (yet). */
     public String resolutionFor(String uri) { return resolutionCache.get(uri); }
@@ -123,21 +163,21 @@ public class ThumbnailLoader {
      *  scrolling a folder re-parsed every episode, every time, and
      *  the parses queued behind each other. The badge value is
      *  identical either way: same label, same sidecar. */
-    private Bitmap loadBackground(MediaItem item, String user, String pass) {
+    private Bitmap loadBackground(MediaItem item, String user, String pass, long gen) {
         if (item.isSmb) {
-            if (resolutionFor(item.uri) == null) {
+            if (resolutionFor(item.uri) == null && !DataWipe.isStale(item.uri, gen)) {
                 readResolutionSidecar(diskFile(item.uri), item.uri);
             }
             if (resolutionFor(item.uri) == null) {
                 try {
                     int[] dims = VlcSmb.videoDimensions(appCtx, item.uri, user, pass);
-                    if (dims != null) {
+                    if (dims != null && !DataWipe.isStale(item.uri, gen)) {
                         cacheResolutionLabel(dims[0], dims[1], item.uri, diskFile(item.uri));
                     }
                 } catch (Exception ignored) {}
             }
         }
-        return generate(item, user, pass);
+        return generate(item, user, pass, gen);
     }
 
     /** Restore the resolution label from the sidecar of a disk-cached frame. */
@@ -158,28 +198,27 @@ public class ThumbnailLoader {
         // with it). This loader is owned by the activity and dies
         // with it, so no leak.
         appCtx = ctx;
-        int maxMem = (int) (Runtime.getRuntime().maxMemory() / 1024);
-        memCache = new LruCache<String, Bitmap>(Math.min(maxMem / 8, 8 * 1024)) {
-            @Override protected int sizeOf(String k, Bitmap v) { return v.getByteCount() / 1024; }
-        };
-        // v13: new dir — the v12 ".res" sidecars hold WRONG labels
-        // (long-side rule: 1440x1080 was stored as "720p"). Bumping
-        // the dir discards every stale label AND frame once; they are
-        // regenerated with the corrected short-side rule.
-        diskDir = new File(ctx.getCacheDir(), "thumbs_v10");
-        if (!diskDir.exists()) diskDir.mkdirs();
-        final File oldDir = new File(ctx.getCacheDir(), "thumbs_v9");
-        if (oldDir.exists()) {
-            new Thread(new Runnable() {
-                @Override public void run() {
-                    try {
-                        File[] fs = oldDir.listFiles();
-                        if (fs != null) for (File f : fs) f.delete();
-                        oldDir.delete();
-                    } catch (Exception ignored) {}
-                }
-            }).start();
+        if (sharedMemCache == null) {
+            int maxMem = (int) (Runtime.getRuntime().maxMemory() / 1024);
+            sharedMemCache = new LruCache<String, Bitmap>(Math.min(maxMem / 8, 8 * 1024)) {
+                @Override protected int sizeOf(String k, Bitmap v) { return v.getByteCount() / 1024; }
+            };
         }
+        memCache = sharedMemCache;
+        // 4.5.0: new dir — file names carry a host tag now (see
+        // DISK_DIR). The pre-4.5 dirs (thumbs_v10 bare-hash names,
+        // thumbs_v9 before it) cannot be attributed to a host, so
+        // they are deleted whole here once; frames/badges are
+        // regenerated into the tagged cache as needed.
+        diskDir = new File(ctx.getCacheDir(), DISK_DIR);
+        if (!diskDir.exists()) diskDir.mkdirs();
+        final File cacheDir = ctx.getCacheDir();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                deleteTreeQuietly(new File(cacheDir, "thumbs_v10"));
+                deleteTreeQuietly(new File(cacheDir, "thumbs_v9"));
+            }
+        }).start();
     }
 
     public void load(final MediaItem item, final ImageView view, final String user, final String pass) {
@@ -199,10 +238,25 @@ public class ThumbnailLoader {
      */
     public void load(final MediaItem item, final ImageView view, final String user, final String pass,
                      final Runnable onSuccess) {
+        load(item, view, user, pass, onSuccess, null);
+    }
+
+    /**
+     * 4.1.4: like load(), but the placeholder is the caller's emoji
+     * TextView (🎬, text/size preset by the caller, overlaid on the
+     * thumb) instead of the old vector video glyph — the same way
+     * audio rows show 🎵. The emoji shows while loading and stays
+     * when no frame can be extracted; a real frame hides it. The
+     * recycled-row tag guard covers the emoji too: a completion for
+     * a row that has since been rebound never touches it.
+     */
+    public void load(final MediaItem item, final ImageView view, final String user, final String pass,
+                     final Runnable onSuccess, final TextView placeholderEmoji) {
         view.setTag(item.uri);
         Bitmap cached = memCache.get(item.uri);
         if (cached != null) {
             if (item.uri.equals(view.getTag())) {
+                if (placeholderEmoji != null) placeholderEmoji.setVisibility(View.GONE);
                 view.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 view.setPadding(0, 0, 0, 0);
                 view.setImageBitmap(cached);
@@ -210,18 +264,33 @@ public class ThumbnailLoader {
             }
             return;
         }
-        int pad = (int) (12 * view.getResources().getDisplayMetrics().density + 0.5f);
-        view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        view.setPadding(pad, pad, pad, pad);
-        view.setImageResource(R.drawable.ic_video);
+        if (placeholderEmoji != null) {
+            placeholderEmoji.setVisibility(View.VISIBLE);
+            ImageViewCompat.setImageTintList(view, null);
+            view.setPadding(0, 0, 0, 0);
+            view.setImageDrawable(null);
+        } else {
+            int pad = (int) (12 * view.getResources().getDisplayMetrics().density + 0.5f);
+            view.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            view.setPadding(pad, pad, pad, pad);
+            view.setImageResource(R.drawable.ic_video);
+        }
+        final long gen = DataWipe.generation();
         pool.execute(new Runnable() {
             @Override public void run() {
-                final Bitmap bmp = loadBackground(item, user, pass);
-                if (bmp != null) memCache.put(item.uri, bmp);
+                final Bitmap bmp = loadBackground(item, user, pass, gen);
+                // 4.5.0: forgotten/cleared while loading — never
+                // re-cache or show the stale frame/badge.
+                final boolean stale = DataWipe.isStale(item.uri, gen);
+                if (bmp != null && !stale) memCache.put(item.uri, bmp);
                 view.post(new Runnable() {
                     @Override public void run() {
+                        if (stale) return;
                         if (!item.uri.equals(view.getTag())) return;
                         if (bmp != null) {
+                            if (placeholderEmoji != null) {
+                                placeholderEmoji.setVisibility(View.GONE);
+                            }
                             view.setScaleType(ImageView.ScaleType.CENTER_CROP);
                             view.setPadding(0, 0, 0, 0);
                             view.setImageBitmap(bmp);
@@ -234,14 +303,15 @@ public class ThumbnailLoader {
                             // reads resolutionFor itself.
                             onSuccess.run();
                         }
-                        // bmp == null and no resolution: keep the video icon. Never show a black box.
+                        // bmp == null and no resolution: keep the placeholder
+                        // (🎬 emoji, or the video icon). Never a black box.
                     }
                 });
             }
         });
     }
 
-    private Bitmap generate(MediaItem item, String user, String pass) {
+    private Bitmap generate(MediaItem item, String user, String pass, long gen) {
         try {
             File disk = diskFile(item.uri);
             if (disk.exists()) {
@@ -251,7 +321,9 @@ public class ThumbnailLoader {
                 // E48's uniform dark-grey frame) must not be reused —
                 // delete it and regenerate with the non-black sampler.
                 if (b != null && !isNearBlack(b)) {
-                    readResolutionSidecar(disk, item.uri);
+                    if (!DataWipe.isStale(item.uri, gen)) {
+                        readResolutionSidecar(disk, item.uri);
+                    }
                     return b;
                 }
                 if (b != null) b.recycle();
@@ -300,7 +372,7 @@ public class ThumbnailLoader {
                 // retriever (even when every sampled frame is
                 // near-black and no thumbnail is produced, the
                 // resolution is still known and the badge still shows).
-                cacheResolution(r, item.uri, disk);
+                if (!DataWipe.isStale(item.uri, gen)) cacheResolution(r, item.uri, disk);
                 // v8: NEVER cache or display a near-black frame. 1 s
                 // into a Monster episode is a black/fade-in frame, and
                 // v7 cached exactly that frame to disk + memory forever
@@ -321,6 +393,9 @@ public class ThumbnailLoader {
                 if (frame == null) return null;
                 Bitmap scaled = Bitmap.createScaledBitmap(frame, 320, (int) (320f * frame.getHeight() / frame.getWidth()), true);
                 if (scaled != frame) frame.recycle();
+                // 4.5.0: forgotten/cleared while generating — the
+                // frame must not be written back to the disk cache.
+                if (DataWipe.isStale(item.uri, gen)) return scaled;
                 pruneDiskCache();
                 FileOutputStream fos = new FileOutputStream(disk);
                 scaled.compress(Bitmap.CompressFormat.JPEG, 70, fos);
@@ -382,15 +457,35 @@ public class ThumbnailLoader {
     }
 
     private File diskFile(String uri) {
+        return new File(diskDir, diskFileName(uri));
+    }
+
+    /** 4.5.0: "<md5(uri)>.<host-tag>.jpg" — the tag (DataWipe) is
+     *  what lets a host purge find exactly its own frames. */
+    static String diskFileName(String uri) {
+        String tag = DataWipe.tagForUri(uri);
         try {
             MessageDigest md = MessageDigest.getInstance("MD5");
             byte[] d = md.digest(uri.getBytes("UTF-8"));
             StringBuilder sb = new StringBuilder();
             for (byte b : d) sb.append(String.format("%02x", b));
-            return new File(diskDir, sb.toString() + ".jpg");
+            return sb.toString() + "." + tag + ".jpg";
         } catch (Exception e) {
-            return new File(diskDir, String.valueOf(uri.hashCode()) + ".jpg");
+            return String.valueOf(uri.hashCode()) + "." + tag + ".jpg";
         }
+    }
+
+    private static void deleteTreeQuietly(File dir) {
+        try {
+            File[] fs = dir.listFiles();
+            if (fs != null) {
+                for (File f : fs) {
+                    if (f.isDirectory()) deleteTreeQuietly(f);
+                    else f.delete();
+                }
+            }
+            dir.delete();
+        } catch (Exception ignored) {}
     }
 
     private void pruneDiskCache() {

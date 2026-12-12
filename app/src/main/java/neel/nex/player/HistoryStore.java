@@ -9,7 +9,8 @@ import java.util.List;
 /**
  * Watch history + resume, stored as JSON in Prefs.
  * Resume rule (spec): remember the last stopped second, UNLESS the stop was
- * inside the last 3 minutes of the video — then the video counts as finished.
+ * inside the finish tail — the last 10% of the video, at most 3 minutes
+ * (see finishTail) — then the video counts as finished.
  */
 public class HistoryStore {
     private static final long FINISH_TAIL_MS = 3L * 60 * 1000;
@@ -35,6 +36,12 @@ public class HistoryStore {
      *  also trims a history that is already over the cap the
      *  first time anything is saved after the update. */
     private static final int MAX_ENTRIES = 1000;
+
+    /** One lock for every instance: PlayerActivity and the browser
+     *  each hold their own HistoryStore, and instance-synchronized
+     *  methods did not exclude each other, so a save in one could
+     *  overwrite a save in the other (and a KeyMigrator rewrite). */
+    private static final Object LOCK = new Object();
 
     private final Prefs prefs;
 
@@ -125,8 +132,24 @@ public class HistoryStore {
         } catch (Exception ignored) {}
     }
 
-    /** Save a playback position. Marks watched if inside the last 3 minutes. */
-    public synchronized void savePosition(String uri, long positionMs, long durationMs) {
+    /** KeyMigrator only: a deep copy of the whole store, and the
+     *  matching whole-store write — which goes through save(), so
+     *  the 1,000-entry cap and the backup-before-overwrite hold
+     *  for a rename/move rewrite exactly as for a playback save. */
+    JSONObject loadCopy() {
+        synchronized (LOCK) {
+            try { return new JSONObject(load().toString()); }
+            catch (Exception e) { return new JSONObject(); }
+        }
+    }
+
+    void replaceAll(JSONObject o) {
+        synchronized (LOCK) { if (o != null) save(o); }
+    }
+
+    /** Save a playback position. Marks watched if inside the finish tail. */
+    public void savePosition(String uri, long positionMs, long durationMs) {
+        synchronized (LOCK) {
         if (uri == null || durationMs <= 0 || positionMs < 0) return;
         try {
             JSONObject all = load();
@@ -138,10 +161,12 @@ public class HistoryStore {
             all.put(uri, e);
             save(all);
         } catch (Exception e) { NexLog.survived("save history entry", e); }
+            }
     }
 
     /** Resume position in ms, or -1 if none / finished. */
-    public synchronized long resumePosition(String uri) {
+    public long resumePosition(String uri) {
+        synchronized (LOCK) {
         try {
             JSONObject e = load().optJSONObject(uri);
             if (e == null) return -1;
@@ -152,12 +177,14 @@ public class HistoryStore {
             if (dur > 0 && pos >= dur - finishTail(dur)) return -1;
             return pos;
         } catch (Exception e) { return -1; }
+            }
     }
 
     /** 4.1: how much of the video has been played, 0-100, for the
      *  progress bar under thumbnails. 0 when unknown or not started;
      *  100 when watched. */
-    public synchronized int progressPercent(String uri) {
+    public int progressPercent(String uri) {
+        synchronized (LOCK) {
         try {
             JSONObject e = load().optJSONObject(uri);
             if (e == null) return 0;
@@ -166,12 +193,15 @@ public class HistoryStore {
             if (pos <= 0 || dur <= 0) return 0;
             return (int) Math.max(1, Math.min(100, pos * 100 / dur));
         } catch (Exception e) { return 0; }
+            }
     }
 
     /** 4.1: known duration in ms (from the last time it played), or 0. */
-    public synchronized long durationMs(String uri) {
+    public long durationMs(String uri) {
+        synchronized (LOCK) {
         JSONObject e = load().optJSONObject(uri);
         return e == null ? 0 : e.optLong("dur", 0);
+            }
     }
 
     /** 4.1: ⋮ › Mark as watched / unwatched (and the selection bar's
@@ -180,7 +210,8 @@ public class HistoryStore {
      *  watched, so the row shows the Watched badge and a full bar and
      *  Up next moves past it. Unwatched: the entry is dropped, so the
      *  video starts from the beginning and counts as never played. */
-    public synchronized void setWatched(java.util.List<String> uris, boolean watched) {
+    public void setWatched(java.util.List<String> uris, boolean watched) {
+        synchronized (LOCK) {
         if (uris == null || uris.isEmpty()) return;
         try {
             JSONObject all = load();
@@ -201,10 +232,13 @@ public class HistoryStore {
             }
             save(all);
         } catch (Exception e) { NexLog.survived("mark watched", e); }
+            }
     }
 
-    public synchronized boolean isWatched(String uri) {
+    public boolean isWatched(String uri) {
+        synchronized (LOCK) {
         return watchedEntry(load().optJSONObject(uri));
+            }
     }
 
     /** Watched = flagged AND really at the end by today's rule. The
@@ -220,13 +254,15 @@ public class HistoryStore {
     /** v2.2-phone: drop one entry — used when a file is deleted, so a
      *  deleted file never comes back as a resume / watched badge /
      *  Last-played chip / Up-next target. No-op when it was never there. */
-    public synchronized void remove(String uri) {
+    public void remove(String uri) {
+        synchronized (LOCK) {
         if (uri == null) return;
         try {
             JSONObject all = load();
             all.remove(uri);
             save(all);
         } catch (Exception e) { NexLog.survived("remove history entry", e); }
+            }
     }
 
     /** v2.5-phone: drop several entries at once — one load, one save
@@ -234,7 +270,8 @@ public class HistoryStore {
      *  re-read and re-write the whole history JSON each time). Used
      *  by FileDeleter.cleanupAfterDelete for exactly the entries
      *  actually deleted. */
-    public synchronized void removeAll(java.util.List<String> uris) {
+    public void removeAll(java.util.List<String> uris) {
+        synchronized (LOCK) {
         if (uris == null || uris.isEmpty()) return;
         try {
             JSONObject all = load();
@@ -243,6 +280,75 @@ public class HistoryStore {
             }
             save(all);
         } catch (Exception e) { NexLog.survived("remove history entries", e); }
+            }
+    }
+
+    /** 4.5.0: drop every entry whose key matches (forget-a-server
+     *  total wipe, see DataWipe) in one load/save through save(),
+     *  so the 1,000 cap and locking hold exactly as for a playback
+     *  save. The backup is scrubbed of the same keys afterwards:
+     *  save() backs up the pre-purge string, and a purged entry
+     *  must never resurrect from that last-known-good copy if the
+     *  main string is ever unreadable. Returns entries removed. */
+    public int purgeMatching(DataWipe.KeyMatcher matcher) {
+        synchronized (LOCK) {
+            if (matcher == null) return 0;
+            try {
+                JSONObject all = load();
+                int removed = removeMatching(all, matcher);
+                save(all);
+                prefs.setHistoryJsonBak(scrubBackup(prefs.historyJsonBak(), matcher));
+                return removed;
+            } catch (Exception e) {
+                NexLog.survived("purge history entries", e);
+                return 0;
+            }
+        }
+    }
+
+    /** 4.5.0: Settings > Clear history — every entry gone, backup
+     *  emptied too so it cannot resurrect. Through save() (cap +
+     *  locking) like every other write. Returns entries removed. */
+    public int clearAll() {
+        synchronized (LOCK) {
+            try {
+                int removed = load().length();
+                save(new JSONObject());
+                prefs.setHistoryJsonBak("{}");
+                return removed;
+            } catch (Exception e) {
+                NexLog.survived("clear history", e);
+                return 0;
+            }
+        }
+    }
+
+    /** 4.5.0: entry count for the Settings row. */
+    public int count() {
+        synchronized (LOCK) { return load().length(); }
+    }
+
+    private static int removeMatching(JSONObject all, DataWipe.KeyMatcher matcher) {
+        java.util.List<String> drop = new java.util.ArrayList<>();
+        java.util.Iterator<String> it = all.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            if (matcher.matches(k)) drop.add(k);
+        }
+        for (String k : drop) all.remove(k);
+        return drop.size();
+    }
+
+    /** The backup string with matching keys removed; a corrupt
+     *  backup becomes "{}" (it could only resurrect purged data). */
+    private static String scrubBackup(String bak, DataWipe.KeyMatcher matcher) {
+        try {
+            JSONObject o = new JSONObject(bak == null ? "{}" : bak);
+            removeMatching(o, matcher);
+            return o.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
     }
 
     /**
@@ -250,7 +356,8 @@ public class HistoryStore {
      * video after the last watched one. E.g. Ep 6 watched -> highlight Ep 7.
      * Returns the index in the list, or -1 if nothing to highlight.
      */
-    public synchronized int nextUnwatchedIndex(List<MediaItem> items) {
+    public int nextUnwatchedIndex(List<MediaItem> items) {
+        synchronized (LOCK) {
         int lastWatched = -1;
         for (int i = 0; i < items.size(); i++) {
             MediaItem it = items.get(i);
@@ -261,6 +368,7 @@ public class HistoryStore {
             if (!it.isDirectory && it.isVideo()) return i;
         }
         return -1;
+            }
     }
 
     /**
@@ -277,7 +385,8 @@ public class HistoryStore {
      *  entry that is part-way (started, not watched). Returns
      *  {uri, positionMs, durationMs} or null. Keys are the stored
      *  credentials-free URIs / file paths. */
-    public synchronized Object[] latestInProgress() {
+    public Object[] latestInProgress() {
+        synchronized (LOCK) {
         JSONObject all = load();
         java.util.Iterator<String> it = all.keys();
         String best = null; long bestT = -1, bestPos = 0, bestDur = 0;
@@ -291,9 +400,40 @@ public class HistoryStore {
             if (t > bestT) { bestT = t; best = k; bestPos = pos; bestDur = dur; }
         }
         return best == null ? null : new Object[]{best, bestPos, bestDur};
+            }
     }
 
-    public synchronized MediaItem lastPlayed(List<MediaItem> items) {
+    /** 4.1.1: every in-progress VIDEO, newest first, as
+     *  {uri, positionMs, durationMs, updatedMs} rows — the single
+     *  source of the in-progress rule for Home "Continue watching"
+     *  (audio never belongs there; a deleted newest file must fall
+     *  back to the next one instead of hiding the section). */
+    public java.util.List<Object[]> inProgressVideos() {
+        synchronized (LOCK) {
+        java.util.List<Object[]> out = new java.util.ArrayList<>();
+        JSONObject all = load();
+        java.util.Iterator<String> it = all.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            JSONObject e = all.optJSONObject(k);
+            if (e == null || watchedEntry(e)) continue;
+            long pos = e.optLong("pos", 0), dur = e.optLong("dur", 0);
+            if (pos <= 0 || dur <= 0 || pos >= dur - finishTail(dur)) continue;
+            String name = k.substring(k.lastIndexOf('/') + 1);
+            if (!new MediaItem(name, k, false, k.startsWith("smb://"), 0).isVideo()) continue;
+            out.add(new Object[]{k, pos, dur, e.optLong("updated", 0)});
+        }
+        java.util.Collections.sort(out, new java.util.Comparator<Object[]>() {
+            @Override public int compare(Object[] a, Object[] b) {
+                return Long.compare((Long) b[3], (Long) a[3]);
+            }
+        });
+        return out;
+        }
+    }
+
+    public MediaItem lastPlayed(List<MediaItem> items) {
+        synchronized (LOCK) {
         if (items == null) return null;
         JSONObject all = load();
         MediaItem best = null;
@@ -306,5 +446,6 @@ public class HistoryStore {
             if (t > bestT) { bestT = t; best = it; }
         }
         return best;
+            }
     }
 }

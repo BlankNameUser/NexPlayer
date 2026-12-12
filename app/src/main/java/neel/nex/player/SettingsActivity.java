@@ -3,6 +3,8 @@ package neel.nex.player;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.EditText;
@@ -12,18 +14,24 @@ import android.widget.TextView;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.SwitchCompat;
+import androidx.core.view.AccessibilityDelegateCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.core.widget.CompoundButtonCompat;
 
 /**
  * Settings — 4.1 redesign (docs/DESIGN_SPEC.md §4.18): grouped cards of
  * rows instead of one long page of radio lists. Every setting from v8
  * onwards is still here and wired to the same Prefs keys:
- *  - Appearance: Theme — White / Dark / Dimm / System (segmented).
+ *  - Appearance: Theme — White / Dark / Dimm / System (segmented),
+ *    Videos tab show/hide (4.1.4).
  *  - Playback: Hardware acceleration, Audio &amp; subtitle language
  *    (both preferred languages in one dialog), Subtitle size, Bold
  *    subtitles, Screen orientation (video).
  *  - Library: Playback history (resume / Up next), Show hidden media
- *    folders (.nomedia, All videos).
+ *    folders (.nomedia, All videos), Clear cache (real measured
+ *    size), Clear history (4.5.0 — see DataWipe; neither touches
+ *    logins, favourites, track memory or settings).
  *  - Network &amp; more: Prefer SMB 1, Permissions &amp; setup (wizard),
  *    Advanced (audio output, network caching, custom libVLC options,
  *    verbose logs — the settings the design has no row for), About.
@@ -32,6 +40,14 @@ import androidx.core.widget.CompoundButtonCompat;
  */
 public class SettingsActivity extends ThemedActivity {
     private Prefs prefs;
+    /** Advanced-dialog free-text fields while the dialog is open, so
+     *  onPause can persist them even if the process dies with the
+     *  dialog up (they also save as typed — see showAdvanced). */
+    private EditText advancedCaching;
+    private EditText advancedCustom;
+    /** 4.5.0: last measured cache size in bytes (-1 = measuring).
+     *  Measured off the UI thread; the row shows the real bytes. */
+    private volatile long cacheBytes = -1;
 
     private static final String[] HW_VALUES = {"full", "decoding", "auto", "disabled"};
     private static final int[] HW_LABELS = {R.string.settings_hw_full, R.string.settings_hw_decoding,
@@ -70,6 +86,16 @@ public class SettingsActivity extends ThemedActivity {
             });
         }
         showTheme(prefs.theme());
+
+        // 4.1.4: show/hide the Videos (All videos) bottom-nav tab.
+        // BottomNav persists it and animates this screen's bar;
+        // Home's search button follows the same choice.
+        switchRow(R.id.rowVideosTab, R.string.settings_videos_tab,
+                R.string.settings_videos_tab_note, prefs.videosTabShown(), new Toggle() {
+            @Override public void set(boolean on) {
+                BottomNav.setVideosTabShown(SettingsActivity.this, on);
+            }
+        });
 
         // Playback.
         valueRow(R.id.rowHw, R.string.settings_hw, 0, new Runnable() {
@@ -119,9 +145,21 @@ public class SettingsActivity extends ThemedActivity {
         });
         // v3.4: All Videos — also list videos in folders that contain a
         // .nomedia file (Android leaves those out).
-        switchRow(R.id.rowNomedia, R.string.settings_nomedia_short, 0,
+        switchRow(R.id.rowNomedia, R.string.settings_nomedia_short, R.string.settings_nomedia_note,
                 prefs.showNomediaVideos(), new Toggle() {
             @Override public void set(boolean on) { prefs.setShowNomediaVideos(on); }
+        });
+        // 4.5.0: Clear cache — value is the real measured size of
+        // the app-owned thumbnail/icon/temp caches (DataWipe).
+        valueRow(R.id.rowClearCache, R.string.v450_clear_cache,
+                R.string.v450_clear_cache_note, new Runnable() {
+            @Override public void run() { confirmClearCache(); }
+        });
+        // 4.5.0: Clear history — resume/watched/Continue watching,
+        // with confirmation; logins/favourites/tracks/settings stay.
+        valueRow(R.id.rowClearHistory, R.string.v450_clear_history,
+                R.string.v450_clear_history_note, new Runnable() {
+            @Override public void run() { confirmClearHistory(); }
         });
 
         // Network & more.
@@ -169,7 +207,8 @@ public class SettingsActivity extends ThemedActivity {
 
     /** Turn an item_setting_row into a switch row. */
     static void switchRow(final View row, int label, int note, boolean on, final Toggle toggle) {
-        ((TextView) row.findViewById(R.id.rowLabel)).setText(label);
+        TextView labelView = row.findViewById(R.id.rowLabel);
+        labelView.setText(label);
         setNote(row, note);
         row.findViewById(R.id.rowValue).setVisibility(View.GONE);
         row.findViewById(R.id.rowChevron).setVisibility(View.GONE);
@@ -185,6 +224,32 @@ public class SettingsActivity extends ThemedActivity {
             @Override public void onClick(View v) {
                 sw.setChecked(!sw.isChecked());
                 toggle.set(sw.isChecked());
+                row.sendAccessibilityEvent(
+                        android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED);
+            }
+        });
+        // TalkBack: the row IS the switch. The visual SwitchCompat is
+        // decorative (not clickable/focusable), so without this the
+        // row was announced as plain text with no on/off state.
+        // Expose the row with the Switch class, checkable + live
+        // checked state, and the label (+ note) as its description;
+        // the child texts step aside so nothing is read twice.
+        String description = labelView.getText().toString();
+        TextView noteView = row.findViewById(R.id.rowNote);
+        if (note != 0 && noteView.getText().length() > 0) {
+            description = description + ". " + noteView.getText();
+        }
+        row.setContentDescription(description);
+        labelView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        noteView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ViewCompat.setAccessibilityDelegate(row, new AccessibilityDelegateCompat() {
+            @Override public void onInitializeAccessibilityNodeInfo(
+                    View host, AccessibilityNodeInfoCompat info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName("android.widget.Switch");
+                info.setCheckable(true);
+                info.setChecked(sw.isChecked());
+                info.setClickable(true);
             }
         });
     }
@@ -213,11 +278,119 @@ public class SettingsActivity extends ThemedActivity {
         setValue(R.id.rowSetup, "");
         setValue(R.id.rowAdvanced, "");
         setValue(R.id.rowAbout, BuildConfig.VERSION_NAME);
+        setValue(R.id.rowClearCache, cacheBytes < 0
+                ? "\u2026" : MediaItem.formatSize(cacheBytes));
+        measureCache();
+    }
+
+    /** 4.5.0: measure the real cache size off the UI thread (the
+     *  thumbnail cache alone can hold thousands of files), then
+     *  show it on the row. */
+    private void measureCache() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final long bytes = DataWipe.cacheSizeBytes(SettingsActivity.this);
+                final int history = DataWipe.historyCount(SettingsActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        cacheBytes = bytes;
+                        setValue(R.id.rowClearCache, MediaItem.formatSize(bytes));
+                        setValue(R.id.rowClearHistory, getString(
+                                R.string.v450_history_entries, history));
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void confirmClearCache() {
+        if (cacheBytes == 0) {
+            android.widget.Toast.makeText(this,
+                    R.string.v450_cache_already_empty,
+                    android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String size = cacheBytes < 0 ? "\u2026" : MediaItem.formatSize(cacheBytes);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.v450_clear_cache)
+                .setMessage(getString(R.string.v450_clear_cache_msg, size))
+                .setPositiveButton(R.string.v450_clear_cache_confirm,
+                        new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(
+                            android.content.DialogInterface d, int which) {
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                final DataWipe.Result r =
+                                        DataWipe.clearCache(SettingsActivity.this);
+                                final long remaining = DataWipe.cacheSizeBytes(
+                                        SettingsActivity.this);
+                                runOnUiThread(new Runnable() {
+                                    @Override public void run() {
+                                        if (isFinishing() || isDestroyed()) return;
+                                        cacheBytes = remaining;
+                                        setValue(R.id.rowClearCache,
+                                                MediaItem.formatSize(remaining));
+                                        android.widget.Toast.makeText(
+                                                SettingsActivity.this,
+                                                getString(R.string.v450_cache_cleared_toast,
+                                                        MediaItem.formatSize(r.bytesFreed)),
+                                                android.widget.Toast.LENGTH_SHORT).show();
+                                    }
+                                });
+                            }
+                        }).start();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void confirmClearHistory() {
+        final int count = DataWipe.historyCount(this);
+        if (count == 0) {
+            android.widget.Toast.makeText(this,
+                    R.string.v450_history_already_empty,
+                    android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.v450_clear_history)
+                .setMessage(getString(R.string.v450_clear_history_msg, count))
+                .setPositiveButton(R.string.v450_clear_history_confirm,
+                        new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(
+                            android.content.DialogInterface d, int which) {
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                final int removed =
+                                        DataWipe.clearHistory(SettingsActivity.this);
+                                runOnUiThread(new Runnable() {
+                                    @Override public void run() {
+                                        if (isFinishing() || isDestroyed()) return;
+                                        setValue(R.id.rowClearHistory, getString(
+                                                R.string.v450_history_entries,
+                                                DataWipe.historyCount(
+                                                        SettingsActivity.this)));
+                                        android.widget.Toast.makeText(
+                                                SettingsActivity.this,
+                                                getString(R.string.v450_history_cleared_toast,
+                                                        removed),
+                                                android.widget.Toast.LENGTH_SHORT).show();
+                                    }
+                                });
+                            }
+                        }).start();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private String langName(String code) {
         int i = indexOf(LANG_VALUES, code, 0);
-        return i == LANG_VALUES.length - 1 ? "Off" : getString(LANG_LABELS[i]);
+        return i == LANG_VALUES.length - 1 ? getString(R.string.settings_lang_off)
+                : getString(LANG_LABELS[i]);
     }
 
     private static int indexOf(String[] values, String v, int fallback) {
@@ -237,7 +410,9 @@ public class SettingsActivity extends ThemedActivity {
             b.setTextColor(on ? ink : quiet);
             b.setTypeface(android.graphics.Typeface.create("sans-serif", on
                     ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL));
-            b.setContentDescription(b.getText() + " theme" + (on ? ", selected" : ""));
+            b.setContentDescription(on
+                    ? getString(R.string.settings_theme_selected, b.getText())
+                    : getString(R.string.settings_theme_name, b.getText()));
         }
     }
 
@@ -278,7 +453,8 @@ public class SettingsActivity extends ThemedActivity {
         for (int i = 0; i < LANG_VALUES.length; i++) {
             RadioButton rb = new RadioButton(this);
             rb.setId(i);
-            rb.setText(i == LANG_VALUES.length - 1 ? "Off" : getString(LANG_LABELS[i]));
+            rb.setText(i == LANG_VALUES.length - 1
+                    ? getString(R.string.settings_lang_off) : getString(LANG_LABELS[i]));
             rb.setTextSize(15);
             rb.setTextColor(Themes.color(this, R.attr.nexText));
             rb.setMinHeight(Math.round(44 * getResources().getDisplayMetrics().density));
@@ -298,6 +474,25 @@ public class SettingsActivity extends ThemedActivity {
         etCaching.setText(String.valueOf(prefs.networkCachingMs()));
         final EditText etCustomVlc = v.findViewById(R.id.etCustomVlc);
         etCustomVlc.setText(prefs.customVlcOptions());
+        advancedCaching = etCaching;
+        advancedCustom = etCustomVlc;
+        // Save as typed: these fields used to persist only when the
+        // dialog was dismissed, so a process death (or the system
+        // killing the app behind the dialog) lost the edit. Every
+        // change now goes to Prefs immediately; onPause re-saves as
+        // a belt-and-braces measure.
+        etCaching.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) { saveCaching(s); }
+        });
+        etCustomVlc.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                prefs.setCustomVlcOptions(s == null ? "" : s.toString());
+            }
+        });
         switchRow(v.findViewById(R.id.rowVerbose), R.string.settings_verbose, R.string.settings_verbose_note,
                 prefs.verboseLogs(), new Toggle() {
             @Override public void set(boolean on) {
@@ -313,14 +508,36 @@ public class SettingsActivity extends ThemedActivity {
                 .setPositiveButton(android.R.string.ok, null)
                 .setOnDismissListener(d -> {
                     // Persist the free-text fields however the dialog closes.
-                    try {
-                        String t = etCaching.getText().toString().trim();
-                        if (!t.isEmpty()) prefs.setNetworkCachingMs(Integer.parseInt(t));
-                    } catch (Exception ignored) {
-                        // Not a number — keep the old value.
-                    }
+                    saveCaching(etCaching.getText());
                     prefs.setCustomVlcOptions(etCustomVlc.getText().toString());
+                    advancedCaching = null;
+                    advancedCustom = null;
                 })
                 .show();
+    }
+
+    private void saveCaching(CharSequence text) {
+        try {
+            String t = text == null ? "" : text.toString().trim();
+            if (!t.isEmpty()) prefs.setNetworkCachingMs(Integer.parseInt(t));
+        } catch (Exception ignored) {
+            // Not a number (yet) — keep the last valid value.
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // 4.5.0: cache size / history count are live values.
+        if (prefs != null) refresh();
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        // Advanced dialog still open when we leave: persist its
+        // fields now, not only on dismiss.
+        if (advancedCaching != null) saveCaching(advancedCaching.getText());
+        if (advancedCustom != null) {
+            prefs.setCustomVlcOptions(advancedCustom.getText().toString());
+        }
     }
 }

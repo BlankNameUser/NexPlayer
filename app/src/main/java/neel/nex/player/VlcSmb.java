@@ -304,6 +304,10 @@ public class VlcSmb {
     // time and these are never shared between browses.
     private static volatile String pendingUser = "";
     private static volatile String pendingPass = "";
+    /** 4.5.0: normalised host the pending credentials belong to,
+     *  so forgetting that host mid-browse can drop them (and only
+     *  them) before the native dialog is answered. */
+    private static volatile String pendingHost = "";
     /** The native dialog has been answered once in this browse. The
      *  native modules re-raise the dialog after a denial (smb2.c /
      *  dsm access.c retry loop); answering the same credentials again
@@ -391,6 +395,7 @@ public class VlcSmb {
         lastDialogError = "";
         pendingUser = user == null ? "" : user;
         pendingPass = pass == null ? "" : pass;
+        pendingHost = DataWipe.normalizeHost(smbUri);
         dialogAnswered = false;
 
         LibVLC lib = lib(ctx);
@@ -496,6 +501,7 @@ public class VlcSmb {
             }
             pendingUser = "";
             pendingPass = "";
+            pendingHost = "";
         }
     }
 
@@ -529,11 +535,13 @@ public class VlcSmb {
                                                      String user, String pass) {
         pendingUser = user == null ? "" : user;
         pendingPass = pass == null ? "" : pass;
+        pendingHost = DataWipe.normalizeHost(uri);
         dialogAnswered = false;
         LibVLC lib = lib(ctx);
         if (lib == null) {
             pendingUser = "";
             pendingPass = "";
+            pendingHost = "";
             return null;
         }
         String playUri = uri;
@@ -580,6 +588,7 @@ public class VlcSmb {
             try { if (media != null) media.release(); } catch (Exception ignored) {}
             pendingUser = "";
             pendingPass = "";
+            pendingHost = "";
         }
     }
 
@@ -592,6 +601,76 @@ public class VlcSmb {
             if (it.isDirectory) out.add(it.name);
         }
         return out;
+    }
+
+    /** 4.5.0: delete libVLC's stored credential for these hosts
+     *  (forget a server / proven auth failure, see DataWipe) from
+     *  the keystore file buildBrowseOptions points libVLC at.
+     *  The file is one entry per line,
+     *  "{protocol:BASE64,user:BASE64,server:BASE64,…}:SECRET_BASE64"
+     *  (modules/keystore/file.c) — file_crypt encrypts only the
+     *  secret, the key values are plain base64, so this host's
+     *  SMB lines can be dropped and every other line kept
+     *  byte-identical, with no change to browsing/playback for
+     *  any other host. The rewrite holds the same exclusive file
+     *  lock libVLC itself takes (flock in file_open), so it can
+     *  never interleave with a native store/find. Returns entries
+     *  removed; 0 when no keystore file/entry exists. */
+    public static int forgetStoredCredential(Context ctx,
+                                             java.util.Set<String> normalizedHosts) {
+        if (ctx == null || normalizedHosts == null || normalizedHosts.isEmpty()) {
+            return 0;
+        }
+        // A browse of this host still in flight must not answer
+        // the native dialog with the forgotten login afterwards.
+        if (normalizedHosts.contains(pendingHost)) {
+            pendingUser = "";
+            pendingPass = "";
+        }
+        lastError = "";
+        lastNativeDiagnosis = "";
+        lastDialogError = "";
+        File file = new File(ctx.getApplicationContext()
+                .getDir("keystore", Context.MODE_PRIVATE), "file");
+        if (!file.isFile()) return 0;
+        java.io.RandomAccessFile raf = null;
+        java.nio.channels.FileLock lock = null;
+        try {
+            raf = new java.io.RandomAccessFile(file, "rw");
+            lock = raf.getChannel().lock();
+            long len = raf.length();
+            if (len <= 0 || len > 1024 * 1024) return 0;
+            byte[] raw = new byte[(int) len];
+            raf.readFully(raw);
+            String text = new String(raw, "UTF-8");
+            StringBuilder kept = new StringBuilder(text.length());
+            int removed = 0;
+            int start = 0;
+            while (start < text.length()) {
+                int nl = text.indexOf('\n', start);
+                int end = nl < 0 ? text.length() : nl + 1;
+                String line = text.substring(start, end);
+                if (DataWipe.keystoreLineMatches(line, normalizedHosts)) {
+                    removed++;
+                } else {
+                    kept.append(line);
+                }
+                start = end;
+            }
+            if (removed == 0) return 0;
+            byte[] out = kept.toString().getBytes("UTF-8");
+            raf.seek(0);
+            raf.write(out);
+            raf.setLength(out.length);
+            raf.getChannel().force(true);
+            return removed;
+        } catch (Exception e) {
+            NexLog.survived("forget libVLC keystore credential", e);
+            return 0;
+        } finally {
+            try { if (lock != null) lock.release(); } catch (Exception ignored) {}
+            try { if (raf != null) raf.close(); } catch (Exception ignored) {}
+        }
     }
 
     private static String lastSegment(String uri) {

@@ -75,7 +75,7 @@
     <string name="smb_scan">Scan again</string>
     <string name="smb_scanning">Scanning your network for SMB servers…</string>
     <string name="smb_manual">Or add it manually</string>
-    <string name="smb_host_hint">e.g. 192.168.1.20</string>
+    <string name="smb_host_hint">IP address or host name</string>
     <string name="smb_share_hint">Blank = auto-detect</string>
     <string name="smb_user_hint">Optional</string>
     <string name="smb_pass_hint">Optional</string>
@@ -256,6 +256,7 @@
     <string name="settings_home_recent">Recently added on Home</string>
     <string name="settings_home_recent_note">Newest videos on the Home screen</string>
     <string name="settings_nomedia_short">Show hidden media folders</string>
+    <string name="settings_nomedia_note">Also shows dot folders (.folder) while browsing</string>
     <string name="settings_smb1_short_note">For old servers</string>
     <string name="settings_about_row">About NexPlayer</string>
     <string name="settings_apply_note">Changes apply to the next video you play.</string>
@@ -379,5 +380,90 @@
     <plurals name="n_files">
         <item quantity="one">%d file</item>
         <item quantity="other">%d files</item>
+    </plurals>
+
+    <!-- 4.1 fixes: update check, jelly nav, frosted audio, a11y, setup -->
+    <string name="nav_tab_selected">%1$s, selected</string>
+    <string name="nav_local_network_title">Local Network</string>
+    <string name="about_version">Version %1$s (%2$d)</string>
+    <string name="about_version_unknown">unknown</string>
+    <string name="about_log_subject">NexPlayer debug log</string>
+    <string name="about_log_share_failed">Couldn\'t share the log</string>
+    <string name="about_update_checking">Checking…</string>
+    <string name="about_update_up_to_date">Up to date (%1$s)</string>
+    <string name="about_update_available">%1$s available</string>
+    <string name="about_update_available_msg">NexPlayer %1$s is available (you have %2$s). Tap Open release page to download the new APK, then open it from a folder NexPlayer can reach to install it.</string>
+    <string name="about_update_open_release">Open release page</string>
+    <string name="about_update_failed">Check failed — tap to retry</string>
+    <string name="about_update_failed_msg">Couldn\'t check for updates. Check your internet connection and try again.</string>
+    <string name="audio_back">Back</string>
+    <string name="audio_album_art">Album art</string>
+    <string name="audio_previous_track">Previous track</string>
+    <string name="audio_next_track">Next track</string>
+    <string name="audio_play">Play</string>
+    <string name="audio_pause">Pause</string>
+    <string name="audio_stop">Stop</string>
+    <string name="audio_engine_failed">Could not start the audio engine: %1$s</string>
+    <string name="audio_engine_unknown">unknown error</string>
+    <string name="settings_lang_off">Off</string>
+    <string name="settings_theme_selected">%1$s theme, selected</string>
+    <string name="settings_theme_name">%1$s theme</string>
+    <string name="perm_selected">%1$s, selected</string>
+    <string name="perm_all_files_hint">Allow all file access, then come back and press Continue</string>
+    <string name="perm_skip_title">Skip setup?</string>
+    <string name="perm_skip_msg">Without storage access or a server, Home will have nothing to show yet. You can add a server from Home, or grant access later in Settings › Permissions &amp; setup.</string>
+    <string name="perm_skip_go_home">Go to Home</string>
+    <string name="perm_skip_stay">Stay here</string>
+    <string name="smb_show_password">Show password</string>
+    <string name="smb_password_hint_case">Type it exactly — passwords are case-sensitive.</string>
+    <string name="smb_sign_in_title">Sign in to %1$s</string>
+    <string name="smb_sign_in_msg">This server needs a username and password.</string>
+    <string name="smb_guest">Guest</string>
+    <string name="smb_sign_in">Sign in</string>
+    <string name="smb_details">Details</string>
+    <string name="smb_scanning_cd">Scanning</string>
+    <string name="smb_back">Back</string>
+    <string name="wizard_close">Close</string>
+    <string name="wizard_back">Back</string>
+    <string name="wizard_next">Next</string>
+    <string name="wizard_done">Done</string>
+    <string name="wizard_step_of">Step %1$d of 3 — %2$s</string>
+    <string name="wizard_step_storage">Storage</string>
+    <string name="wizard_step_smb">SMB User Mode</string>
+    <string name="wizard_step_usb">USB / OTG</string>
+    <string name="wizard_open_settings_failed">Could not open Settings on this device.</string>
+    <string name="wizard_granted">granted</string>
+    <string name="wizard_not_granted">not granted</string>
+    <string name="wizard_all_files_state">All-files access: %1$s</string>
+    <string name="wizard_media_state">Media access: %1$s</string>
+    <string name="wizard_storage_covers">Storage access covers internal storage and USB drives.</string>
+    <string name="wizard_smb_not_setup">SMB User Mode is not set up yet.\nSet it up to play from a network share (router / NAS).</string>
+    <string name="wizard_smb_saved">Saved SMB servers:\n%1$s</string>
+    <string name="wizard_smb_guest_user">(guest)</string>
+    <string name="wizard_usb_attached">USB devices attached: %1$s</string>
+    <string name="wizard_usb_mounted">Mounted USB storage: %1$s</string>
+    <string name="wizard_none">none</string>
+    <string name="wizard_usb_unmounted_note">A USB device is attached but Android has not mounted it as storage. Unplug it and plug it back in firmly, try another port or adapter, and check the TV\'s USB settings. Encrypted drives cannot be opened.</string>
+    <string name="wizard_all_files_already">All-files access is already granted</string>
+    <string name="wizard_all_files_come_back">Allow all file access, then come back here</string>
+    <string name="wizard_media_already">Media access is already granted</string>
+    <string name="about_app_icon">NexPlayer icon</string>
+
+    <string name="smb_saved_login_for">Saved login for %1$s.</string>
+    <string name="smb_forget_login">Forget login</string>
+    <string name="smb_saved_login_forgotten">Saved login forgotten for %1$s.</string>
+    <string name="smb_sign_in_different">Sign in as different user</string>
+    <string name="smb_shares_on">Shares on %1$s…</string>
+    <string name="smb_something_wrong">Something went wrong — please try again.</string>
+    <string name="smb_tap_share">Tap a share to open it.</string>
+    <string name="smb_no_shares_on">No shares found on %1$s — check the username and password, or add the share manually below.</string>
+    <string name="smb_share_name_hint">Share name (e.g. Movies)</string>
+    <string name="smb_share_name_note">This server does not list its shares. Type the share name to open it directly — it will be remembered for this server.</string>
+    <string name="smb_open_share_on">Open a share on %1$s</string>
+    <string name="smb_open">Open</string>
+    <string name="smb_enter_host">Enter a server IP or name</string>
+    <plurals name="smb_servers_found">
+        <item quantity="one">%d server found — tap one to see its shares.</item>
+        <item quantity="other">%d servers found — tap one to see its shares.</item>
     </plurals>
 </resources>

@@ -45,6 +45,9 @@ public class TrackPrefs {
      *  "updated" timestamp, are dropped on save. */
     private static final int MAX_ENTRIES = 1000;
 
+    /** One lock for every instance (see HistoryStore.LOCK). */
+    private static final Object LOCK = new Object();
+
     private final Prefs prefs;
 
     /** In-memory cache, same pattern as HistoryStore: the JSON is
@@ -118,9 +121,23 @@ public class TrackPrefs {
         } catch (Exception ignored) {}
     }
 
+    /** KeyMigrator only: deep copy + whole-store write through
+     *  save(), so cap + backup hold for a rename/move rewrite. */
+    JSONObject loadCopy() {
+        synchronized (LOCK) {
+            try { return new JSONObject(load().toString()); }
+            catch (Exception e) { return new JSONObject(); }
+        }
+    }
+
+    void replaceAll(JSONObject o) {
+        synchronized (LOCK) { if (o != null) save(o); }
+    }
+
     /** Stored audio track name for this file, VALUE_OFF, or null if
      *  the user never picked an audio track for it. */
-    public synchronized String getAudio(String fileKey) {
+    public String getAudio(String fileKey) {
+        synchronized (LOCK) {
         if (fileKey == null || fileKey.isEmpty()) return null;
         try {
             JSONObject e = load().optJSONObject(fileKey);
@@ -129,11 +146,13 @@ public class TrackPrefs {
         } catch (Exception e) {
             return null;
         }
+            }
     }
 
     /** Stored subtitle track name for this file, VALUE_OFF, or null
      *  if the user never picked a subtitle track for it. */
-    public synchronized String getSub(String fileKey) {
+    public String getSub(String fileKey) {
+        synchronized (LOCK) {
         if (fileKey == null || fileKey.isEmpty()) return null;
         try {
             JSONObject e = load().optJSONObject(fileKey);
@@ -142,11 +161,13 @@ public class TrackPrefs {
         } catch (Exception e) {
             return null;
         }
+            }
     }
 
     /** Remember an audio track name (or VALUE_OFF) for this file.
      *  A stored subtitle choice for the same file is kept. */
-    public synchronized void setAudio(String fileKey, String trackName) {
+    public void setAudio(String fileKey, String trackName) {
+        synchronized (LOCK) {
         if (fileKey == null || fileKey.isEmpty()) return;
         if (trackName == null) return;
         try {
@@ -158,11 +179,13 @@ public class TrackPrefs {
             all.put(fileKey, e);
             save(all);
         } catch (Exception e) { NexLog.survived("save file audio choice", e); }
+            }
     }
 
     /** Remember a subtitle track name (or VALUE_OFF) for this file.
      *  A stored audio choice for the same file is kept. */
-    public synchronized void setSub(String fileKey, String trackName) {
+    public void setSub(String fileKey, String trackName) {
+        synchronized (LOCK) {
         if (fileKey == null || fileKey.isEmpty()) return;
         if (trackName == null) return;
         try {
@@ -174,5 +197,50 @@ public class TrackPrefs {
             all.put(fileKey, e);
             save(all);
         } catch (Exception e) { NexLog.survived("save file subtitle choice", e); }
+            }
     }
+
+    /** 4.5.0: drop every entry whose key matches (forget-a-server
+     *  total wipe, see DataWipe) in one load/save through save(),
+     *  so the 1,000 cap and locking hold exactly as for a track
+     *  pick. The backup is scrubbed of the same keys afterwards —
+     *  save() backs up the pre-purge string, and a purged entry
+     *  must never resurrect from that copy. Returns removed. */
+    public int purgeMatching(DataWipe.KeyMatcher matcher) {
+        synchronized (LOCK) {
+            if (matcher == null) return 0;
+            try {
+                JSONObject all = load();
+                int removed = removeMatching(all, matcher);
+                save(all);
+                prefs.setTrackPrefsJsonBak(scrubBackup(prefs.trackPrefsJsonBak(), matcher));
+                return removed;
+            } catch (Exception e) {
+                NexLog.survived("purge track prefs", e);
+                return 0;
+            }
+        }
+    }
+
+    private static int removeMatching(JSONObject all, DataWipe.KeyMatcher matcher) {
+        java.util.List<String> drop = new java.util.ArrayList<>();
+        java.util.Iterator<String> it = all.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            if (matcher.matches(k)) drop.add(k);
+        }
+        for (String k : drop) all.remove(k);
+        return drop.size();
+    }
+
+    private static String scrubBackup(String bak, DataWipe.KeyMatcher matcher) {
+        try {
+            JSONObject o = new JSONObject(bak == null ? "{}" : bak);
+            removeMatching(o, matcher);
+            return o.toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
 }

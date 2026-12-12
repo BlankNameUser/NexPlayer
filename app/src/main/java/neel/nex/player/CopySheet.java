@@ -38,6 +38,21 @@ final class CopySheet {
     private boolean hidden, dismissed;
     /** First progress sample, for the average speed. */
     private long firstAt = -1, firstBytes;
+    /** When the clock was paused for a conflict dialog (0 = running).
+     *  Dialog wait is not transfer time: counting it made the speed
+     *  (and ETA) sag after every conflict answer. */
+    private long pausedAt = 0;
+
+    void pauseClock() {
+        if (pausedAt == 0) pausedAt = SystemClock.elapsedRealtime();
+    }
+
+    void resumeClock() {
+        if (pausedAt == 0) return;
+        long waited = SystemClock.elapsedRealtime() - pausedAt;
+        pausedAt = 0;
+        if (firstAt >= 0) firstAt += waited;
+    }
 
     CopySheet(Activity a, String titleText, boolean move, final Runnable onCancel) {
         this.a = a;

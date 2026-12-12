@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 4.1: audio player play/pause, 72dp #0084FF circle (design §4.17). -->
+<!-- 4.5.1: ripple masked to the circle, no square corner spill.
+      4.1: audio player play/pause, 72dp #0084FF circle (design §4.17). -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#33FFFFFF">
+    <item android:id="@android:id/mask"><shape android:shape="oval"><solid android:color="#FFFFFF"/></shape></item>
     <item><shape android:shape="oval"><solid android:color="@color/nex_blue"/></shape></item>
 </ripple>

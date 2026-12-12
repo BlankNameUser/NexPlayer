@@ -6,7 +6,7 @@
     android:layout_width="match_parent" android:layout_height="56dp"
     android:orientation="horizontal" android:gravity="center_vertical"
     android:background="@drawable/header_divider_bottom"
-    android:foreground="?attr/selectableItemBackground"
+    android:foreground="@drawable/ripple_r12"
     android:paddingStart="16dp" android:paddingEnd="12dp"
     android:clickable="true" android:focusable="true">
     <ImageView android:id="@+id/itemThumb"

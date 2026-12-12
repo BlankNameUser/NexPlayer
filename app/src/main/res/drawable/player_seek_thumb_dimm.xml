@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dimm player seek thumb: 18dp coral pink with a 2dp white ring. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <size android:width="18dp" android:height="18dp"/>
+    <solid android:color="@color/dimm_coral"/>
+    <stroke android:width="2dp" android:color="#FFFFFF"/>
+</shape>

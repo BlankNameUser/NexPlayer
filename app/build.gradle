@@ -30,8 +30,8 @@ android {
         // per-file pick > per-folder pick > global preferred-
         // language default; a stored name missing in the file falls
         // through to the next level.
-        versionCode 43
-        versionName '4.0.3'
+        versionCode 50
+        versionName '4.5.1'
         // libVLC AAR ships native libs for arm64-v8a, armeabi-v7a, x86, x86_64.
         // Ship only the two ARM ABIs to keep the APK lean on phones/TVs.
         ndk {

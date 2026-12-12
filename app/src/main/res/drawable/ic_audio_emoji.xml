@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1.4: 🎵 silhouette (single eighth note: one head, stem and
+     flag) — the fallback small icon / tile glyph when a device has
+     no colour emoji font to render 🎵 itself (see AudioEmojiIcon).
+     Deliberately NOT the old beamed double note (ic_audio), so the
+     notification / QS media card never shows that glyph again.
+     White fill: small icons are alpha-masked and tinted by the
+     system, and the tile fallback tints it white explicitly. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M10.6,3.4 L12.4,3.4 L12.4,16.9 L10.6,16.9 Z
+            M12.4,3.4 C15.4,3.9 18.2,5.8 19.8,9.2 C18.0,6.9 15.4,5.8 12.4,5.7 Z
+            M4.2,16.9 a3.4,2.7 0 1,0 6.8,0 a3.4,2.7 0 1,0 -6.8,0 Z"/>
+</vector>

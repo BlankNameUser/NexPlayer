@@ -9,7 +9,9 @@
        · Sleep timer · … · Next episode pill.
      Unchanged from v7 (see PlayerActivity): the video never moves —
      VLCVideoLayout is edge to edge and VideoHelper owns BOTH video and
-     subtitle surfaces inside it (no other surface may sit over it);
+     subtitle surfaces inside it (no other SURFACE may sit over it;
+     the returnFrame ImageView is a plain retained-frame overlay
+     below the controls, shown only while background-paused);
      tapOverlay handles single tap (controls) and double-tap seeks;
      tvCenterChip shows "-10s (16:14)" style feedback; btnLock is the
      unlock button while locked; vPortraitCover hides the portrait
@@ -28,6 +30,19 @@
         android:layout_alignParentStart="true" android:layout_alignParentEnd="true"
         android:background="#000000"/>
 
+    <!-- 4.1.2 Fix 4: retained frozen frame shown on return from
+         Home/lock so the paused scene is instant and black-free
+         while the real frame redraws underneath. Below tapOverlay
+         and all controls; never clickable. -->
+    <ImageView android:id="@+id/returnFrame"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:layout_alignParentTop="true" android:layout_alignParentBottom="true"
+        android:layout_alignParentStart="true" android:layout_alignParentEnd="true"
+        android:background="#000000" android:scaleType="fitCenter"
+        android:clickable="false" android:focusable="false"
+        android:importantForAccessibility="no"
+        android:visibility="gone"/>
+
     <View android:id="@+id/tapOverlay"
         android:layout_width="match_parent" android:layout_height="match_parent"
         android:layout_alignParentTop="true" android:layout_alignParentBottom="true"
@@ -41,7 +56,7 @@
         android:background="@drawable/player_scrim_top"
         android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="12dp">
         <ImageButton android:id="@+id/btnPlayerBack" style="@style/NexPlayerIcon"
-            android:src="@drawable/ic_back" android:contentDescription="Back"/>
+            android:src="@drawable/ic_back" android:contentDescription="@string/player_back"/>
         <LinearLayout android:layout_width="0dp" android:layout_height="44dp"
             android:layout_weight="1" android:layout_marginStart="6dp" android:layout_marginEnd="6dp"
             android:orientation="vertical" android:gravity="center_vertical">
@@ -55,10 +70,10 @@
                 android:maxLines="1" android:ellipsize="end" android:visibility="gone"/>
         </LinearLayout>
         <ImageButton android:id="@+id/btnSubtitles" style="@style/NexPlayerIcon"
-            android:src="@drawable/ic_audio_subtitles" android:contentDescription="Audio and subtitles"/>
+            android:src="@drawable/ic_audio_subtitles" android:contentDescription="@string/player_audio_subtitles"/>
         <ImageButton android:id="@+id/btnMore" style="@style/NexPlayerIcon"
             android:layout_marginStart="6dp"
-            android:src="@drawable/ic_more" android:contentDescription="More options"/>
+            android:src="@drawable/ic_more" android:contentDescription="@string/player_more_options"/>
     </LinearLayout>
 
     <!-- Centre: back N s · play/pause · forward N s (N from Settings) -->
@@ -68,9 +83,9 @@
         android:orientation="horizontal" android:gravity="center_vertical">
         <FrameLayout android:id="@+id/btnRewind10"
             android:layout_width="52dp" android:layout_height="52dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/ripple_white_oval"
             android:clickable="true" android:focusable="true"
-            android:contentDescription="Back 10 seconds">
+            android:contentDescription="@string/player_back_seconds">
             <ImageView android:layout_width="40dp" android:layout_height="40dp"
                 android:layout_gravity="center"
                 android:src="@drawable/ic_replay_arrow" android:importantForAccessibility="no"/>
@@ -85,12 +100,12 @@
             android:layout_marginStart="56dp" android:layout_marginEnd="56dp"
             android:background="@drawable/player_play_ring"
             android:src="@drawable/ic_pause" android:padding="19dp" android:scaleType="fitCenter"
-            android:contentDescription="Play or pause"/>
+            android:contentDescription="@string/player_play_pause"/>
         <FrameLayout android:id="@+id/btnForward10"
             android:layout_width="52dp" android:layout_height="52dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/ripple_white_oval"
             android:clickable="true" android:focusable="true"
-            android:contentDescription="Forward 10 seconds">
+            android:contentDescription="@string/player_forward_seconds">
             <ImageView android:layout_width="40dp" android:layout_height="40dp"
                 android:layout_gravity="center"
                 android:src="@drawable/ic_forward_arrow" android:importantForAccessibility="no"/>
@@ -120,7 +135,7 @@
         android:background="@drawable/player_play_ring"
         android:src="@drawable/ic_lock" android:padding="22dp" android:scaleType="fitCenter"
         android:visibility="gone"
-        android:contentDescription="Unlock controls"/>
+        android:contentDescription="@string/player_unlock_controls"/>
 
     <!-- Bottom: seek row + tools row -->
     <LinearLayout android:id="@+id/controls"
@@ -135,7 +150,7 @@
             <TextView android:id="@+id/tvTimeCurrent"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:minWidth="44dp"
-                android:text="0:00" android:textSize="13sp" android:textColor="#FFFFFF"
+                android:text="@string/player_time_zero" android:textSize="13sp" android:textColor="#FFFFFF"
                 android:fontFamily="sans-serif-medium"/>
             <SeekBar android:id="@+id/seekBar"
                 android:layout_width="0dp" android:layout_height="32dp" android:layout_weight="1"
@@ -147,30 +162,30 @@
             <TextView android:id="@+id/tvTimeTotal"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:minWidth="44dp" android:gravity="end"
-                android:text="0:00" android:textSize="13sp" android:textColor="#FFFFFF"
+                android:text="@string/player_time_zero" android:textSize="13sp" android:textColor="#FFFFFF"
                 android:fontFamily="sans-serif-medium"/>
         </LinearLayout>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:orientation="horizontal" android:gravity="center_vertical">
             <TextView android:id="@+id/btnLockTool" style="@style/NexPlayerTool"
-                android:drawableStart="@drawable/ic_lock" android:contentDescription="Lock controls"/>
+                android:drawableStart="@drawable/ic_lock" android:contentDescription="@string/player_lock_controls"/>
             <TextView android:id="@+id/btnAspect" style="@style/NexPlayerTool"
                 android:layout_marginStart="4dp"
-                android:drawableStart="@drawable/ic_aspect" android:text="Fit"
-                android:contentDescription="Aspect ratio"/>
+                android:drawableStart="@drawable/ic_aspect" android:text="@string/player_aspect_fit"
+                android:contentDescription="@string/player_aspect_ratio"/>
             <TextView android:id="@+id/btnSpeed" style="@style/NexPlayerTool"
                 android:layout_marginStart="4dp"
-                android:drawableStart="@drawable/ic_speed" android:text="1.0×"
-                android:contentDescription="Playback speed"/>
+                android:drawableStart="@drawable/ic_speed" android:text="@string/player_speed_initial"
+                android:contentDescription="@string/player_playback_speed"/>
             <TextView android:id="@+id/btnSleep" style="@style/NexPlayerTool"
                 android:layout_marginStart="4dp"
                 android:drawableStart="@drawable/ic_timer"
-                android:contentDescription="Sleep timer"/>
+                android:contentDescription="@string/player_sleep_timer"/>
             <TextView android:id="@+id/btnRotate" style="@style/NexPlayerTool"
                 android:layout_marginStart="4dp"
                 android:drawableStart="@drawable/ic_screen_rotation"
-                android:contentDescription="Rotate screen"/>
+                android:contentDescription="@string/player_rotate_screen"/>
             <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
             <TextView android:id="@+id/btnNextEpisode"
                 android:layout_width="wrap_content" android:layout_height="36dp"
@@ -179,7 +194,7 @@
                 android:paddingStart="12dp" android:paddingEnd="14dp"
                 android:drawableStart="@drawable/ic_skip_next" android:drawablePadding="6dp"
                 app:drawableTint="#FFFFFF"
-                android:text="Next episode" android:textSize="13sp" android:textStyle="bold"
+                android:text="@string/player_next_episode" android:textSize="13sp" android:textStyle="bold"
                 android:textColor="#FFFFFF"
                 android:clickable="true" android:focusable="true"
                 android:visibility="gone"/>

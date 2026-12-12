@@ -1,20 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v1.2: FileProvider paths for handing a downloaded APK to the
-     system installer. Only the apk-install subfolders are exposed —
-     nothing else in the cache, external files, or anywhere else.
-     v1.4: the download first lands in the app-private external
-     Downloads dir (Download/apk-install/), which needs no storage
-     permission; the cache subfolder stays as the last fallback. -->
+<!-- FileProvider paths — audited 4.1, only what a real flow needs:
+     - cache/apk-install: APK staging (ApkInstaller.stagingDir, first choice)
+     - external-files Download/apk-install: APK staging fallback / download
+     - cache/shared-log: About > Share debug log (a copy made on tap)
+     - external storage root + /storage: Share of a file/folder the
+       user picked, on internal storage (external-path) or a USB/SD
+       volume (root-path storage/ — volume names are not known ahead
+       of time, so this cannot be narrowed statically; both are kept
+       because canonical paths differ across devices).
+     Nothing else: not the cache root, not the files dir, not "/".
+     The provider is not exported; another app can read a file ONLY
+     through the per-URI grant on the intent the user started
+     (FLAG_GRANT_READ_URI_PERMISSION / installer grant). -->
 <paths>
     <cache-path name="apk-install" path="apk-install/" />
     <external-files-path name="apk-downloads" path="Download/apk-install/" />
-    <!-- 4.1: About › Share debug log. A COPY of cache/vlc.log is made
-         here only when the user taps Share; nothing else is exposed. -->
     <cache-path name="shared-log" path="shared-log/" />
-    <!-- 4.1: ⋮ › Share for files on this phone (internal storage and
-         USB/SD volumes under /storage). The provider is not exported:
-         a file is readable by another app ONLY for the one share the
-         user started (FLAG_GRANT_READ_URI_PERMISSION on that intent). -->
     <external-path name="shared-media" path="." />
     <root-path name="shared-volumes" path="storage/" />
 </paths>

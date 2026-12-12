@@ -30,9 +30,9 @@ import java.util.List;
  *  it falls back to a folder walk with no practical depth limit.
  *
  *  The catalogue leaves out folders holding a .nomedia file. With
- *  the "Show videos in hidden media folders" setting on, the walk is
- *  used instead — it lists those too, at the cost of reading every
- *  folder.
+ *  the "Show hidden media folders" setting on, the walk is used
+ *  instead — it lists those, and dot folders/files too, at the cost
+ *  of reading every folder.
  *
  *  Runs on a background thread — never call it on the UI thread. */
 final class VideoIndex {
@@ -55,10 +55,15 @@ final class VideoIndex {
     }
 
     static List<MediaItem> allVideos(Context ctx) {
-        File root = Environment.getExternalStorageDirectory();
-        List<Entry> found = new Prefs(ctx).showNomediaVideos()
-                ? null : queryMediaStore(ctx, root);
-        if (found == null) found = walk(root);
+        File root = new File(BottomNav.primaryStorageRoot(ctx));
+        // 4.1 bug 2: with "Show hidden media folders" on, the walk
+        // runs AND includes dot folders/files (before, the walk
+        // still skipped every dot-name, so .folder never showed
+        // anywhere). With it off, MediaStore answers; if that query
+        // fails, the fallback walk keeps dot-names hidden.
+        boolean showHidden = new Prefs(ctx).showNomediaVideos();
+        List<Entry> found = showHidden ? null : queryMediaStore(ctx, root);
+        if (found == null) found = walk(root, showHidden);
         sortNewestFirst(found);
         List<MediaItem> out = new ArrayList<>(found.size());
         for (Entry e : found) out.add(e.item);
@@ -134,26 +139,33 @@ final class VideoIndex {
     /** Under internal storage and not inside a hidden (dot) folder
      *  or a hidden file — the same scope the folder walk had. */
     static boolean isListable(String path, String rootPrefix) {
+        return isListable(path, rootPrefix, false);
+    }
+
+    /** As above; with the hidden-folders setting on, dot folders
+     *  and dot files count as listable too. */
+    static boolean isListable(String path, String rootPrefix, boolean showHidden) {
         if (path == null || !path.startsWith(rootPrefix)) return false;
+        if (showHidden) return true;
         return !path.substring(rootPrefix.length()).startsWith(".")
                 && !path.contains("/.");
     }
 
-    private static List<Entry> walk(File root) {
+    private static List<Entry> walk(File root, boolean showHidden) {
         List<Entry> out = new ArrayList<>();
-        walk(root, out, 0);
+        walk(root, out, 0, showHidden);
         return out;
     }
 
-    private static void walk(File dir, List<Entry> out, int depth) {
+    private static void walk(File dir, List<Entry> out, int depth, boolean showHidden) {
         if (dir == null || depth > WALK_MAX_DEPTH || out.size() >= WALK_MAX_FILES) return;
         File[] files = dir.listFiles();
         if (files == null) return;
         for (File f : files) {
             if (out.size() >= WALK_MAX_FILES) return;
-            if (f.getName().startsWith(".")) continue;
+            if (!showHidden && f.getName().startsWith(".")) continue;
             if (f.isDirectory()) {
-                walk(f, out, depth + 1);
+                walk(f, out, depth + 1, showHidden);
             } else {
                 MediaItem m = new MediaItem(f.getName(), f.getAbsolutePath(), false, false, f.length());
                 if (m.isVideo()) out.add(new Entry(m, f.lastModified()));

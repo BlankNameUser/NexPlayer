@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: strings for the browser / home / adapter surfaces, split out
+     of the code (they were hardcoded literals). Kept in their own file
+     so parallel work on strings.xml cannot clash with these. -->
+<resources>
+    <!-- Browser header / toolbar -->
+    <string name="browser_back">Back</string>
+    <string name="browser_search_videos">Search videos</string>
+    <string name="browser_grid_view">Grid view</string>
+    <string name="browser_list_view">List view</string>
+    <string name="browser_pin_home">Pin to home</string>
+    <string name="browser_unpin_home">Remove from favorites</string>
+    <string name="browser_added_favorite">Added to favorites</string>
+    <string name="browser_removed_favorite">Removed from favorites</string>
+    <string name="browser_exit_selection">Exit selection</string>
+    <string name="browser_clear_search">Clear search</string>
+    <string name="browser_nothing_here">Nothing here yet</string>
+    <string name="browser_sign_in">Sign in</string>
+    <string name="browser_details">Details</string>
+    <string name="browser_usb_removed">USB storage removed</string>
+    <string name="browser_listing_failed">Something went wrong — please try again.</string>
+    <string name="browser_guest_empty">Sign in to see this folder — guests can list the server but not open its shares.</string>
+    <string name="browser_sign_in_retry_hint">Tap SIGN IN to retry.</string>
+    <string name="browser_shares_on">Shares on %1$s</string>
+    <string name="browser_phone">Phone</string>
+    <string name="browser_diagnostics_label">NexPlayer diagnostics</string>
+    <string name="browser_new_folder_denied">the server didn’t allow it (no permission to change this folder).</string>
+    <string name="browser_new_folder_readonly">Android didn’t allow it. The storage may be read-only.</string>
+
+    <!-- Sort button: full labels live in strings.xml (sort_*); these are
+         the short portrait labels so the button never truncates. -->
+    <string name="sort_name_az_short">A–Z</string>
+    <string name="sort_name_za_short">Z–A</string>
+    <string name="sort_newest_short">Newest</string>
+    <string name="sort_oldest_short">Oldest</string>
+    <string name="sort_largest_short">Largest</string>
+
+    <!-- Saved-login / share-name / sign-in dialogs -->
+    <string name="browser_saved_login_title">Saved login</string>
+    <string name="browser_saved_login_msg">Saved login for %1$s.</string>
+    <string name="browser_forget_login">Forget login</string>
+    <string name="browser_sign_in_other">Sign in as different user</string>
+    <string name="browser_cancel">Cancel</string>
+    <string name="browser_share_name_hint">Share name (e.g. Movies)</string>
+    <string name="browser_share_name_note">This server does not list its shares. Type the share name to open it directly — it will be remembered for this server.</string>
+    <string name="browser_open_share_title">Open a share on %1$s</string>
+    <string name="browser_open">Open</string>
+    <string name="browser_username">Username</string>
+    <string name="browser_password">Password</string>
+    <string name="browser_show_password">Show password</string>
+    <string name="browser_password_note">Type it exactly — passwords are case-sensitive.</string>
+    <string name="browser_sign_in_title">Sign in to %1$s</string>
+    <string name="browser_sign_in_msg">This server needs a username and password.</string>
+    <string name="browser_connect">Connect</string>
+    <string name="browser_guest">Guest</string>
+
+    <!-- Picker roots (ItemSource) -->
+    <string name="pick_root_internal">Internal storage</string>
+    <string name="pick_root_local">Local Network</string>
+    <string name="pick_root_usb">USB storage</string>
+
+    <!-- Row subtitles / badges (MediaAdapter) -->
+    <string name="row_folder">Folder</string>
+    <string name="row_video">Video</string>
+    <string name="row_audio">Audio</string>
+    <string name="row_file">File</string>
+    <string name="row_apk">APK</string>
+    <string name="row_apk_size">APK • %1$s</string>
+    <string name="row_badge_up_next">Up next</string>
+    <string name="row_badge_resume">Resume</string>
+    <string name="row_badge_watched">Watched</string>
+    <string name="row_more_options">More options for %1$s</string>
+    <string name="row_more">More options</string>
+    <string name="row_selected">Selected</string>
+    <string name="row_left">%1$s left</string>
+    <string name="row_minutes">%1$d min</string>
+    <string name="row_hours_minutes">%1$d h %2$d min</string>
+
+    <!-- Search / filter (SearchFilter) -->
+    <string name="search_no_filter_match">No videos match this filter</string>
+    <string name="search_chip_selected">%1$s, selected</string>
+
+    <!-- Last-played / Up-next chip (PlaybackLauncher) -->
+    <string name="chip_up_next_desc">Up next episode — tap to play</string>
+    <string name="chip_last_played_desc">Last played episode — tap to resume</string>
+
+    <!-- Home -->
+    <string name="home_refresh">Refresh</string>
+    <string name="home_updated">Updated just now • %1$d videos</string>
+    <string name="home_drives_connected">%1$d drives connected</string>
+    <string name="home_usb_title">USB storage</string>
+    <string name="home_internal_title">Internal memory</string>
+    <string name="home_local_title">Local Network</string>
+    <string name="home_no_favourites">No favourites yet — tap the star on a folder to pin it</string>
+    <string name="home_continue_desc">%1$s: %2$s, %3$s</string>
+</resources>

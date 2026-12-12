@@ -138,7 +138,9 @@ public class FileDeleter {
             }
             File f = new File(item.uri);
             String canon = f.getCanonicalPath();
-            File primary = Environment.getExternalStorageDirectory();
+            File primary = activity != null
+                    ? new File(BottomNav.primaryStorageRoot(activity))
+                    : Environment.getExternalStorageDirectory();
             if (canon.equals(primary.getCanonicalPath())) return true;
             if (canon.equals("/")) return true;
             if (activity != null) {

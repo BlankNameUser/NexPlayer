@@ -8,6 +8,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
+import android.text.method.PasswordTransformationMethod;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -85,6 +86,13 @@ public class SmbSetupActivity extends ThemedActivity {
     /** v13: full diagnostics text for the last failed listing, shown
      *  only behind the Details button. */
     private String lastErrorDetails;
+    /** 4.5.0: scan/share-listing generation — forgetting a server
+     *  bumps it, so a scan or listing still in flight can neither
+     *  re-cache the forgotten host nor show its old shares. */
+    private int listingGen = 0;
+    /** 4.5.0: DataWipe generation when the pending login was
+     *  obtained (see BrowserActivity.credGen). */
+    private long credGen = DataWipe.generation();
     private final SmbClient smb = new SmbClient();
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -160,6 +168,18 @@ public class SmbSetupActivity extends ThemedActivity {
         btnScan.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { scan(); }
         });
+        // Password field starts masked, always. Re-assert it after
+        // inflation: the NexInput style's singleLine handling can
+        // leave a textPassword field without its masking
+        // transformation, showing the password in plain text while
+        // typing. Input type first, transformation explicit.
+        EditText manualPass = findViewById(R.id.etPass);
+        if (manualPass != null) {
+            manualPass.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            manualPass.setTransformationMethod(
+                    PasswordTransformationMethod.getInstance());
+        }
         findViewById(R.id.btnConnect).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { connectManual(); }
         });
@@ -331,6 +351,23 @@ public class SmbSetupActivity extends ThemedActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        // 4.5.0: forgotten while in the back stack? Drop the stale
+        // login/shares and return to the server list.
+        if (currentHost != null
+                && DataWipe.hostPurgedAfter(currentHost, credGen)) {
+            credGen = DataWipe.generation();
+            listingGen++;
+            currentHost = null;
+            pendingUser = "";
+            pendingPass = "";
+            shareRows.clear();
+            shareAdapter.notifyDataSetChanged();
+            showingShares = false;
+            level = LEVEL_SERVERS;
+            list.setAdapter(adapter);
+            if (btnSignIn != null) btnSignIn.setVisibility(View.GONE);
+            refreshSavedHosts();
+        }
         // v13: the manual form was only pre-filled in onCreate — after
         // a sign-in in this session it stayed empty even though the
         // login was saved (v12 recording, frame f012). Refresh it
@@ -372,26 +409,93 @@ public class SmbSetupActivity extends ThemedActivity {
             askCredentialsForServer(server.address, "");
             return;
         }
+        // 4.5.0: Forget is a TOTAL WIPE for this host (login,
+        // history, track memory, favourites, caches — see
+        // DataWipe), and the dialog says so plainly.
         new AlertDialog.Builder(this)
-                .setTitle(server.name)
-                .setMessage("Saved login for " + server.address + ".")
-                .setPositiveButton("Forget login", new DialogInterface.OnClickListener() {
+                .setTitle(getString(R.string.v450_forget_title, server.address))
+                .setMessage(getString(R.string.v450_forget_msg, server.address))
+                .setPositiveButton(R.string.v450_forget_confirm, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
-                        new Prefs(SmbSetupActivity.this).removeServer(server.address);
-                        refreshSavedHosts();
-                        status.setText("Saved login forgotten for " + server.name + ".");
+                        forgetServer(server);
                     }
                 })
-                .setNegativeButton("Sign in as different user", new DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.smb_sign_in_different, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         askCredentialsForServer(server.address, "");
                     }
                 })
-                .setNeutralButton("Cancel", null)
+                .setNeutralButton(android.R.string.cancel, null)
                 .show();
     }
 
+    /** 4.5.0: forget a server completely (DataWipe.purgeHost).
+     *  In-memory state for the host is dropped first (row, shares,
+     *  pending login, manual-form fields) and the generation
+     *  bumped so in-flight scan/listing results are discarded;
+     *  then the wipe runs off the UI thread. A fresh scan can
+     *  still rediscover the server live — that is discovery, not
+     *  cached data — but tapping it asks/guest-tries fresh. */
+    private void forgetServer(final SmbClient.SmbServer server) {
+        listingGen++;
+        stopScanFeedback();
+        final String host = server.address;
+        String normalized = DataWipe.normalizeHost(host);
+        java.util.Iterator<SmbClient.SmbServer> it = foundServers.iterator();
+        while (it.hasNext()) {
+            SmbClient.SmbServer f = it.next();
+            if (normalized.equals(DataWipe.normalizeHost(f.address))
+                    || normalized.equals(DataWipe.normalizeHost(f.name))) {
+                it.remove();
+            }
+        }
+        if (currentHost != null
+                && normalized.equals(DataWipe.normalizeHost(currentHost))) {
+            currentHost = null;
+            pendingUser = "";
+            pendingPass = "";
+            shareRows.clear();
+            shareAdapter.notifyDataSetChanged();
+            showingShares = false;
+            level = LEVEL_SERVERS;
+            list.setAdapter(adapter);
+            if (btnSignIn != null) btnSignIn.setVisibility(View.GONE);
+        }
+        credPromptShown = false;
+        guestFirstAttempt = false;
+        sharePromptShown = false;
+        lastErrorDetails = null;
+        if (btnDetails != null) btnDetails.setVisibility(View.GONE);
+        // Manual form: never leave the forgotten host/login typed.
+        EditText etHost = findViewById(R.id.etHost);
+        if (etHost != null && normalized.equals(
+                DataWipe.normalizeHost(etHost.getText().toString()))) {
+            etHost.setText("");
+            EditText etShare = findViewById(R.id.etShare);
+            EditText etUser = findViewById(R.id.etUser);
+            EditText etPass = findViewById(R.id.etPass);
+            if (etShare != null) etShare.setText("");
+            if (etUser != null) etUser.setText("");
+            if (etPass != null) etPass.setText("");
+        }
+        adapter.notifyDataSetChanged();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                DataWipe.purgeHost(SmbSetupActivity.this, host);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        refreshSavedHosts();
+                        status.setText(getString(
+                                R.string.v450_forgotten_status, server.name));
+                    }
+                });
+            }
+        }).start();
+    }
+
     private void scan() {
+        final int gen = ++listingGen;
         level = LEVEL_SERVERS;
         showingShares = false;
         status.setText(R.string.smb_scanning);
@@ -415,6 +519,7 @@ public class SmbSetupActivity extends ThemedActivity {
                     @Override public void run() {
                         // v3.4: the screen may have closed while the work ran.
                         if (isFinishing() || isDestroyed()) return;
+                        if (gen != listingGen) return; // 4.5.0: superseded/forget
                         // v11 fix 4: the user may have tapped a server
                         // and be mid-flow on the SHARES level by now —
                         // never yank the UI back to the server list.
@@ -428,7 +533,7 @@ public class SmbSetupActivity extends ThemedActivity {
                         // Servers are usable the moment they appear.
                         status.setText(quick.isEmpty()
                                 ? getString(R.string.smb_scanning)
-                                : quick.size() + " server(s) found — tap one to see its shares.");
+                                : getResources().getQuantityString(R.plurals.smb_servers_found, quick.size(), quick.size()));
                     }
                 });
                 final List<SmbClient.SmbServer> found = smb.scanServers(SmbSetupActivity.this);
@@ -449,11 +554,16 @@ public class SmbSetupActivity extends ThemedActivity {
                     }
                     if (!known) found.add(q);
                 }
-                SmbClient.cacheServers(SmbSetupActivity.this, found);
+                // 4.5.0: a forget during the sweep must not let
+                // this stale scan re-cache the forgotten host.
+                if (gen == listingGen) {
+                    SmbClient.cacheServers(SmbSetupActivity.this, found);
+                }
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
                         // v3.4: the screen may have closed while the work ran.
                         if (isFinishing() || isDestroyed()) return;
+                        if (gen != listingGen) { stopScanFeedback(); return; }
                         // v11 fix 4: same guard as phase 1 — if the user
                         // is on the shares level, update only the Prefs
                         // cache (done above), never the visible list.
@@ -464,7 +574,7 @@ public class SmbSetupActivity extends ThemedActivity {
                         adapter.notifyDataSetChanged();
                         status.setText(found.isEmpty()
                                 ? getString(R.string.smb_no_servers)
-                                : found.size() + " server(s) found — tap one to see its shares.");
+                                : getResources().getQuantityString(R.plurals.smb_servers_found, found.size(), found.size()));
                     }
                 });
             }
@@ -535,12 +645,14 @@ public class SmbSetupActivity extends ThemedActivity {
     }
 
     private void showShares(final String host, final String user, final String pass) {
+        final int gen = ++listingGen;
+        credGen = DataWipe.generation();
         level = LEVEL_SHARES;
         showingShares = true;
         credPromptShown = false;
         sharePromptShown = false;
         if (btnSignIn != null) btnSignIn.setVisibility(View.GONE);
-        status.setText("Shares on " + host + "…");
+        status.setText(getString(R.string.smb_shares_on, host));
         shareRows.clear();
         list.setAdapter(shareAdapter);
         shareAdapter.notifyDataSetChanged();
@@ -560,7 +672,7 @@ public class SmbSetupActivity extends ThemedActivity {
                     diag = smb.lastDiagnostics();
                 } catch (Throwable t) {
                     shares = new ArrayList<>();
-                    err = "Something went wrong — please try again.";
+                    err = getString(R.string.smb_something_wrong);
                     diag = "unexpected error: " + String.valueOf(t.getMessage());
                 }
                 final List<String> fShares = shares;
@@ -570,6 +682,7 @@ public class SmbSetupActivity extends ThemedActivity {
                     @Override public void run() {
                         // v3.4: the screen may have closed while the work ran.
                         if (isFinishing() || isDestroyed()) return;
+                        if (gen != listingGen) return; // 4.5.0: superseded/forget
                         shareRows.clear();
                         shareRows.addAll(fShares);
                         shareAdapter.notifyDataSetChanged();
@@ -583,12 +696,12 @@ public class SmbSetupActivity extends ThemedActivity {
                             refreshSavedHosts();
                             refreshManualForm();
                             if (btnDetails != null) btnDetails.setVisibility(View.GONE);
-                            status.setText("Tap a share to open it.");
+                            status.setText(R.string.smb_tap_share);
                         } else {
                             // v13: SHORT status line; the full
                             // diagnostics wall lives behind Details.
                             String msg = fErr != null && !fErr.isEmpty() ? fErr
-                                    : "No shares found on " + host + " — check the username and password, or add the share manually below.";
+                                    : getString(R.string.smb_no_shares_on, host);
                             lastErrorDetails = fDiag;
                             status.setText(msg);
                             if (btnDetails != null) btnDetails.setVisibility(
@@ -620,7 +733,30 @@ public class SmbSetupActivity extends ThemedActivity {
                                     // rejection wipes a saved login —
                                     // an "empty" listing or "share not
                                     // found" must never do it.
-                                    new Prefs(SmbSetupActivity.this).removeServer(host);
+                                    // 4.5.0: credential-only removal
+                                    // (saved login + libVLC keystore),
+                                    // NOT the Forget total wipe — a
+                                    // changed password must not delete
+                                    // history/favourites. Sequenced
+                                    // before the re-prompt so it can
+                                    // never delete the login the user
+                                    // is about to type.
+                                    pendingUser = "";
+                                    pendingPass = "";
+                                    new Thread(new Runnable() {
+                                        @Override public void run() {
+                                            DataWipe.forgetCredentialsOnly(
+                                                    SmbSetupActivity.this, host);
+                                            runOnUiThread(new Runnable() {
+                                                @Override public void run() {
+                                                    if (isFinishing() || isDestroyed()) return;
+                                                    refreshSavedHosts();
+                                                    askCredentialsForServer(host, user);
+                                                }
+                                            });
+                                        }
+                                    }).start();
+                                    return;
                                 }
                                 askCredentialsForServer(host, user);
                             }
@@ -652,20 +788,20 @@ public class SmbSetupActivity extends ThemedActivity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(48, 24, 48, 24);
         final EditText etShare = new EditText(this);
-        etShare.setHint("Share name (e.g. Movies)");
+        etShare.setHint(R.string.smb_share_name_hint);
         etShare.setSingleLine(true);
         etShare.setImeOptions(EditorInfo.IME_ACTION_DONE);
         String savedShare = new Prefs(this).shareFor(host);
         if (savedShare != null && !savedShare.isEmpty()) etShare.setText(savedShare);
         TextView hint = new TextView(this);
-        hint.setText("This server does not list its shares. Type the share name to open it directly — it will be remembered for this server.");
+        hint.setText(R.string.smb_share_name_note);
         hint.setTextSize(13);
         layout.addView(etShare);
         layout.addView(hint);
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Open a share on " + host)
+                .setTitle(getString(R.string.smb_open_share_on, host))
                 .setView(layout)
-                .setPositiveButton("Open", new DialogInterface.OnClickListener() {
+                .setPositiveButton(R.string.smb_open, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         String share = etShare.getText().toString().trim();
                         if (share.isEmpty()) return;
@@ -673,7 +809,7 @@ public class SmbSetupActivity extends ThemedActivity {
                         showShares(host, user, pass);
                     }
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(android.R.string.cancel, null)
                 .show();
         etShare.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
@@ -716,31 +852,44 @@ public class SmbSetupActivity extends ThemedActivity {
         etUser.setImeOptions(EditorInfo.IME_ACTION_NEXT);
         final EditText etPass = new EditText(this);
         etPass.setHint(R.string.smb_pass_hint);
-        etPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         // Password Enter -> Connect (via the editor-action listener
         // below, which clicks the dialog's positive button).
+        // ORDER MATTERS: setSingleLine() rewrites the input type and
+        // can drop the password masking transformation — with the
+        // old order (input type, then singleLine) the field showed
+        // the password in PLAIN TEXT while typing with "Show
+        // password" off, and only masked after toggling it on/off.
+        // Single-line first, then the password input type, then the
+        // masking transformation explicitly: masked from the start.
         etPass.setSingleLine(true);
+        etPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        etPass.setTransformationMethod(PasswordTransformationMethod.getInstance());
         etPass.setImeOptions(EditorInfo.IME_ACTION_DONE);
         // v9: "Show password" toggle + hint — the router password
         // contains : % ) characters that are easy to mistype blind, and
         // a single wrong character is an "Access denied" with no other
         // clue. The password is still read untrimmed (see below).
         final CheckBox cbShow = new CheckBox(this);
-        cbShow.setText("Show password");
+        cbShow.setText(R.string.smb_show_password);
         cbShow.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                int sel = etPass.getSelectionEnd();
+                int selStart = etPass.getSelectionStart();
+                int selEnd = etPass.getSelectionEnd();
                 etPass.setInputType(InputType.TYPE_CLASS_TEXT | (isChecked
                         ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                         : InputType.TYPE_TEXT_VARIATION_PASSWORD));
-                etPass.setSelection(Math.max(0, Math.min(sel, etPass.getText().length())));
+                etPass.setTransformationMethod(isChecked
+                        ? null : PasswordTransformationMethod.getInstance());
+                int len = etPass.getText().length();
+                etPass.setSelection(Math.max(0, Math.min(selStart, len)),
+                        Math.max(0, Math.min(selEnd, len)));
             }
         });
         TextView hint = new TextView(this);
         // v1-tv4: generic wording — the old hint named "your router's
         // USB Sharing panel", which is specific to the author's router and
         // means nothing for any other server.
-        hint.setText("Type it exactly — passwords are case-sensitive.");
+        hint.setText(R.string.smb_password_hint_case);
         hint.setTextSize(13);
         layout.addView(etUser);
         layout.addView(etPass);
@@ -750,8 +899,8 @@ public class SmbSetupActivity extends ThemedActivity {
         // is specific to the author's router; other servers have no fixed
         // router username, so the dialog must not say that.
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Sign in to " + host)
-                .setMessage("This server needs a username and password.")
+                .setTitle(getString(R.string.smb_sign_in_title, host))
+                .setMessage(R.string.smb_sign_in_msg)
                 .setView(layout)
                 .setPositiveButton(R.string.smb_connect, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
@@ -769,14 +918,14 @@ public class SmbSetupActivity extends ThemedActivity {
                         showShares(host, pendingUser, pendingPass);
                     }
                 })
-                .setNegativeButton("Guest", new DialogInterface.OnClickListener() {
+                .setNegativeButton(R.string.smb_guest, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int which) {
                         pendingUser = "";
                         pendingPass = "";
                         showShares(host, "", "");
                     }
                 })
-                .setNeutralButton("Cancel", null)
+                .setNeutralButton(android.R.string.cancel, null)
                 .show();
         // v1-tv4: Password Enter -> Connect. The editor-action listener
         // clicks the dialog's positive button, running exactly the
@@ -825,7 +974,7 @@ public class SmbSetupActivity extends ThemedActivity {
         // A password must NEVER be trimmed — a leading/trailing space is part of it.
         String pass = textRaw(R.id.etPass);
         if (host.isEmpty()) {
-            status.setText("Enter a server IP or name");
+            status.setText(R.string.smb_enter_host);
             return;
         }
         // v12: remember the login NOW (see the dialog CONNECT above).

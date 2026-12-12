@@ -20,7 +20,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@drawable/card_bg"
+    android:background="@drawable/card_bg" android:clipToOutline="true"
     android:padding="20dp">
 
     <LinearLayout
@@ -75,7 +75,7 @@
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:layout_marginTop="12dp"
-        android:background="@drawable/btn_muted"
+        android:background="@drawable/btn_muted" android:foreground="@drawable/ripple_r999"
         android:text="Cancel"
         android:textColor="?attr/nexText"
         android:textSize="16sp"
