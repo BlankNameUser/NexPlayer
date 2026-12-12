@@ -1,5 +1,21 @@
 # NexPlayer changelog (phone)
 
+## 4.5.6 — 12 Dec 2026 (versionCode 54)
+
+APK: `nexplayer-4.5.6-phone-release.apk` — 50,496,027 bytes,
+SHA-256 `d38ea1453834a474a9fc3cac8f19e52c3fc693ad2172016ffe358f24ab30a655`.
+
+### Fixed
+- History toggle off hides Continue watching, saving continues.
+- Audio/Subtitles panel: every track row visible again.
+- History saving hardened: finish, stale-save, unknown duration.
+- Red update dot on the About row too.
+- Update dialog: cross to cancel, Release Page, Install now.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Features, fixes and polish on the 4.1 base [modified/fixed].
+
 ## 4.5.5 — 12 Dec 2026 (versionCode 53)
 
 APK: `nexplayer-4.5.5-phone-release.apk` — 50,494,890 bytes,
