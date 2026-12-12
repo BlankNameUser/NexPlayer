@@ -14,17 +14,16 @@ White, Dark, Dimm and System themes. It copies fast too: 63–66 MB/s stable bot
 on a Wi-Fi 5 link, with transfers that keep going in the background
 even with the screen off.
 
-Package: `neel.nex.player` · Current version: **4.5.6** (Dec 2026,
-versionCode 54) · Latest release: [v4.5.6](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.5.6).
+Package: `neel.nex.player` · Current version: **5.0.2** (Dec 2026,
+versionCode 57) · Latest release: [v4.5.6](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.5.6) — the 5.0.2 source is on `main`, a 5.0.2 release is not published yet.
 
 The Google TV version lives in the separate [NexPlayerTV](https://github.com/BlankNameUser/NexPlayerTV) repo.
 
-## What's new in 4.5.6
+## What's new in 5.0.2
 
-- History toggle off hides Continue watching, saving continues.
-- Audio/Subtitles panel rows all visible again.
-- History saving hardened, red dot on About row.
-- Update dialog: cross to cancel, Release Page, Install now.
+- Security set: SMB1 truth, credential gate, redacted logs.
+- Smart Sign default, update APK signer verification.
+- Pinch zoom, Fit/Fill/16:9, lock auto-hide.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
