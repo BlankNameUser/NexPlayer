@@ -5,32 +5,17 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
-import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
-import android.view.Gravity;
+import android.text.method.PasswordTransformationMethod;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
-import android.view.animation.Animation;
-import android.view.animation.LinearInterpolator;
-import android.view.animation.RotateAnimation;
-import android.widget.Button;
-import android.widget.CheckBox;
-import android.widget.CompoundButton;
 import android.widget.EditText;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
-import androidx.recyclerview.widget.RecyclerView;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
 
 /**
  * SMB User Mode setup: auto-scan the network for SMB servers, tap a server
@@ -50,45 +35,11 @@ import java.util.Set;
  *  the dialog again with Cancel, and saved entries are deduped by host
  *  (Prefs.saveServer) so a stale empty entry can never shadow real creds.
  */
-public class SmbSetupActivity extends AppCompatActivity {
-    private static final int LEVEL_SERVERS = 0;
-    private static final int LEVEL_SHARES = 1;
-
-    private TextView status;
-    private RecyclerView list;
-    private ServerListAdapter adapter;
-    private Button btnScan;
-    private ImageView scanSpinner;
-    private final List<SmbClient.SmbServer> foundServers = new ArrayList<>();
-    private final List<String> shareRows = new ArrayList<>();
-    private ShareListAdapter shareAdapter;
-    private boolean showingShares = false;
-    private int level = LEVEL_SERVERS;
-    private String currentHost;
-    private String pendingUser = "";
-    private String pendingPass = "";
-    /** True while the current share listing is a guest-first attempt —
-     *  an auth failure on it means "ask for credentials", not "give up". */
-    private boolean guestFirstAttempt = false;
-    /** v11: auto-show the sign-in dialog at most once per listing, so a
-     *  wrong password cannot loop dialogs; the explicit "Sign in"
-     *  button always works regardless of this flag. */
-    private boolean credPromptShown = false;
-    /** v2.5.6: true once the share-name dialog has been offered for
-     *  the current listing attempt — same one-shot guard as
-     *  credPromptShown, so a failed listing never loops dialogs. */
-    private boolean sharePromptShown = false;
-    private android.widget.Button btnSignIn;
-    /** v13: "Details" button — full diagnostics in a dialog (with
-     *  Copy) instead of a wall of text in the status line. */
-    private android.widget.Button btnDetails;
-    /** v13: full diagnostics text for the last failed listing, shown
-     *  only behind the Details button. */
-    private String lastErrorDetails;
-    private final SmbClient smb = new SmbClient();
-
+public class SmbSetupActivity extends SmbSetupCredsChunk {
+    @Override protected SmbSetupActivity selfSmbSetupActivity() { return this; }
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        smb = new SmbClient(this);
         setContentView(R.layout.activity_smb_setup);
         status = findViewById(R.id.scanStatus);
         list = findViewById(R.id.serverList);
@@ -130,7 +81,7 @@ public class SmbSetupActivity extends AppCompatActivity {
                                     ClipboardManager cm = (ClipboardManager)
                                             getSystemService(Context.CLIPBOARD_SERVICE);
                                     if (cm != null) cm.setPrimaryClip(
-                                            ClipData.newPlainText("NexPlayer diagnostics",
+                                            SecUtil.sensitiveClip("NexPlayer diagnostics",
                                                     lastErrorDetails));
                                     android.widget.Toast.makeText(SmbSetupActivity.this,
                                             R.string.browser_details_copied,
@@ -160,11 +111,27 @@ public class SmbSetupActivity extends AppCompatActivity {
         btnScan.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { scan(); }
         });
+        // Password field starts masked, always. Re-assert it after
+        // inflation: the NexInput style's singleLine handling can
+        // leave a textPassword field without its masking
+        // transformation, showing the password in plain text while
+        // typing. Input type first, transformation explicit.
+        EditText manualPass = findViewById(R.id.etPass);
+        if (manualPass != null) {
+            manualPass.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            manualPass.setTransformationMethod(
+                    PasswordTransformationMethod.getInstance());
+        }
         findViewById(R.id.btnConnect).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { connectManual(); }
         });
         findViewById(R.id.btnSkip).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { finishSetup(); }
+        });
+        // 4.1: header back arrow (design §4.3).
+        findViewById(R.id.btnBack).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { onBackPressed(); }
         });
         // v2.5.6: NO prefill here any more — the old code prefilled the
         // manual form with the login saved for one fixed address, which
@@ -231,7 +198,7 @@ public class SmbSetupActivity extends AppCompatActivity {
     // returns 0 on the phone flavor, where this whole block never runs
     // — shared code cannot reference them through R).
     // ------------------------------------------------------------------
-    private void wireTvFocus() {
+    protected void wireTvFocus() {
         wireTvFocusRing(findViewById(R.id.btnScan),
                 "btn_tv_primary_focused", "btn_tv_primary", "Scan");
         wireTvFocusRing(btnSignIn,
@@ -293,7 +260,7 @@ public class SmbSetupActivity extends AppCompatActivity {
     /** Swap the background to the focused/unfocused asset explicitly on
      * focus change (and log it) — see wireTvFocus() for why the
      * selector alone is not trusted on this page. */
-    private void wireTvFocusRing(final View v, final String focusedName,
+    protected void wireTvFocusRing(final View v, final String focusedName,
                                  final String unfocusedName, final String label) {
         if (v == null) return;
         final int focusedId = getResources().getIdentifier(
@@ -310,7 +277,7 @@ public class SmbSetupActivity extends AppCompatActivity {
     }
 
     /** Enter on one field moves focus to the next (IME_ACTION_NEXT). */
-    private void setEnterNext(final int fromId, final int toId) {
+    protected void setEnterNext(final int fromId, final int toId) {
         EditText from = findViewById(fromId);
         if (from == null) return;
         from.setOnEditorActionListener(new TextView.OnEditorActionListener() {
@@ -323,564 +290,5 @@ public class SmbSetupActivity extends AppCompatActivity {
                 return false;
             }
         });
-    }
-
-    @Override protected void onResume() {
-        super.onResume();
-        // v13: the manual form was only pre-filled in onCreate — after
-        // a sign-in in this session it stayed empty even though the
-        // login was saved (v12 recording, frame f012). Refresh it
-        // every time we come back.
-        refreshManualForm();
-    }
-
-    /** v13: pre-fill the manual username/password fields from the
-     *  saved login for the host in the Host field, so a saved login
-     *  is always visible and never has to be re-typed. Only fills
-     *  fields the user left empty — it never clobbers what they are
-     *  typing. v2.5.6: a blank host means blank — it no longer
-     *  defaults to one fixed address. */
-    private void refreshManualForm() {
-        String host = text(R.id.etHost);
-        if (host.isEmpty()) return;
-        String[] saved = new Prefs(this).credsFor(host);
-        if (saved == null) return;
-        EditText etUser = findViewById(R.id.etUser);
-        EditText etPass = findViewById(R.id.etPass);
-        if (etUser != null && etUser.getText().toString().isEmpty()) etUser.setText(saved[0]);
-        if (etPass != null && etPass.getText().toString().isEmpty()) etPass.setText(saved[1]);
-    }
-
-    /** v12: refresh the "Saved login" markers on the server rows. */
-    private void refreshSavedHosts() {
-        Set<String> hosts = new Prefs(this).savedHosts();
-        if (adapter != null) {
-            adapter.setSavedHosts(hosts);
-            adapter.notifyDataSetChanged();
-        }
-    }
-
-    /** v12: long-press a server row — forget its saved login, or sign
-     *  in as a different user. Nothing saved yet: just open sign-in. */
-    private void onServerLongClick(final SmbClient.SmbServer server) {
-        String[] saved = new Prefs(this).credsFor(server.address);
-        if (saved == null) {
-            askCredentialsForServer(server.address, "");
-            return;
-        }
-        new AlertDialog.Builder(this)
-                .setTitle(server.name)
-                .setMessage("Saved login for " + server.address + ".")
-                .setPositiveButton("Forget login", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        new Prefs(SmbSetupActivity.this).removeServer(server.address);
-                        refreshSavedHosts();
-                        status.setText("Saved login forgotten for " + server.name + ".");
-                    }
-                })
-                .setNegativeButton("Sign in as different user", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        askCredentialsForServer(server.address, "");
-                    }
-                })
-                .setNeutralButton("Cancel", null)
-                .show();
-    }
-
-    private void scan() {
-        level = LEVEL_SERVERS;
-        showingShares = false;
-        status.setText(R.string.smb_scanning);
-        foundServers.clear();
-        adapter.notifyDataSetChanged();
-        // v7: the ~12 s scan used to give no feedback at all — the
-        // button just sat there. Spin a refresh icon next to it and
-        // disable the button while the scan runs, so it is obvious
-        // something is happening; stop both when the scan lands.
-        startScanFeedback();
-        // v10 TWO-PHASE discovery (the v9 complaint: "this one scan's,
-        // and takes hell lotta time" while VLC's search is flawless).
-        // Phase 1 (<1 s): cached servers + a fast probe of known hosts
-        // only — the home router/a Windows PC appear immediately. Phase 2 (background):
-        // the full /24 sweep + mDNS, merged in as it lands, and the
-        // cache is updated so the next open is instant again.
-        new Thread(new Runnable() {
-            @Override public void run() {
-                final List<SmbClient.SmbServer> quick = smb.scanServersQuick(SmbSetupActivity.this);
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        // v3.4: the screen may have closed while the work ran.
-                        if (isFinishing() || isDestroyed()) return;
-                        // v11 fix 4: the user may have tapped a server
-                        // and be mid-flow on the SHARES level by now —
-                        // never yank the UI back to the server list.
-                        if (level != LEVEL_SERVERS || showingShares) return;
-                        foundServers.clear();
-                        foundServers.addAll(quick);
-                        adapter.notifyDataSetChanged();
-                        // v13: phase 2 (the full sweep) still runs in
-                        // the background and merges silently — but the
-                        // status must not tell the user to wait for it.
-                        // Servers are usable the moment they appear.
-                        status.setText(quick.isEmpty()
-                                ? getString(R.string.smb_scanning)
-                                : quick.size() + " server(s) found — tap one to see its shares.");
-                    }
-                });
-                final List<SmbClient.SmbServer> found = smb.scanServers(SmbSetupActivity.this);
-                Set<String> saved = new Prefs(SmbSetupActivity.this).savedHosts();
-                for (String host : saved) {
-                    boolean known = false;
-                    for (SmbClient.SmbServer f : found) {
-                        if (f.address.equals(host) || f.name.equalsIgnoreCase(host)) { known = true; break; }
-                    }
-                    if (!known && !host.isEmpty()) found.add(new SmbClient.SmbServer(host, host));
-                }
-                // Merge phase-1 results (a cached server the sweep
-                // missed this time is still worth showing).
-                for (SmbClient.SmbServer q : quick) {
-                    boolean known = false;
-                    for (SmbClient.SmbServer f : found) {
-                        if (f.address.equals(q.address)) { known = true; break; }
-                    }
-                    if (!known) found.add(q);
-                }
-                SmbClient.cacheServers(SmbSetupActivity.this, found);
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        // v3.4: the screen may have closed while the work ran.
-                        if (isFinishing() || isDestroyed()) return;
-                        // v11 fix 4: same guard as phase 1 — if the user
-                        // is on the shares level, update only the Prefs
-                        // cache (done above), never the visible list.
-                        if (level != LEVEL_SERVERS || showingShares) { stopScanFeedback(); return; }
-                        stopScanFeedback();
-                        foundServers.clear();
-                        foundServers.addAll(found);
-                        adapter.notifyDataSetChanged();
-                        status.setText(found.isEmpty()
-                                ? getString(R.string.smb_no_servers)
-                                : found.size() + " server(s) found — tap one to see its shares.");
-                    }
-                });
-            }
-        }).start();
-    }
-
-    /** Spin the scan icon (1 rev/s, infinite) and disable the Scan
-     *  button while a scan runs. */
-    private void startScanFeedback() {
-        if (btnScan != null) btnScan.setEnabled(false);
-        if (scanSpinner != null) {
-            scanSpinner.setVisibility(View.VISIBLE);
-            RotateAnimation spin = new RotateAnimation(0f, 360f,
-                    Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f);
-            spin.setDuration(1000);
-            spin.setRepeatCount(Animation.INFINITE);
-            spin.setInterpolator(new LinearInterpolator());
-            scanSpinner.startAnimation(spin);
-        }
-    }
-
-    /** Stop the scan spinner and re-enable the Scan button. */
-    private void stopScanFeedback() {
-        if (btnScan != null) btnScan.setEnabled(true);
-        if (scanSpinner != null) {
-            scanSpinner.clearAnimation();
-            scanSpinner.setVisibility(View.GONE);
-        }
-        // v1.0-tv6 (Bug 2a, cause 1): onCreate's btnScan.requestFocus()
-        // was defeated because scan() disabled Scan immediately after
-        // (a disabled view cannot hold focus), so the page opened with
-        // NOTHING focused. Now that Scan is enabled again, give it focus
-        // — but only if the user has not already focused something else
-        // by now (never yank focus away from them).
-        if (TvUtil.isTelevision(this) && getCurrentFocus() == null && btnScan != null) {
-            btnScan.post(new Runnable() {
-                @Override public void run() {
-                    if (getCurrentFocus() == null) btnScan.requestFocus();
-                }
-            });
-        }
-    }
-
-    private void onServerClick(SmbClient.SmbServer server) {
-        currentHost = server.address;
-        // Saved credentials for this server? Use them first — but ONLY
-        // if a real username was saved. An empty username is guest,
-        // not a saved login, and must NOT skip the prompt.
-        String[] saved = new Prefs(this).credsFor(currentHost);
-        if (saved != null) {
-            // Saved credentials exist: use them directly, silently, no
-            // re-prompt — like VLC.
-            guestFirstAttempt = false;
-            pendingUser = saved[0];
-            pendingPass = saved[1];
-            showShares(currentHost, pendingUser, pendingPass);
-        } else {
-            // v8 guest-first (like VLC): no saved login does NOT mean
-            // "ask immediately". Try GUEST in the background first — if
-            // the server allows it, its shares appear with no sign-in
-            // dialog at all. Only a guest auth failure brings up the
-            // dialog (in showShares()).
-            guestFirstAttempt = true;
-            pendingUser = "";
-            pendingPass = "";
-            showShares(currentHost, "", "");
-        }
-    }
-
-    private void showShares(final String host, final String user, final String pass) {
-        level = LEVEL_SHARES;
-        showingShares = true;
-        credPromptShown = false;
-        sharePromptShown = false;
-        if (btnSignIn != null) btnSignIn.setVisibility(View.GONE);
-        status.setText("Shares on " + host + "…");
-        shareRows.clear();
-        list.setAdapter(shareAdapter);
-        shareAdapter.notifyDataSetChanged();
-        new Thread(new Runnable() {
-            @Override public void run() {
-                // v12 safety net: never let a listing failure crash
-                // the app — it becomes an error message instead.
-                // (Non-final locals: a blank final assigned in try
-                // cannot also be assigned in catch — javac rejects
-                // it as "might already have been assigned".)
-                List<String> shares;
-                String err;
-                String diag;
-                try {
-                    shares = smb.listShares(SmbSetupActivity.this, host, user, pass);
-                    err = smb.lastError();
-                    diag = smb.lastDiagnostics();
-                } catch (Throwable t) {
-                    shares = new ArrayList<>();
-                    err = "Something went wrong — please try again.";
-                    diag = "unexpected error: " + String.valueOf(t.getMessage());
-                }
-                final List<String> fShares = shares;
-                final String fErr = err;
-                final String fDiag = diag;
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        // v3.4: the screen may have closed while the work ran.
-                        if (isFinishing() || isDestroyed()) return;
-                        shareRows.clear();
-                        shareRows.addAll(fShares);
-                        shareAdapter.notifyDataSetChanged();
-                        if (!fShares.isEmpty()) {
-                            // Success: remember these credentials for this server.
-                            // (Guest success saves nothing — saveServer
-                            // skips empty usernames.) v12 also saves on
-                            // CONNECT already, so this is a no-op repeat.
-                            guestFirstAttempt = false;
-                            new Prefs(SmbSetupActivity.this).saveServer(host, "", user, pass);
-                            refreshSavedHosts();
-                            refreshManualForm();
-                            if (btnDetails != null) btnDetails.setVisibility(View.GONE);
-                            status.setText("Tap a share to open it.");
-                        } else {
-                            // v13: SHORT status line; the full
-                            // diagnostics wall lives behind Details.
-                            String msg = fErr != null && !fErr.isEmpty() ? fErr
-                                    : "No shares found on " + host + " — check the username and password, or add the share manually below.";
-                            lastErrorDetails = fDiag;
-                            status.setText(msg);
-                            if (btnDetails != null) btnDetails.setVisibility(
-                                    fDiag != null && !fDiag.isEmpty() ? View.VISIBLE : View.GONE);
-                            // v11 fix 1 — THE BRIDGE FLAW: the old gate
-                            // only prompted when the error contained
-                            // "denied", but the final error for a guest
-                            // attempt is "Could not reach…" / "Connected
-                            // but did not list any shares", so the
-                            // sign-in dialog NEVER appeared. Now: after
-                            // ANY failed listing where credentials were
-                            // NOT yet tried, ALWAYS offer sign-in — an
-                            // empty list from a server that answered is
-                            // "needs credentials", never terminal. The
-                            // explicit "Sign in" button stays visible
-                            // so the user can retry even after dismissing
-                            // the dialog.
-                            boolean credsTried = user != null && !user.isEmpty();
-                            boolean needsCreds = smb.lastNeedsCredentials()
-                                    || guestFirstAttempt || !credsTried
-                                    || (fErr != null && fErr.toLowerCase().contains("denied"));
-                            if (btnSignIn != null) btnSignIn.setVisibility(View.VISIBLE); // any failed listing: Sign in is always offered (v11 fix 1)
-                            if (needsCreds && !credPromptShown) {
-                                credPromptShown = true;
-                                if (guestFirstAttempt) {
-                                    guestFirstAttempt = false;
-                                } else if (smb.lastProvenAuthFailure()) {
-                                    // v13: only a PROVEN credential
-                                    // rejection wipes a saved login —
-                                    // an "empty" listing or "share not
-                                    // found" must never do it.
-                                    new Prefs(SmbSetupActivity.this).removeServer(host);
-                                }
-                                askCredentialsForServer(host, user);
-                            }
-                            // v2.5.6: the server answered but listed no
-                            // shares and no share name is saved for it
-                            // (needsCreds is false here — credentials
-                            // WERE tried, so this is not a sign-in
-                            // problem). Offer a share-name field once:
-                            // the name is saved and the listing retries
-                            // with it. Never guessed, never hardcoded.
-                            if (!needsCreds && smb.lastNeedsShareName() && !sharePromptShown) {
-                                sharePromptShown = true;
-                                askShareNameForServer(host, user, pass);
-                            }
-                        }
-                    }
-                });
-            }
-        }).start();
-    }
-
-    /** v2.5.6: share-name dialog — shown when a server answered but
-     *  listed no shares and no share name is saved for it. The name
-     *  the user types is saved (Prefs.setShareName) and the listing
-     *  retries with it, so it is typed once, never guessed. Cancel
-     *  leaves the error on screen; it never loops by itself. */
-    private void askShareNameForServer(final String host, final String user, final String pass) {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(48, 24, 48, 24);
-        final EditText etShare = new EditText(this);
-        etShare.setHint("Share name (e.g. Movies)");
-        etShare.setSingleLine(true);
-        etShare.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        String savedShare = new Prefs(this).shareFor(host);
-        if (savedShare != null && !savedShare.isEmpty()) etShare.setText(savedShare);
-        TextView hint = new TextView(this);
-        hint.setText("This server does not list its shares. Type the share name to open it directly — it will be remembered for this server.");
-        hint.setTextSize(13);
-        layout.addView(etShare);
-        layout.addView(hint);
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Open a share on " + host)
-                .setView(layout)
-                .setPositiveButton("Open", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        String share = etShare.getText().toString().trim();
-                        if (share.isEmpty()) return;
-                        new Prefs(SmbSetupActivity.this).setShareName(host, share);
-                        showShares(host, user, pass);
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-        etShare.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
-                if (actionId == EditorInfo.IME_ACTION_DONE
-                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
-                            && event.getAction() == KeyEvent.ACTION_DOWN)) {
-                    android.widget.Button positive =
-                            dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                    if (positive != null) positive.performClick();
-                    return true;
-                }
-                return false;
-            }
-        });
-        android.view.Window win = dialog.getWindow();
-        if (win != null) {
-            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
-            WindowManager.LayoutParams lp = win.getAttributes();
-            lp.gravity = Gravity.TOP;
-            lp.y = (int) (24 * getResources().getDisplayMetrics().density);
-            win.setAttributes(lp);
-        }
-    }
-
-    /** Username/password dialog — shown BEFORE any listing attempt when
-     *  no saved login exists, and again after an access-denied failure.
-     *  Cancel returns to the server list; it never loops by itself. */
-    private void askCredentialsForServer(final String host, String prefillUser) {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(48, 24, 48, 24);
-        final EditText etUser = new EditText(this);
-        etUser.setHint(R.string.smb_user_hint);
-        if (prefillUser != null && !prefillUser.isEmpty()) etUser.setText(prefillUser);
-        // v1-tv4 (TV keyboard, photo 8334): Enter must act as NEXT, not
-        // a newline. The fields were multi-line by default, so the TV
-        // on-screen keyboard's return key inserted a new line instead
-        // of moving on. Username Enter -> Password field.
-        etUser.setSingleLine(true);
-        etUser.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-        final EditText etPass = new EditText(this);
-        etPass.setHint(R.string.smb_pass_hint);
-        etPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        // Password Enter -> Connect (via the editor-action listener
-        // below, which clicks the dialog's positive button).
-        etPass.setSingleLine(true);
-        etPass.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        // v9: "Show password" toggle + hint — the router password
-        // contains : % ) characters that are easy to mistype blind, and
-        // a single wrong character is an "Access denied" with no other
-        // clue. The password is still read untrimmed (see below).
-        final CheckBox cbShow = new CheckBox(this);
-        cbShow.setText("Show password");
-        cbShow.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                int sel = etPass.getSelectionEnd();
-                etPass.setInputType(InputType.TYPE_CLASS_TEXT | (isChecked
-                        ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                        : InputType.TYPE_TEXT_VARIATION_PASSWORD));
-                etPass.setSelection(Math.max(0, Math.min(sel, etPass.getText().length())));
-            }
-        });
-        TextView hint = new TextView(this);
-        // v1-tv4: generic wording — the old hint named "your router's
-        // USB Sharing panel", which is specific to the author's router and
-        // means nothing for any other server.
-        hint.setText("Type it exactly — passwords are case-sensitive.");
-        hint.setTextSize(13);
-        layout.addView(etUser);
-        layout.addView(etPass);
-        layout.addView(cbShow);
-        layout.addView(hint);
-        // v1-tv4: generic wording — "(your router has a fixed one)"
-        // is specific to the author's router; other servers have no fixed
-        // router username, so the dialog must not say that.
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Sign in to " + host)
-                .setMessage("This server needs a username and password.")
-                .setView(layout)
-                .setPositiveButton(R.string.smb_connect, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        pendingUser = etUser.getText().toString().trim();
-                        pendingPass = etPass.getText().toString();
-                        // v12: remember the login NOW — the user just
-                        // typed it and tapped Connect. Do NOT wait for a
-                        // successful listing: a crash or a slow server
-                        // must never lose a login the user already saved.
-                        if (!pendingUser.isEmpty()) {
-                            new Prefs(SmbSetupActivity.this).saveServer(host, "", pendingUser, pendingPass);
-                            refreshSavedHosts();
-                            refreshManualForm();
-                        }
-                        showShares(host, pendingUser, pendingPass);
-                    }
-                })
-                .setNegativeButton("Guest", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        pendingUser = "";
-                        pendingPass = "";
-                        showShares(host, "", "");
-                    }
-                })
-                .setNeutralButton("Cancel", null)
-                .show();
-        // v1-tv4: Password Enter -> Connect. The editor-action listener
-        // clicks the dialog's positive button, running exactly the
-        // same code as tapping CONNECT.
-        etPass.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
-                if (actionId == EditorInfo.IME_ACTION_DONE
-                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
-                            && event.getAction() == KeyEvent.ACTION_DOWN)) {
-                    android.widget.Button positive =
-                            dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                    if (positive != null) positive.performClick();
-                    return true;
-                }
-                return false;
-            }
-        });
-        // v1-tv4: keep the dialog usable with the keyboard open — the
-        // on-screen keyboard used to COVER the GUEST/CONNECT buttons
-        // (photo 8328). Anchor the dialog to the top of the screen and
-        // let the window pan, so the buttons stay above the keyboard.
-        android.view.Window win = dialog.getWindow();
-        if (win != null) {
-            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
-            WindowManager.LayoutParams lp = win.getAttributes();
-            lp.gravity = Gravity.TOP;
-            lp.y = (int) (24 * getResources().getDisplayMetrics().density);
-            win.setAttributes(lp);
-        }
-    }
-
-    private void connectManual() {
-        String host = text(R.id.etHost);
-        String share = text(R.id.etShare);
-        // v8: the Share field is OPTIONAL — blank means auto-detect
-        // (usually the USB share). And if the typed "share" equals the host
-        // itself or the host's NBNS hostname (e.g. typing "the home router" as
-        // the share), it is NOT a share name — treat it as blank, never
-        // as a share. A blank share opens the share list, not an empty
-        // folder.
-        if (!share.isEmpty()) {
-            String hostName = SmbClient.displayNameFor(host);
-            if (share.equalsIgnoreCase(host) || share.equalsIgnoreCase(hostName)) share = "";
-        }
-        String user = text(R.id.etUser);
-        // A password must NEVER be trimmed — a leading/trailing space is part of it.
-        String pass = textRaw(R.id.etPass);
-        if (host.isEmpty()) {
-            status.setText("Enter a server IP or name");
-            return;
-        }
-        // v12: remember the login NOW (see the dialog CONNECT above).
-        // A wrong login is not poison: a later "denied" listing removes
-        // the saved entry and re-prompts (see showShares failure path).
-        pendingUser = user;
-        pendingPass = pass;
-        if (!user.isEmpty()) {
-            new Prefs(this).saveServer(host, share, user, pass);
-            refreshSavedHosts();
-        }
-        openShare(host, share, user, pass);
-    }
-
-    private void openShare(String host, String share, String user, String pass) {
-        // v5: do NOT save credentials here — they are unverified at
-        // this point (manual CONNECT or a tapped share row). A failed
-        // attempt must not poison the saved set, or later taps skip
-        // the sign-in prompt and silently try the wrong password.
-        // Credentials are saved only after a successful share listing
-        // (showShares) or a successful folder listing (BrowserActivity).
-        // Blank share (auto-detect): smb://host/ is the server root —
-        // BrowserActivity lists its shares, it never opens an empty folder.
-        String uri = "smb://" + host + "/" + (share == null ? "" : share);
-        Intent i = new Intent(this, BrowserActivity.class);
-        i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_SMB);
-        i.putExtra(BrowserActivity.EXTRA_URI, uri);
-        i.putExtra(BrowserActivity.EXTRA_TITLE, share == null || share.isEmpty() ? host : share);
-        i.putExtra(BrowserActivity.EXTRA_SMB_USER, user);
-        i.putExtra(BrowserActivity.EXTRA_SMB_PASS, pass);
-        startActivity(i);
-        // v15: do NOT call finishSetup() here — it now navigates to
-        // Home, which would land on top of the BrowserActivity just
-        // opened. Just mark the first run done; the user comes back
-        // here with Back, and CONTINUE takes them Home from there.
-        new Prefs(this).setFirstRunDone();
-    }
-
-    /** v15 fix 4: CONTINUE used to do NOTHING visible — finishSetup()
-     *  only marked the first run done and never navigated anywhere,
-     *  so after a manual CONNECT there was no way forward and SMB
-     *  User Mode was a dead end ("no meaning of SMB user mode").
-     *  CONTINUE now takes the user into Home, where the connected
-     *  server stays one tap away (Home -> Local Network -> the home router,
-     *  saved login, no re-typing). */
-    private void finishSetup() {
-        new Prefs(this).setFirstRunDone();
-        Intent i = new Intent(this, HomeActivity.class);
-        i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        startActivity(i);
-        finish();
-    }
-
-    private String text(int id) {
-        return ((EditText) findViewById(id)).getText().toString().trim();
-    }
-
-    /** Raw text, untrimmed — for passwords only. */
-    private String textRaw(int id) {
-        return ((EditText) findViewById(id)).getText().toString();
     }
 }

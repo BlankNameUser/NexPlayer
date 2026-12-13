@@ -40,11 +40,11 @@ public class AllVideosTest {
     @Test public void searchMatchesRawAndHumanizedNames() {
         List<MediaItem> src = Arrays.asList(
                 item("Bleach.S04E10.mkv"), item("Monster_E01.mp4"), item("Other.mp4"));
-        assertEquals(1, BrowserActivity.filterVideos(src, "bleach s04").size());
-        assertEquals(1, BrowserActivity.filterVideos(src, "monster e01").size());
-        assertEquals(3, BrowserActivity.filterVideos(src, "  ").size());
-        assertEquals(0, BrowserActivity.filterVideos(src, "zzz").size());
-        assertEquals(0, BrowserActivity.filterVideos(null, "a").size());
+        assertEquals(1, SearchFilter.filterVideos(src, "bleach s04").size());
+        assertEquals(1, SearchFilter.filterVideos(src, "monster e01").size());
+        assertEquals(3, SearchFilter.filterVideos(src, "  ").size());
+        assertEquals(0, SearchFilter.filterVideos(src, "zzz").size());
+        assertEquals(0, SearchFilter.filterVideos(null, "a").size());
     }
 
     private static MediaItem item(String name) {

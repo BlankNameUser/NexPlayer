@@ -1,5 +1,175 @@
 # NexPlayer changelog (phone)
 
+## 5.0.4 — 13 Dec 2026 (versionCode 59)
+
+APK: `nexplayer-v5.0.4-release.apk` — 50,515,255 bytes,
+SHA-256 `99a6026d6df16dbda066080a4a95c35af110f18cd9987f7f41f0047c4678b2c1`.
+
+### Fixed
+- Paused seek forward/backward no longer kills audio.
+- Rapid paused seeks keep sound after Play.
+- Resume re-asserts volume and audio track.
+
+### Modified
+- OpenSL ES is now the default audio output.
+- Saved audio output choice is still respected.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Fixes and polish on that base [modified/fixed].
+
+## 5.0.3 — 13 Dec 2026 (versionCode 58)
+
+APK: `nexplayer-v5.0.3-release.apk` — 50,515,079 bytes,
+SHA-256 `ccd2fd1f4cad215ebb9e70baba9060061ce60df4e356b4ed96583ef76f7f1392`.
+
+### Fixed
+- Subtitles stay inside the screen during Fill.
+- Subtitles stay screen-sized while pinch zooming.
+- Subtitles stay put while two-finger panning.
+- Skip Forward/Back options selectable again.
+- Hardware acceleration options selectable again.
+- Subtitle size and orientation options selectable.
+- Selected choices persist after reopening.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Fixes and polish on that base [modified/fixed].
+
+## 5.0.2 — 13 Dec 2026 (versionCode 57)
+
+APK: `nexplayer-v5.0.2-release.apk` — 50,514,774 bytes,
+SHA-256 `8586c7815b5ebb41d148729f867663b9c6de09d7706e0c14d2ec28b303bd2e6e`.
+
+### Added
+- SMB signing selector: Sign Off, Sign On, Smart Sign.
+- Smart Sign default: browse and playback signed, copy fast.
+- Home-network gate before saved credentials are sent.
+- Pinch zoom 1-3x with two-finger placement.
+- Fit, Fill and 16:9 apply during playback.
+- Lock icon auto-hides, tap re-shows it.
+- Save debug log to Downloads, dated file name.
+- Custom SMB options warning shown before use.
+- Update APK package and signer verification.
+- Open-with trampoline strips credentials first.
+
+### Fixed
+- SMB1 toggle truth for browse, playback and copy.
+- Playback error never retries SMB1 when toggle off.
+- Copy path traversal and containment blocked.
+- Diagnostics private and redacted, no credentials.
+- Debug log redacts every credential form.
+- SecretStore has no plain-text fallback.
+- Backup excludes logins, keystore, prefs, diagnostics.
+- Subtitles stay screen-sized while zoomed.
+- Single-finger drag never seeks or moves video.
+- Two-finger zoom keeps picture inside the screen.
+- Advanced settings ripple clipped to rounded shape.
+- Placeholder, migration and forget-wipe hardened.
+- Hidden-folder privacy and thumbnail keys hardened.
+- Symlink, bidi, clipboard and JSON caps hardened.
+- Permissions and NetBIOS handling hardened.
+
+### Modified
+- Player activities unexported behind the trampoline.
+- Update install re-verifies the APK at tap.
+- Signing policy applied per operation type.
+
+### Removed
+- Single-finger pan removed completely.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Security set, fixes and polish on that base [modified/fixed].
+
+## 4.5.6 — 12 Dec 2026 (versionCode 54)
+
+APK: `nexplayer-4.5.6-phone-release.apk` — 50,496,027 bytes,
+SHA-256 `d38ea1453834a474a9fc3cac8f19e52c3fc693ad2172016ffe358f24ab30a655`.
+
+### Fixed
+- History toggle off hides Continue watching, saving continues.
+- Audio/Subtitles panel: every track row visible again.
+- History saving hardened: finish, stale-save, unknown duration.
+- Red update dot on the About row too.
+- Update dialog: cross to cancel, Release Page, Install now.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Features, fixes and polish on the 4.1 base [modified/fixed].
+
+## 4.5.5 — 12 Dec 2026 (versionCode 53)
+
+APK: `nexplayer-4.5.5-phone-release.apk` — 50,494,890 bytes,
+SHA-256 `8a36f84941979566265a7de635e73749de2cce7ab554541443eb80d2f6d268dc`.
+
+### Added
+- Keep hidden folders private: no history, no list entries.
+- Update downloader with progress, manual install.
+- Daily update check, red dot when an update exists.
+
+### Fixed
+- Code split into small chunks, dead code removed.
+- Smoother UI, animations unchanged.
+- Memory leaks fixed.
+- JSON backup + 1,000-entry limit on every store.
+- Visual artifacts cleaned across themes.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Features, fixes and polish on the 4.1 base [modified/fixed].
+
+## 4.5.1 — 12 Dec 2026 (versionCode 50)
+
+APK: `nexplayer-4.5.1-phone-release.apk` — 50,470,524 bytes,
+SHA-256 `32f35e449d7c19526b86c49394946aebf15aaef5190ec901da0a125ac09ea7f6`.
+Installs over 4.0.3 and later builds, data and saved logins kept.
+
+### Added
+- New interface: Home with Continue watching, Favorite and Recently
+  added; bottom navigation; folder screens with item menu (Rename,
+  Move, Details), sorting and filters; copy progress sheet and
+  name-conflict dialog; redesigned video and audio players.
+- Themes: White, Dark, Dimm and System. Dimm rebuilt on a coral pink
+  palette (beige Dimm replaced).
+- Opening videos and audio from other apps ("Open with").
+- Audio sleep timer with custom minutes; Stop in the audio player and
+  notification; real audio quality badges (format, bit depth, sample
+  rate, bitrate); real APK icons in lists.
+- Settings: show/hide the Videos section, clear cache with measured
+  size, clear history with entry count.
+- Forgetting an SMB login now wipes everything stored for that server:
+  login, history, track memory, favourites, cached listings and
+  thumbnails. Reconnecting asks for credentials fresh.
+
+### Fixed
+- Hidden folders follow the "Show hidden media folders" setting.
+- Password fields start masked; show/hide toggle works both ways.
+- Audio pick carries to the next episode again, including track names
+  with a "Track N -" prefix.
+- Player: prompt pause on backgrounding, paused frame shown on return
+  with no black screen and no auto-resume, guarded consistent seeking,
+  progress bar updates in every state, no start/resume jitter.
+- Lists: solid edges, no fading ghost effect, no sharp cut-off cards;
+  folders open at the first file; names keep dots and dashes.
+- Bottom navigation: low, straight, solid, seamless pill with gliding
+  selection; content sits a small gap above it.
+- Press overlay clipped to rounded shapes across the interface;
+  audio placeholder corners clean; sleep timer pill clear of the
+  seek-time row.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface
+  [kept]: Home, bottom navigation, folder screens and item menu,
+  sorting and filters, copy sheet, player and audio player redesign,
+  White/Dark/Dimm/System themes. Earlier: VideoIndex, SecretStore,
+  NexLog, added settings, security review and fixes, JSON saved-server
+  store and migration.
+- Interface fixes and polish on top of the 4.1 base [modified/fixed]:
+  player reliability, Dimm coral pink palette, bottom navigation pill,
+  audio player, list behaviour, press overlays, sleep timer, cache and
+  history clearing, forget-login wipe.
+
 ## 4.0.3 — 10 Dec 2026 (versionCode 43)
 
 APK: `nexplayer-4.0.3-phone-release.apk` — 50,069,229 bytes (47.7 MB),

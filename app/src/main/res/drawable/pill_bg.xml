@@ -1,13 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- v2.5.1-phone: solid pill background for the selection-bar buttons.
-     The old pills used card_bg (white fill + a faint 1dp divider stroke):
-     on a white bar the pills were only visible through that thin stroke,
-     and the stroke rendered as a grainy halo around the rounded corners.
-     This is a true capsule (radius = half the 36dp height) with a solid
-     pale-blue fill and NO stroke — one flat colour, no hairline to go
-     grainy, clearly distinct from the white bar. Night-aware via
-     @color/nex_blue_light (#E7F3FF light / #1B2A3D dark). -->
+<!-- 4.1 design token shape: soft capsule (Select all, Scan again, Up next pill). -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <corners android:radius="18dp"/>
-    <solid android:color="@color/nex_blue_light"/>
+    <corners android:radius="999dp"/>
+    <solid android:color="?attr/nexAccentSoft"/>
 </shape>

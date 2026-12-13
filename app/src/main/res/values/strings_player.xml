@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Player UI strings (moved out of PlayerActivity / player layouts). -->
+<resources>
+    <string name="player_back">Back</string>
+    <string name="player_audio_subtitles">Audio and subtitles</string>
+    <string name="player_more_options">More options</string>
+    <string name="player_back_seconds">Back %1$d seconds</string>
+    <string name="player_forward_seconds">Forward %1$d seconds</string>
+    <string name="player_play_pause">Play or pause</string>
+    <string name="player_unlock_controls">Unlock controls</string>
+    <string name="player_lock_controls">Lock controls</string>
+    <string name="player_aspect_ratio">Aspect ratio</string>
+    <string name="player_aspect_fit">Fit</string>
+    <string name="player_aspect_fill">Fill</string>
+    <string name="player_aspect_16_9" translatable="false">16:9</string>
+    <string name="player_aspect_chip">Aspect: %1$s</string>
+    <string name="player_playback_speed">Playback speed</string>
+    <string name="player_speed_initial" translatable="false">1.0×</string>
+    <string name="player_sleep_timer">Sleep timer</string>
+    <string name="player_rotate_screen">Rotate screen</string>
+    <string name="player_next_episode">Next episode</string>
+    <string name="player_next_episode_desc">Next episode: %1$s</string>
+    <string name="player_time_zero" translatable="false">0:00</string>
+    <string name="player_seek_keys_hint">Seek: Left / Right = ±3 min</string>
+    <string name="player_portrait">Portrait</string>
+    <string name="player_landscape">Landscape</string>
+    <string name="player_jump_to_time">Jump to time</string>
+    <string name="player_jump_to_time_title">Jump to Time</string>
+    <string name="player_jump_to_time_message">Enter a time (mm:ss)</string>
+    <string name="player_time_hint" translatable="false">mm:ss</string>
+    <string name="player_go">Go</string>
+    <string name="player_cancel">Cancel</string>
+    <string name="player_ok">OK</string>
+    <string name="player_video_information">Video information</string>
+    <string name="player_repeat_mode">Repeat mode: %1$s</string>
+    <string name="player_repeat_one">Repeat one</string>
+    <string name="player_repeat_off">Repeat off</string>
+    <string name="player_off">Off</string>
+    <string name="player_close">Close player</string>
+    <string name="player_minutes">%1$d minutes</string>
+    <string name="player_minutes_short">%1$d min</string>
+    <string name="player_sleep_timer_chip">Sleep timer: %1$d min</string>
+    <string name="player_info_file">File: %1$s</string>
+    <string name="player_info_duration">Duration: %1$s</string>
+    <string name="player_info_current_time">Current time: %1$s</string>
+    <string name="player_info_audio_track">Audio track: %1$s</string>
+    <string name="player_info_subtitle_track">Subtitle track: %1$s</string>
+    <string name="player_track_disabled">Disabled</string>
+    <string name="player_no_audio_tracks">No audio tracks</string>
+    <string name="player_no_subtitles">No subtitles in this video</string>
+    <string name="player_disable_track">Disable track</string>
+    <string name="player_track_selected_desc">%1$s, selected</string>
+    <string name="player_error_engine">Could not start VLC engine: %1$s</string>
+    <string name="player_error_unknown">unknown error</string>
+    <string name="player_error_playback">Playback error — this file may need a different decoder</string>
+    <string name="player_error_no_video">No video to play</string>
+    <string name="player_error_list_tracks">Could not list tracks</string>
+    <string name="player_tracks_audio">AUDIO</string>
+    <string name="player_tracks_subtitles">SUBTITLES</string>
+    <string name="player_tracks_audio_note">Your pick carries to the next episodes in this folder.</string>
+    <string name="player_tracks_subtitles_note">Remembered per file and per folder.</string>
+</resources>

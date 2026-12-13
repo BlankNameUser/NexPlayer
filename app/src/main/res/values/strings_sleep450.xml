@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.5.0 audio sleep timer: one small pill in the seek-time row
+     (label when off, remaining time when on) and one plain
+     type-the-minutes dialog. The timer itself lives in
+     AudioPlaybackService, so it keeps counting with the screen
+     off or this screen closed. -->
+<resources>
+    <string name="audio_sleep">Sleep</string>
+    <string name="audio_sleep_timer">Sleep timer</string>
+    <string name="audio_sleep_message">Stop playback after how many minutes?</string>
+    <string name="audio_sleep_message_active">Stops in about %1$d min. Enter new minutes to change it.</string>
+    <string name="audio_sleep_hint">Minutes (1–1440)</string>
+    <string name="audio_sleep_turn_off">Turn off</string>
+    <string name="audio_sleep_invalid">Enter a whole number from 1 to 1440</string>
+    <string name="audio_sleep_not_active">Playback is not active</string>
+    <string name="audio_sleep_desc_off">Sleep timer</string>
+    <string name="audio_sleep_desc_on">Sleep timer, about %1$d minutes remaining. Tap to change or turn off</string>
+</resources>

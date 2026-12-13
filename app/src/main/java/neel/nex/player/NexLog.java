@@ -13,7 +13,13 @@ final class NexLog {
 
     private NexLog() {}
 
+    static void note(String what) {
+        Log.w(TAG, SecUtil.redact(what));
+    }
+
     static void survived(String what, Throwable t) {
-        Log.w(TAG, what + ": " + t, t);
+        // Redacted message only — a stack trace can carry a
+        // credential-bearing URI in an exception message.
+        Log.w(TAG, SecUtil.redact(what) + ": " + SecUtil.redactError(t));
     }
 }

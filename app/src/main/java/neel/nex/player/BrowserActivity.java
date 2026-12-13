@@ -2,40 +2,27 @@ package neel.nex.player;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
-import android.os.Environment;
 import android.text.Editable;
-import android.text.InputType;
 import android.text.TextWatcher;
-import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
-import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputMethodManager;
-import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.Toast;
-import android.widget.CompoundButton;
 import android.widget.EditText;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -45,119 +32,16 @@ import java.util.List;
  * is DELETED (it was a 140dp band that showed a black cached frame —
  * "why does it exist?" — it served no purpose the list itself does not).
  */
-public class BrowserActivity extends AppCompatActivity {
-    public static final String EXTRA_MODE = "mode";
-    public static final String EXTRA_URI = "uri";
-    public static final String EXTRA_TITLE = "title";
-    public static final String EXTRA_SMB_USER = "smb_user";
-    public static final String EXTRA_SMB_PASS = "smb_pass";
-    /** v2.4-phone: launch this browser as a DESTINATION picker for
-     *  a file copy (EXTRA_PICK_MODE=true). The picker navigates
-     *  in-place (no new activities per folder), shows only folders,
-     *  and returns the chosen folder via setResult — see
-     *  EXTRA_DEST_* below. The caller starts it with
-     *  startActivityForResult(REQ_PICK_DEST). */
-    public static final String EXTRA_PICK_MODE = "pick_mode";
-    /** v2.4-phone: pick-mode root — the picker opens on the
-     *  three-way root (Internal storage / Local Network / USB
-     *  storage) instead of a folder. Pass as EXTRA_URI. */
-    public static final String PICK_ROOT_URI = "nexplayer://pick-root";
-    /** v2.4-phone: result extras of a picked destination folder. */
-    public static final String EXTRA_DEST_URI = "dest_uri";
-    public static final String EXTRA_DEST_IS_SMB = "dest_is_smb";
-    public static final String EXTRA_DEST_USER = "dest_user";
-    public static final String EXTRA_DEST_PASS = "dest_pass";
-    public static final String EXTRA_DEST_TITLE = "dest_title";
-    /** v2.4-phone: request code for the destination picker. */
-    static final int REQ_PICK_DEST = 2103;
-
-    public static final int MODE_INTERNAL = 0;
-    public static final int MODE_LOCAL = 1;
-    public static final int MODE_SMB = 2;
-    /** v2.5.8-phone: All Videos — ONE flat list of every video
-     *  under internal storage, most recent first, with search.
-     *  currentUri is the storage root (the containment check in
-     *  FileDeleter and the pin button's entry both read it); the
-     *  videos' own folders are used for subtitle memory and
-     *  external subtitles instead (see onItemClick /
-     *  collectSubtitles). */
-    public static final int MODE_ALL_VIDEOS = 3;
-
-    int mode;
-    String currentUri;
-    String smbUser = "", smbPass = "";
-    /** v1.4: APK tapped while no login was on file for its server —
-     *  the sign-in dialog is showing; when it closes, install this
-     *  APK with the login just typed instead of reloading the list. */
-    MediaItem pendingApkItem = null;
-    /** v2.4-phone: pick mode — this activity IS the destination
-     *  picker for a copy. Navigation is in-place (see pickStack),
-     *  only folders are shown, and the "Copy here" button returns
-     *  the current folder as the destination. */
-    boolean pickMode = false;
-    /** v2.4-phone: pick-mode root state — the three-way root
-     *  (Internal / Local Network / USB) or the USB volume list.
-     *  Both are shown by loadItems() instead of a real listing. */
-    boolean pickRoot = false;
-    boolean pickUsbList = false;
-    /** v2.4-phone: in-place navigation stack for pick mode — one
-     *  entry per folder level, so Back walks up instead of
-     *  finishing the picker. */
-    private final java.util.ArrayList<PickNav> pickStack = new java.util.ArrayList<>();
-    /** v2.4-phone: one pick-mode navigation level. */
-    private static final class PickNav {
-        final int mode;
-        final String uri;
-        final boolean showingShares;
-        final String sharesHost;
-        final boolean pickRoot;
-        final boolean pickUsbList;
-        final String title;
-        PickNav(int m, String u, boolean s, String h, boolean r, boolean ul, String t) {
-            mode = m; uri = u; showingShares = s; sharesHost = h;
-            pickRoot = r; pickUsbList = ul; title = t;
-        }
-    }
-    MediaAdapter adapter;
-    private ThumbnailLoader thumbs;
-    HistoryStore history;
-    final SmbClient smb = new SmbClient();
-    private ItemSource itemSource;
-    SelectionManager selection; // package-visible: SearchFilter prunes through it
-    private SearchFilter searchFilter;
-    PlaybackLauncher playback; // package-visible: SelectionManager + SearchFilter reach the return flag / chip through it
-    private RecyclerView listView;
-    TextView emptyView;
-    boolean showingShares = false;
-    /** True while the current share listing is a guest-first attempt —
-     *  an auth failure on it means "ask for credentials", not "give up". */
-    boolean guestFirstAttempt = false;
-    String sharesHost = "";
-    /** Only auto-prompt for credentials once per server, so a wrong password cannot loop dialogs. */
-    boolean credPromptShown = false;
-    /** v2.5.6: same one-shot guard for the share-name dialog — a
-     *  failed listing offers it once per attempt, never in a loop. */
-    private boolean sharePromptShown = false;
-    /** v11: explicit "Sign in" action on the error screen (fix 1). */
-    private android.widget.Button btnSignIn;
-    /** v13: "Details" button — shows the full diagnostics wall in a
-     *  dialog (with Copy) instead of dumping it on screen. */
-    private android.widget.Button btnDetails;
-    /** v13: full diagnostics text for the last failed listing, shown
-     *  only behind the Details button — never on screen by default. */
-    private String lastErrorDetails;
-    /** v11: true while a listing is running — progress posts go to the empty view only then. */
-    private boolean loading = false;
-    /** v2.0: USB mount/unmount monitor — if the volume this folder
-     *  lives on is unplugged, go back Home instead of showing a
-     *  dead folder. Registered in onResume, unregistered in onPause. */
-    private BroadcastReceiver usbReceiver;
-
+public class BrowserActivity extends BrowserSignInChunk {
+    @Override protected BrowserActivity selfBrowserActivity() { return this; }
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        smb = new SmbClient(this);
         setContentView(R.layout.activity_browser);
         Intent intent = getIntent();
         mode = intent.getIntExtra(EXTRA_MODE, MODE_INTERNAL);
+        autoplayPending = savedInstanceState == null && intent.getBooleanExtra(EXTRA_AUTOPLAY, false);
+        playUriPending = savedInstanceState == null ? intent.getStringExtra(EXTRA_PLAY_URI) : null;
         currentUri = intent.getStringExtra(EXTRA_URI);
         String title = intent.getStringExtra(EXTRA_TITLE);
         smbUser = intent.getStringExtra(EXTRA_SMB_USER);
@@ -178,10 +62,47 @@ public class BrowserActivity extends AppCompatActivity {
         adapter = new MediaAdapter(history, thumbs, new MediaAdapter.Listener() {
             @Override public void onClick(MediaItem item) { playback.onItemClick(item); }
             @Override public void onLongClick(MediaItem item) { onItemLongClick(item); }
+            @Override public void onMore(MediaItem item) { itemMenu.show(item); }
+            @Override public boolean hasMore(MediaItem item) { return itemMenu.hasMenu(item); }
         });
+        itemMenu = new ItemMenu(this);
         adapter.setSmbCreds(smbUser, smbPass);
         listView.setLayoutManager(new LinearLayoutManager(this));
         listView.setAdapter(adapter);
+        // 4.1 perf: the list's own size never depends on its rows
+        // (it fills the weighted listArea) — say so, so binds never
+        // re-measure the whole list. (Was TV-only below.)
+        listView.setHasFixedSize(true);
+        // 4.1.3: no fading edges / overscroll glow — cards clip
+        // cleanly at the list bounds (solid header/sort area above,
+        // bottom bar or gesture area below). clipToPadding stays
+        // false so the first/last card rests fully clear via the
+        // top/bottom padding instead of being half-cut at rest.
+        listView.setVerticalFadingEdgeEnabled(false);
+        listView.setHorizontalFadingEdgeEnabled(false);
+        listView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        listView.setClipToPadding(false);
+        applyListInsets();
+        // 4.1: 8dp between list rows, 12dp between grid tiles (design §4.5/4.7).
+        final int gap8 = Math.round(8 * getResources().getDisplayMetrics().density);
+        listView.addItemDecoration(new RecyclerView.ItemDecoration() {
+            @Override public void getItemOffsets(android.graphics.Rect out, View v,
+                                                 RecyclerView parent, RecyclerView.State st) {
+                if (pickMode) {
+                    out.set(0, 0, 0, 0);
+                } else if (parent.getLayoutManager() instanceof GridLayoutManager) {
+                    out.set(gap8 * 3 / 8 + 3, 0, gap8 * 3 / 8 + 3, gap8 + gap8 / 2);
+                } else {
+                    out.set(0, 0, 0, gap8);
+                }
+            }
+        });
+        // 4.1: the Videos and Network tabs show the bottom tab bar.
+        int tab = intent.getIntExtra(EXTRA_TAB, -1);
+        if (tab == BottomNav.VIDEOS || tab == BottomNav.NETWORK) {
+            findViewById(R.id.bottomNav).setVisibility(View.VISIBLE);
+            BottomNav.attach(this, tab);
+        }
         // v1-tv3 (TV only): the list must never animate its rows while
         // the user navigates — the DefaultItemAnimator's change
         // animations (rebinds from the async badge/resolution updates)
@@ -194,6 +115,10 @@ public class BrowserActivity extends AppCompatActivity {
         // v1-tv3: the "Last played" chip. Tapping it resumes
         // that episode (same path as tapping its row).
         playback.bindLastPlayedChip(findViewById(R.id.lastPlayedChip));
+        // 4.1: Sort button (design §4.5) — folders only: not the
+        // server list, not All videos (which has filter chips).
+        bindSortButton();
+        searchFilter.bindChips();
         btnSignIn = findViewById(R.id.btnSignIn);
         if (btnSignIn != null) {
             // v1.0-tv6 (Bug 1): key icon + "SIGN IN" as one centred unit
@@ -227,7 +152,7 @@ public class BrowserActivity extends AppCompatActivity {
                                     ClipboardManager cm = (ClipboardManager)
                                             getSystemService(Context.CLIPBOARD_SERVICE);
                                     if (cm != null) cm.setPrimaryClip(
-                                            ClipData.newPlainText("NexPlayer diagnostics",
+                                            SecUtil.sensitiveClip(getString(R.string.browser_diagnostics_label),
                                                     lastErrorDetails));
                                     Toast.makeText(BrowserActivity.this,
                                             R.string.browser_details_copied,
@@ -260,9 +185,10 @@ public class BrowserActivity extends AppCompatActivity {
                 // first — it must never close the folder with items
                 // still selected.
                 if (selection.selectionMode) { selection.exitSelectionMode(); return; }
-                // v2.4-phone: in pick mode Back walks UP one folder
-                // level (or cancels at the root) instead of leaving.
-                if (pickMode) { onPickBack(); return; }
+                // 4.1 Phase 4: in the picker the header button is the
+                // design's X — it cancels the copy. System Back still
+                // walks up one folder (onBackPressed).
+                if (pickMode) { setResult(Activity.RESULT_CANCELED); finish(); return; }
                 finish();
             }
         });
@@ -279,6 +205,9 @@ public class BrowserActivity extends AppCompatActivity {
         // filters the list by filename live.
         if (mode == MODE_ALL_VIDEOS) {
             findViewById(R.id.btnPin).setVisibility(View.GONE);
+            // 4.1: the search field is always on screen here (design
+            // §4.9) — no keyboard until it is tapped.
+            findViewById(R.id.searchRow).setVisibility(View.VISIBLE);
             findViewById(R.id.btnSearch).setVisibility(View.VISIBLE);
             findViewById(R.id.btnSearch).setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { searchFilter.toggleSearchRow(); }
@@ -319,29 +248,19 @@ public class BrowserActivity extends AppCompatActivity {
         findViewById(R.id.btnSelCopy).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { selection.copySelection(); }
         });
+        findViewById(R.id.btnSelMove).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { selection.moveSelection(); }
+        });
+        findViewById(R.id.btnSelWatched).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { selection.watchedSelection(); }
+        });
         // v2.4-phone: pick mode — the destination picker for a copy.
         // No view-mode / pin / Last-played chip here (this is not a
         // media folder); the "Copy here" button returns the current
         // folder as the destination. The root shows the three
         // storages instead of a real listing.
         pickMode = intent.getBooleanExtra(EXTRA_PICK_MODE, false);
-        if (pickMode) {
-            pickRoot = PICK_ROOT_URI.equals(currentUri);
-            findViewById(R.id.btnViewMode).setVisibility(View.GONE);
-            findViewById(R.id.btnPin).setVisibility(View.GONE);
-            playback.hideLastPlayedChip();
-            android.widget.Button btnCopyHere = findViewById(R.id.btnCopyHere);
-            if (btnCopyHere != null) {
-                btnCopyHere.setVisibility(View.VISIBLE);
-                btnCopyHere.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { onPickConfirm(); }
-                });
-            }
-            if (pickRoot) {
-                ((TextView) findViewById(R.id.tvTitle))
-                        .setText(R.string.copy_pick_title);
-            }
-        }
+        if (pickMode) setupPickMode(intent);
         updatePinButton();
         if (pickMode) updateCopyHereButton();
         load();
@@ -436,6 +355,15 @@ public class BrowserActivity extends AppCompatActivity {
      *  folder, or several items — takes the batch path. */
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        // 4.1: Details › hero tapped — play / open it the normal way.
+        if (requestCode == DetailsActivity.REQ_DETAILS) {
+            if (resultCode != Activity.RESULT_OK || data == null) return;
+            String uri = data.getStringExtra(DetailsActivity.RESULT_PLAY);
+            for (MediaItem it : adapter.getItems()) {
+                if (it.uri.equals(uri)) { playback.onItemClick(it); break; }
+            }
+            return;
+        }
         if (requestCode != REQ_PICK_DEST) return;
         if (resultCode != Activity.RESULT_OK || data == null
                 || selection.pendingCopyItems == null || selection.pendingCopyItems.isEmpty()) {
@@ -458,7 +386,20 @@ public class BrowserActivity extends AppCompatActivity {
             selection.pendingCopyItem = null;
             return;
         }
-        if (selection.pendingCopyItems.size() == 1 && !selection.pendingCopyItems.get(0).isDirectory) {
+        // 4.1: Move — refuse the folder they're already in, or a
+        // folder inside one being moved, before anything is copied.
+        String moveProblem = selection.moveDestProblem(selection.pendingCopyDestUri);
+        if (moveProblem != null) {
+            selection.pendingCopyItems = null;
+            selection.pendingIsMove = false;
+            new AlertDialog.Builder(this).setTitle(R.string.move_kept_title)
+                    .setMessage(moveProblem).setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
+        // Move always takes the batch path (its listener runs the
+        // delete half); a plain single-file copy keeps the v2.4 path.
+        if (!selection.pendingIsMove && selection.pendingCopyItems.size() == 1
+                && !selection.pendingCopyItems.get(0).isDirectory) {
             selection.pendingCopyItem = selection.pendingCopyItems.get(0);
             selection.copyFileNow(selection.pendingCopyItem, true);
         } else {
@@ -469,14 +410,43 @@ public class BrowserActivity extends AppCompatActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        // 4.5.0: forgotten while in the back stack? Drop the stale
+        // login and listing; the reload below is a fresh guest
+        // attempt, which offers sign-in on auth failure exactly
+        // like a first connect — never the old cached folder.
+        String resumeHost = showingShares ? sharesHost
+                : SmbClient.hostOf(currentUri);
+        if (resumeHost != null && !resumeHost.isEmpty()
+                && DataWipe.hostPurgedAfter(resumeHost, credGen)) {
+            credGen = DataWipe.generation();
+            // A login saved AFTER the forget is fresh — use it.
+            // Otherwise guest-first, like a first connect.
+            String[] savedNow = new Prefs(this).credsFor(resumeHost);
+            smbUser = savedNow == null ? "" : savedNow[0];
+            smbPass = savedNow == null ? "" : savedNow[1];
+            guestFirstAttempt = savedNow == null;
+            credPromptShown = false;
+            shownListingKey = null;
+            if (adapter != null) {
+                adapter.setSmbCreds(smbUser, smbPass);
+                adapter.setItems(new ArrayList<MediaItem>());
+            }
+            if (selection != null) {
+                selection.purgeHost(DataWipe.normalizeHost(resumeHost));
+            }
+        }
         // v15: the adapter's SMB credentials go stale after a sign-in
         // in this activity (askCredentialsForServer updates the
         // fields but the adapter kept the onCreate values — thumbnails
         // then loaded as guest and failed). Re-sync on every resume.
         syncAdapterCreds();
         updatePinButton();
+        updateSortButtonLabel();
         // Refresh badges (watched/resume) after coming back from the player.
-        load();
+        // The first resume follows onCreate, which already loaded —
+        // listing again here doubled every (network) listing.
+        if (resumedOnce) load();
+        resumedOnce = true;
         // v2.0: watch for the USB volume vanishing under this folder.
         usbReceiver = UsbStorageMonitor.register(this, new UsbStorageMonitor.Listener() {
             @Override public void onVolumesChanged(List<UsbStorageMonitor.UsbVolume> volumes) {
@@ -495,16 +465,16 @@ public class BrowserActivity extends AppCompatActivity {
      *  unplugged, go back Home safely — no crash, no stuck screen.
      *  Internal storage (the primary shared storage dir) never
      *  triggers this, and SMB folders are untouched (mode check). */
-    private void onUsbVolumesChanged() {
+    protected void onUsbVolumesChanged() {
         if (mode != MODE_INTERNAL || currentUri == null || isFinishing()) return;
         File cur = new File(currentUri);
         if (!cur.getAbsolutePath().startsWith("/storage/")) return;
         try {
-            File primary = Environment.getExternalStorageDirectory();
+            File primary = new File(BottomNav.primaryStorageRoot(this));
             if (cur.getCanonicalPath().startsWith(primary.getCanonicalPath())) return;
         } catch (Exception ignored) {}
         if (!cur.exists()) {
-            Toast.makeText(this, "USB storage removed", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.browser_usb_removed, Toast.LENGTH_SHORT).show();
             finish();
         }
     }
@@ -512,858 +482,24 @@ public class BrowserActivity extends AppCompatActivity {
     /** v15: push the activity's current SMB credentials into the
      *  adapter, so thumbnails load with the login the user just
      *  signed in with — not the empty values from onCreate. */
-    void syncAdapterCreds() {
+    protected void syncAdapterCreds() {
         if (adapter != null) adapter.setSmbCreds(smbUser, smbPass);
     }
 
-    private void toggleViewMode() {
-        if (adapter.getMode() == MediaAdapter.MODE_LIST) {
-            adapter.setMode(MediaAdapter.MODE_GRID);
-            listView.setLayoutManager(new GridLayoutManager(this, 2));
-            ((android.widget.ImageButton) findViewById(R.id.btnViewMode)).setImageResource(R.drawable.ic_list);
+    /** 4.1: the 12sp line under the folder title (design §3), e.g.
+     *  "NAS-Home › TV › Severance". Built from the current URI: SMB
+     *  host/share/path, or the path under internal storage. Hidden
+     *  where there is no folder (Local Network root, picker root). */
+    protected void updateBreadcrumb() {
+        if (pickMode) { updatePickTitle(); return; }
+        TextView sub = findViewById(R.id.tvSubtitle);
+        if (sub == null) return;
+        String crumb = breadcrumbFor(currentUri, getString(R.string.browser_phone));
+        if (mode == MODE_ALL_VIDEOS || pickRoot || crumb.isEmpty()) {
+            sub.setVisibility(View.GONE);
         } else {
-            adapter.setMode(MediaAdapter.MODE_LIST);
-            listView.setLayoutManager(new LinearLayoutManager(this));
-            ((android.widget.ImageButton) findViewById(R.id.btnViewMode)).setImageResource(R.drawable.ic_grid);
+            sub.setText(crumb);
+            sub.setVisibility(View.VISIBLE);
         }
     }
-
-    private void togglePin() {
-        if (currentUri == null) return;
-        Prefs prefs = new Prefs(this);
-        String title = ((TextView) findViewById(R.id.tvTitle)).getText().toString();
-        String entry = title + "|" + currentUri;
-        boolean added;
-        // v3.2: favourites are an ordered list now — pinning
-        // APPENDS at the end (first pinned = first shown),
-        // unpinning removes just that entry and keeps the
-        // rest in place.
-        // v3.4: matched on the URI alone, so the same folder opened
-        // under a different title is still recognised as pinned.
-        if (prefs.isFavoriteUri(currentUri)) {
-            prefs.removeFavoriteUri(currentUri);
-            added = false;
-        } else {
-            prefs.addFavorite(entry);
-            added = true;
-        }
-        updatePinButton();
-        // v15: the star used to toggle SILENTLY — no animation, no
-        // toast, and the icon never changed, so nobody could tell
-        // whether the pin applied or reverted. Now: a pop animation
-        // on the star + a toast, ONLY for favourite add/remove.
-        android.view.View star = findViewById(R.id.btnPin);
-        if (star != null) {
-            android.view.animation.ScaleAnimation pop = new android.view.animation.ScaleAnimation(
-                    1f, 1.35f, 1f, 1.35f,
-                    android.view.animation.Animation.RELATIVE_TO_SELF, 0.5f,
-                    android.view.animation.Animation.RELATIVE_TO_SELF, 0.5f);
-            pop.setDuration(140);
-            pop.setRepeatMode(android.view.animation.Animation.REVERSE);
-            pop.setRepeatCount(1);
-            star.startAnimation(pop);
-        }
-        Toast.makeText(this,
-                added ? "Added to favorites" : "Removed from favorites",
-                Toast.LENGTH_SHORT).show();
-    }
-
-    /** v15: the star shows its state — filled blue when this folder
-     *  is pinned, outline when it is not. (ic_star was always the
-     *  filled blue star, so pinned and unpinned looked identical.) */
-    private void updatePinButton() {
-        android.widget.ImageButton star = findViewById(R.id.btnPin);
-        if (star == null || currentUri == null) return;
-        boolean pinned = new Prefs(this).isFavoriteUri(currentUri);
-        star.setImageResource(pinned ? R.drawable.ic_star : R.drawable.ic_star_outline);
-        star.setContentDescription(pinned ? "Remove from favorites" : "Pin to home");
-    }
-
-    /** v2.5-phone: long-press NEVER favourites anything any more —
-     *  it enters multi-select mode (or toggles, when already in
-     *  it). The star (btnPin) is the ONLY way to favourite a
-     *  folder, exactly as before. Server rows keep the saved-login
-     *  menu below; share roots and the scan row are never selectable
-     *  or deletable, so long-press does nothing on them. Inside the
-     *  destination picker a long-press still does nothing. */
-    private void onItemLongClick(final MediaItem item) {
-        // v2.4-phone: inside the destination picker a long-press
-        // does nothing — the picker only picks folders.
-        if (pickMode) return;
-        // v12: long-press a server row in Local Network to forget its
-        // saved login (or sign in as a different user).
-        if (mode == MODE_LOCAL && !showingShares && item.uri != null
-                && item.uri.startsWith("smb://") && SmbClient.isServerRoot(item.uri)) {
-            final String host = SmbClient.hostOf(item.uri);
-            String[] saved = new Prefs(this).credsFor(host);
-            if (saved == null) { askCredentialsForServer(host); return; }
-            new AlertDialog.Builder(this)
-                    .setTitle("Saved login")
-                    .setMessage("Saved login for " + host + ".")
-                    .setPositiveButton("Forget login", new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int which) {
-                            new Prefs(BrowserActivity.this).removeServer(host);
-                            load();
-                        }
-                    })
-                    .setNegativeButton("Sign in as different user", new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int which) {
-                            askCredentialsForServer(host);
-                        }
-                    })
-                    .setNeutralButton("Cancel", null)
-                    .show();
-            return;
-        }
-        // v2.5-phone: the server list, the shares list (share roots)
-        // and the scan row are not selectable — long-press does
-        // nothing on them. Only real folder contents can be selected.
-        if (!selection.isSelectable(item)) return;
-        selection.enterSelectionMode();
-        selection.toggleSelection(item);
-    }
-
-    // ---------------------------------------------------------------
-    // v2.4-phone: DESTINATION PICKER (pick mode). One activity,
-    // in-place navigation — every folder level pushes a PickNav and
-    // reloads the same list, so Back walks up instead of leaving.
-    // The picker reaches all three storages: Internal folders,
-    // SMB servers/shares/folders (sign-in works here, same as the
-    // normal browser), and attached OTG volumes. The "Copy here"
-    // button returns the current folder as the destination.
-    // ---------------------------------------------------------------
-
-    /** v2.4-phone: tap in pick mode. Root markers navigate to a
-     *  storage; a server shows its shares; a share opens as an SMB
-     *  folder; a folder is entered; a file only gets a hint (pick
-     *  a folder, not a file). */
-    void onPickItemClick(MediaItem item) {
-        if (item == null || item.uri == null) return;
-        if ("nexplayer://root-internal".equals(item.uri)) {
-            pushPickNav();
-            pickRoot = false;
-            pickUsbList = false;
-            mode = MODE_INTERNAL;
-            currentUri = Environment.getExternalStorageDirectory().getAbsolutePath();
-            showingShares = false;
-            sharesHost = "";
-            load();
-            return;
-        }
-        if ("nexplayer://root-local".equals(item.uri)) {
-            pushPickNav();
-            pickRoot = false;
-            pickUsbList = false;
-            mode = MODE_LOCAL;
-            showingShares = false;
-            sharesHost = "";
-            load();
-            return;
-        }
-        if ("nexplayer://root-usb".equals(item.uri)) {
-            pushPickNav();
-            pickRoot = false;
-            pickUsbList = true;
-            load();
-            return;
-        }
-        if (pickUsbList && !item.isSmb) {
-            // A USB volume from the volume list — enter it as a
-            // local folder rooted at the mount path.
-            pushPickNav();
-            pickUsbList = false;
-            mode = MODE_INTERNAL;
-            currentUri = item.uri;
-            showingShares = false;
-            load();
-            return;
-        }
-        if (mode == MODE_LOCAL && !showingShares) {
-            // A server row — show its shares in place (same
-            // guest-first flow as the normal browser).
-            sharesHost = SmbClient.hostOf(item.uri);
-            String[] saved = new Prefs(this).credsFor(sharesHost);
-            boolean haveSaved = saved != null;
-            if (haveSaved) { smbUser = saved[0]; smbPass = saved[1]; }
-            if (!haveSaved) {
-                credPromptShown = false;
-                guestFirstAttempt = true;
-                smbUser = "";
-                smbPass = "";
-            }
-            pushPickNav();
-            showingShares = true;
-            ((TextView) findViewById(R.id.tvTitle)).setText("Shares on " + sharesHost);
-            loadShares(sharesHost);
-            return;
-        }
-        if (mode == MODE_LOCAL && showingShares) {
-            // A share — open it as an SMB folder, in place.
-            pushPickNav();
-            mode = MODE_SMB;
-            currentUri = item.uri;
-            showingShares = false;
-            load();
-            return;
-        }
-        if (item.isDirectory) {
-            pushPickNav();
-            currentUri = item.uri;
-            load();
-            return;
-        }
-        Toast.makeText(this, R.string.copy_choose_folder,
-                Toast.LENGTH_SHORT).show();
-    }
-
-    /** v2.4-phone: remember the current pick level before moving
-     *  deeper, so Back can restore it exactly. */
-    private void pushPickNav() {
-        String title = "";
-        try {
-            title = ((TextView) findViewById(R.id.tvTitle)).getText().toString();
-        } catch (Exception ignored) {}
-        pickStack.add(new PickNav(mode, currentUri, showingShares,
-                sharesHost, pickRoot, pickUsbList, title));
-    }
-
-    /** v2.4-phone: Back (header button or system Back) in pick
-     *  mode — restore the previous level, or cancel the picker at
-     *  the root. */
-    private void onPickBack() {
-        if (pickStack.isEmpty()) {
-            setResult(Activity.RESULT_CANCELED);
-            finish();
-            return;
-        }
-        PickNav prev = pickStack.remove(pickStack.size() - 1);
-        mode = prev.mode;
-        currentUri = prev.uri;
-        showingShares = prev.showingShares;
-        sharesHost = prev.sharesHost;
-        pickRoot = prev.pickRoot;
-        pickUsbList = prev.pickUsbList;
-        if (prev.pickRoot) {
-            ((TextView) findViewById(R.id.tvTitle))
-                    .setText(R.string.copy_pick_title);
-            load();
-            return;
-        }
-        if (prev.showingShares) {
-            ((TextView) findViewById(R.id.tvTitle))
-                    .setText("Shares on " + prev.sharesHost);
-            loadShares(prev.sharesHost);
-            return;
-        }
-        updatePickTitle();
-        load();
-    }
-
-    /** v2.4-phone: "Copy here" — return the current folder as the
-     *  destination. Only a real folder counts: not the three-way
-     *  root, not the USB volume list, not the server list, not
-     *  the shares list. The login used to browse the destination
-     *  goes back with it (the copy needs it for an SMB side). */
-    private void onPickConfirm() {
-        if (!isPickFolder()) return;
-        Intent data = new Intent();
-        data.putExtra(EXTRA_DEST_URI, ensureTrailingSlash(currentUri));
-        data.putExtra(EXTRA_DEST_IS_SMB, mode == MODE_SMB);
-        data.putExtra(EXTRA_DEST_USER, smbUser);
-        data.putExtra(EXTRA_DEST_PASS, smbPass);
-        data.putExtra(EXTRA_DEST_TITLE, pickFolderTitle());
-        setResult(Activity.RESULT_OK, data);
-        finish();
-    }
-
-    /** v2.4-phone: is the current pick level a real folder that a
-     *  file can be copied into? */
-    private boolean isPickFolder() {
-        if (pickRoot || pickUsbList) return false;
-        if (mode == MODE_LOCAL) return false; // server / shares list
-        return currentUri != null && !currentUri.isEmpty();
-    }
-
-    /** v2.4-phone: enable the "Copy here" button only on a real
-     *  folder, and show the destination path plainly in the
-     *  title so there is no doubt where the file is going. */
-    private void updateCopyHereButton() {
-        android.widget.Button btn = findViewById(R.id.btnCopyHere);
-        if (btn == null) return;
-        boolean ok = isPickFolder();
-        btn.setEnabled(ok);
-        btn.setAlpha(ok ? 1f : 0.4f);
-        updatePickTitle();
-    }
-
-    /** v2.4-phone: the picker title IS the destination path
-     *  ("Copy to: /Movies", "Copy to: smb://host/Media/Movies") —
-     *  shown plainly before the user confirms. */
-    private void updatePickTitle() {
-        if (!pickMode) return;
-        TextView tv = findViewById(R.id.tvTitle);
-        if (tv == null) return;
-        if (pickRoot) {
-            tv.setText(R.string.copy_pick_title);
-            return;
-        }
-        if (pickUsbList) {
-            tv.setText(R.string.browse_usb);
-            return;
-        }
-        if (mode == MODE_LOCAL) {
-            if (showingShares) {
-                tv.setText("Shares on " + sharesHost);
-            } else {
-                tv.setText(R.string.copy_pick_title);
-            }
-            return;
-        }
-        String path = currentUri == null ? "" : currentUri;
-        if (mode == MODE_SMB) path = SmbClient.stripCredentials(path);
-        tv.setText(getString(R.string.copy_to_prefix, path));
-    }
-
-    /** v2.4-phone: friendly name of the folder being picked
-     *  ("Movies", "Media", "Internal memory") — for the success
-     *  toast ("Copied to Movies"). */
-    private String pickFolderTitle() {
-        if (mode == MODE_SMB) {
-            String u = SmbClient.stripCredentials(currentUri);
-            if (u.endsWith("/")) u = u.substring(0, u.length() - 1);
-            int slash = u.lastIndexOf('/');
-            return slash >= 0 ? u.substring(slash + 1) : u;
-        }
-        try {
-            File f = new File(currentUri);
-            String name = f.getName();
-            if (name == null || name.isEmpty()) {
-                File primary = Environment.getExternalStorageDirectory();
-                if (f.getCanonicalPath().equals(primary.getCanonicalPath())) {
-                    return getString(R.string.home_internal);
-                }
-                return getString(R.string.browse_usb);
-            }
-            return name;
-        } catch (Exception e) {
-            return currentUri;
-        }
-    }
-
-    private static String ensureTrailingSlash(String u) {
-        return u.endsWith("/") ? u : u + "/";
-    }
-
-    void load() {
-        loading = true;
-        if (btnSignIn != null) btnSignIn.setVisibility(View.GONE);
-        new Thread(new Runnable() {
-            @Override public void run() {
-                // v12 safety net: never let a listing failure crash the app.
-                // (Non-final locals: a blank final assigned in try
-                // cannot also be assigned in catch — javac rejects
-                // it as "might already have been assigned".)
-                List<MediaItem> items;
-                String err;
-                String diag;
-                try {
-                    items = itemSource.loadItems();
-                    err = smb.lastError();
-                    diag = smb.lastDiagnostics();
-                } catch (Throwable t) {
-                    items = new ArrayList<>();
-                    err = "Something went wrong — please try again.";
-                    diag = "unexpected error: " + String.valueOf(t.getMessage());
-                }
-                final List<MediaItem> fItems = items;
-                final String fErr = err;
-                final String fDiag = diag;
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        // v3.4: the screen may have closed while the work ran.
-                        if (isFinishing() || isDestroyed()) return;
-                        loading = false;
-                        // v2.5.8-phone: All Videos shows the live
-                        // search filter, not the raw scan — the full
-                        // list is kept for re-filtering on keystroke
-                        // (applySearchFilter), and a reload must not
-                        // wipe an active query.
-                        final List<MediaItem> shownItems =
-                                searchFilter.shownItemsFor(mode, fItems);
-                        adapter.setItems(shownItems);
-                        // v2.5-phone: a reload drops selected URIs
-                        // that are no longer in this folder, and
-                        // leaves selection mode if nothing is left.
-                        selection.pruneSelection();
-                        emptyView.setVisibility(shownItems.isEmpty() ? View.VISIBLE : View.GONE);
-                        if (shownItems.isEmpty()) {
-                            // v15 fix 4: a guest folder browse that
-                            // COMPLETES with zero items and NO error is
-                            // not "empty" — the server lists its shares
-                            // to guests but will not show a share's
-                            // contents without a login. Dead-ending on
-                            // "Nothing here yet" with no prompt is the
-                            // bug the author hit in v14 (tap the USB share as guest ->
-                            // empty, never asked, had to find the
-                            // manual form himself). Treat it as "needs
-                            // credentials": offer sign-in right here,
-                            // once per visit.
-                            boolean guestEmpty = mode == MODE_SMB
-                                    && (smbUser == null || smbUser.isEmpty())
-                                    && smb.lastNeedsCredentials();
-                            if (fErr != null && !fErr.isEmpty()) {
-                                // v13: SHORT error on screen; the full
-                                // diagnostics wall lives behind Details.
-                                showListingError(fErr, fDiag, mode == MODE_SMB);
-                                // v11 fix 1: a failed SMB listing that needs
-                                // credentials gets an explicit "Sign in"
-                                // button (the diagnostics for a manual
-                                // CONNECT live here, in this empty view —
-                                // not on the setup screen, whose guest
-                                // diagnostics are stale by then).
-                                if (mode == MODE_SMB && btnSignIn != null) {
-                                    btnSignIn.setVisibility(View.VISIBLE);
-                                }
-                                // v12: a server-root listing that failed for
-                                // credentials must OFFER sign-in by itself —
-                                // the manual CONNECT flow lands here. Once
-                                // per visit, so it can never loop.
-                                if (mode == MODE_SMB && !credPromptShown
-                                        && (smb.lastNeedsCredentials()
-                                                || fErr.toLowerCase().contains("denied"))) {
-                                    credPromptShown = true;
-                                    askCredentialsForServer(SmbClient.hostOf(currentUri));
-                                }
-                            } else if (guestEmpty) {
-                                emptyView.setText("Sign in to see this folder — guests can list the server but not open its shares.");
-                                if (btnSignIn != null) btnSignIn.setVisibility(View.VISIBLE);
-                                if (btnDetails != null) btnDetails.setVisibility(View.GONE);
-                                if (!credPromptShown) {
-                                    credPromptShown = true;
-                                    askCredentialsForServer(SmbClient.hostOf(currentUri));
-                                }
-                            } else {
-                                // v2.5.8-phone: a search with no
-                                // matches says so, instead of the
-                                // generic "Nothing here yet".
-                                if (mode == MODE_ALL_VIDEOS && searchFilter.searchQuery != null
-                                        && !searchFilter.searchQuery.trim().isEmpty()) {
-                                    emptyView.setText(getString(
-                                            R.string.all_videos_no_match, searchFilter.searchQuery.trim()));
-                                } else {
-                                    emptyView.setText("Nothing here yet");
-                                }
-                            }
-                        }
-                        int next = adapter.getNextIndex();
-                        if (next >= 0) {
-                            // Badge in the list already marks it "Up next" —
-                            // no toast: it used to overlap the player controls.
-                            listView.scrollToPosition(next);
-                        }
-                        playback.updateLastPlayedChip();
-                        // v2.4-phone: in pick mode the list change
-                        // is also a folder change — refresh the
-                        // "Copy here" button + destination title.
-                        if (pickMode) updateCopyHereButton();
-                        // v1.3: offer the next episode after
-                        // coming back from the player — once per return.
-                        playback.maybeShowUpNext();
-                        // v1-tv3 (TV): after a (re)load the RecyclerView
-                        // has no focused child — D-pad arrows do nothing
-                        // and the user cannot tell where they are (the
-                        // tv2 video opens on a list with NO focus
-                        // indicator at all). Land focus on the Up-next
-                        // row (or the first row) whenever nothing in
-                        // this activity has focus — first open, and
-                        // coming back from the player. Never yank focus
-                        // away from a header button the user is using.
-                        if (TvUtil.isTelevision(BrowserActivity.this)
-                                && getCurrentFocus() == null) {
-                            final int target = next >= 0 ? next : 0;
-                            listView.post(new Runnable() {
-                                @Override public void run() {
-                                    if (getCurrentFocus() != null) return;
-                                    androidx.recyclerview.widget.RecyclerView.LayoutManager lm =
-                                            listView.getLayoutManager();
-                                    View row = lm == null ? null
-                                            : lm.findViewByPosition(target);
-                                    if (row != null) row.requestFocus();
-                                    else listView.requestFocus();
-                                }
-                            });
-                        }
-                    }
-                });
-            }
-        }).start();
-    }
-
-    /** Ask for a server's username/password, then list its shares with them. */
-    /** v2.5.6: share-name dialog — shown when a server answered but
-     *  listed no shares and no share name is saved for it. The name
-     *  the user types is saved (Prefs.setShareName) and the listing
-     *  retries with it, so it is typed once, never guessed. Cancel
-     *  leaves the error on screen; it never loops by itself. */
-    private void askShareNameForServer(final String host) {
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(48, 24, 48, 24);
-        final EditText etShare = new EditText(this);
-        etShare.setHint("Share name (e.g. Movies)");
-        etShare.setSingleLine(true);
-        etShare.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        String savedShare = new Prefs(this).shareFor(host);
-        if (savedShare != null && !savedShare.isEmpty()) etShare.setText(savedShare);
-        TextView hint = new TextView(this);
-        hint.setText("This server does not list its shares. Type the share name to open it directly — it will be remembered for this server.");
-        hint.setTextSize(13);
-        layout.addView(etShare);
-        layout.addView(hint);
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Open a share on " + host)
-                .setView(layout)
-                .setPositiveButton("Open", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        String share = etShare.getText().toString().trim();
-                        if (share.isEmpty()) return;
-                        new Prefs(BrowserActivity.this).setShareName(host, share);
-                        loadShares(host);
-                    }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-        etShare.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
-                if (actionId == EditorInfo.IME_ACTION_DONE
-                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
-                            && event.getAction() == KeyEvent.ACTION_DOWN)) {
-                    android.widget.Button positive =
-                            dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                    if (positive != null) positive.performClick();
-                    return true;
-                }
-                return false;
-            }
-        });
-        android.view.Window win = dialog.getWindow();
-        if (win != null) {
-            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
-            WindowManager.LayoutParams lp = win.getAttributes();
-            lp.gravity = Gravity.TOP;
-            lp.y = (int) (24 * getResources().getDisplayMetrics().density);
-            win.setAttributes(lp);
-        }
-    }
-
-    void askCredentialsForServer(final String host) {
-        sharesHost = host;
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(48, 24, 48, 24);
-        final EditText etUser = new EditText(this);
-        etUser.setHint("Username");
-        // v1-tv4 (TV keyboard, photo 8334): Enter must act as NEXT, not
-        // a newline. The fields were multi-line by default, so the TV
-        // on-screen keyboard's return key inserted a new line instead
-        // of moving on. Username Enter -> Password field.
-        etUser.setSingleLine(true);
-        etUser.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-        final EditText etPass = new EditText(this);
-        etPass.setHint("Password");
-        etPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        // Password Enter -> Connect (via the editor-action listener
-        // below, which clicks the dialog's positive button).
-        etPass.setSingleLine(true);
-        etPass.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        // v9: "Show password" toggle + hint — the router password
-        // contains : % ) characters that are easy to mistype blind, and
-        // a single wrong character is an "Access denied" with no other
-        // clue. The password is still read untrimmed (see below).
-        final CheckBox cbShow = new CheckBox(this);
-        cbShow.setText("Show password");
-        cbShow.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                int sel = etPass.getSelectionEnd();
-                etPass.setInputType(InputType.TYPE_CLASS_TEXT | (isChecked
-                        ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                        : InputType.TYPE_TEXT_VARIATION_PASSWORD));
-                etPass.setSelection(Math.max(0, Math.min(sel, etPass.getText().length())));
-            }
-        });
-        TextView hint = new TextView(this);
-        // v1-tv4: generic wording — the old hint named "your router's
-        // USB Sharing panel", which is specific to the author's router and
-        // means nothing for any other server.
-        hint.setText("Type it exactly — passwords are case-sensitive.");
-        hint.setTextSize(13);
-        layout.addView(etUser);
-        layout.addView(etPass);
-        layout.addView(cbShow);
-        layout.addView(hint);
-        // v1-tv4: generic wording — "(your router has a fixed one)"
-        // is specific to the author's router; other servers have no fixed
-        // router username, so the dialog must not say that.
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Sign in to " + host)
-                .setMessage("This server needs a username and password.")
-                .setView(layout)
-                .setPositiveButton("Connect", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        smbUser = etUser.getText().toString().trim();
-                        smbPass = etPass.getText().toString(); // never trim a password
-                        // v12: remember the login NOW (see SmbSetupActivity).
-                        if (!smbUser.isEmpty()) {
-                            new Prefs(BrowserActivity.this).saveServer(host, "", smbUser, smbPass);
-                        }
-                        openAfterSignIn(host);
-                    }
-                })
-                .setNegativeButton("Guest", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        smbUser = "";
-                        smbPass = "";
-                        openAfterSignIn(host);
-                    }
-                })
-                .show();
-        // v1-tv4: Password Enter -> Connect. The editor-action listener
-        // clicks the dialog's positive button, running exactly the
-        // same code as tapping CONNECT.
-        etPass.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
-                if (actionId == EditorInfo.IME_ACTION_DONE
-                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
-                            && event.getAction() == KeyEvent.ACTION_DOWN)) {
-                    android.widget.Button positive =
-                            dialog.getButton(AlertDialog.BUTTON_POSITIVE);
-                    if (positive != null) positive.performClick();
-                    return true;
-                }
-                return false;
-            }
-        });
-        // v1-tv4: keep the dialog usable with the keyboard open — the
-        // on-screen keyboard used to COVER the GUEST/CONNECT buttons
-        // (photo 8328). Anchor the dialog to the top of the screen and
-        // let the window pan, so the buttons stay above the keyboard.
-        android.view.Window win = dialog.getWindow();
-        if (win != null) {
-            win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
-            WindowManager.LayoutParams lp = win.getAttributes();
-            lp.gravity = Gravity.TOP;
-            lp.y = (int) (24 * getResources().getDisplayMetrics().density);
-            win.setAttributes(lp);
-        }
-    }
-
-    /** After sign-in (or Guest): open the server's shares when we are
-     *  at a server root, otherwise retry the current folder with the
-     *  new login. v12: the manual CONNECT flow lands in load() on a
-     *  server root and must reach loadShares(), not just sit on an
-     *  empty browser. */
-    private void openAfterSignIn(String host) {
-        // v15: the adapter still holds the onCreate credentials —
-        // re-sync now, or thumbnails in the reloaded folder load as
-        // guest and fail even though the user just signed in.
-        syncAdapterCreds();
-        // v2.5-phone: a batch COPY that waited on sign-in — retry
-        // it now with the login just typed, on the side that needed
-        // it (source or destination); a second failure reports
-        // instead of asking again (allowSignInAsk=false). Only when
-        // the flag says the pending items really came from the batch
-        // copy flow.
-        if (selection.pendingCopyItems != null && selection.pendingCopyBatchNeedsSignIn) {
-            selection.pendingCopyBatchNeedsSignIn = false;
-            if (FileCopier.SIDE_SOURCE.equals(selection.pendingCopySide)) {
-                selection.pendingCopySrcUser = smbUser;
-                selection.pendingCopySrcPass = smbPass;
-            } else {
-                selection.pendingCopyDestUser = smbUser;
-                selection.pendingCopyDestPass = smbPass;
-            }
-            selection.copyItemsNow(false);
-            return;
-        }
-        // v2.5-phone: a batch DELETE that waited on sign-in — retry
-        // it now with the login just typed; a second failure reports
-        // instead of asking again (allowSignInAsk=false). Only when
-        // the flag says the pending items really came from the batch
-        // delete flow.
-        if (selection.pendingDeleteItems != null && selection.pendingDeleteBatchNeedsSignIn) {
-            java.util.List<MediaItem> batch = selection.pendingDeleteItems;
-            selection.pendingDeleteItems = null;
-            selection.pendingDeleteBatchNeedsSignIn = false;
-            selection.deleteItemsNow(batch, false);
-            return;
-        }
-        // v2.4-phone: a copy that waited on sign-in — retry it now
-        // with the login just typed, on the side that needed it
-        // (source or destination); a second failure reports instead
-        // of asking again (allowSignInAsk=false). Only when the
-        // flag says the pending item really came from the copy flow.
-        if (selection.pendingCopyItem != null && selection.pendingCopyNeedsSignIn) {
-            MediaItem cp = selection.pendingCopyItem;
-            selection.pendingCopyNeedsSignIn = false;
-            if (FileCopier.SIDE_SOURCE.equals(selection.pendingCopySide)) {
-                selection.pendingCopySrcUser = smbUser;
-                selection.pendingCopySrcPass = smbPass;
-            } else {
-                selection.pendingCopyDestUser = smbUser;
-                selection.pendingCopyDestPass = smbPass;
-            }
-            selection.copyFileNow(cp, false);
-            return;
-        }
-        // v2.2-phone: a delete that waited on sign-in — retry it now
-        // with the login just typed; a second failure reports instead
-        // of asking again (allowSignInAsk=false). Only when the flag
-        // says the pending item really came from the delete flow.
-        if (selection.pendingDeleteItem != null && selection.pendingDeleteNeedsSignIn) {
-            MediaItem del = selection.pendingDeleteItem;
-            selection.pendingDeleteItem = null;
-            selection.pendingDeleteNeedsSignIn = false;
-            selection.deleteFileNow(del, false);
-            return;
-        }
-        // v1.4: an APK was tapped with no login on file — the dialog
-        // above just supplied one (or Guest). Carry on with the
-        // install now, with the login just typed; the folder is
-        // already showing, so no list reload is needed.
-        if (pendingApkItem != null) {
-            MediaItem apk = pendingApkItem;
-            pendingApkItem = null;
-            ApkInstaller.promptInstall(this, apk, smbUser, smbPass, smb);
-            return;
-        }
-        if (!sharesHost.isEmpty() || SmbClient.isServerRoot(currentUri)) {
-            showingShares = true;
-            ((TextView) findViewById(R.id.tvTitle)).setText("Shares on " + host);
-            loadShares(host);
-        } else {
-            load();
-        }
-    }
-
-    void loadShares(final String host) {
-        loading = true;
-        sharePromptShown = false;
-        if (btnSignIn != null) btnSignIn.setVisibility(View.GONE);
-        new Thread(new Runnable() {
-            @Override public void run() {
-                // v12 safety net: never let a listing failure crash the app.
-                // (Non-final locals — see load() above for why.)
-                List<String> shares;
-                String err;
-                String diag;
-                try {
-                    shares = smb.listShares(BrowserActivity.this, host, smbUser, smbPass);
-                    err = smb.lastError();
-                    diag = smb.lastDiagnostics();
-                } catch (Throwable t) {
-                    shares = new ArrayList<>();
-                    err = "Something went wrong — please try again.";
-                    diag = "unexpected error: " + String.valueOf(t.getMessage());
-                }
-                final List<String> fShares = shares;
-                final String fErr = err;
-                final String fDiag = diag;
-                final List<MediaItem> items = new ArrayList<>();
-                for (String s : fShares) {
-                    items.add(new MediaItem(s, "smb://" + host + "/" + s + "/", true, true, 0));
-                }
-                runOnUiThread(new Runnable() {
-                    @Override public void run() {
-                        // v3.4: the screen may have closed while the work ran.
-                        if (isFinishing() || isDestroyed()) return;
-                        loading = false;
-                        adapter.setItems(items);
-                        playback.updateLastPlayedChip(); // shares are folders — hides the chip
-                        // v2.4-phone: in pick mode the shares list is
-                        // not a folder — "Copy here" stays disabled.
-                        if (pickMode) updateCopyHereButton();
-                        emptyView.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
-                        if (!items.isEmpty()) {
-                            // v5: credentials proved good — save them now.
-                            // (Guest success saves nothing — saveServer
-                            // skips empty usernames.)
-                            guestFirstAttempt = false;
-                            new Prefs(BrowserActivity.this).saveServer(host, "", smbUser, smbPass);
-                        }
-                        if (items.isEmpty() && fErr != null && !fErr.isEmpty()) {
-                            // v13: SHORT error on screen; the full
-                            // diagnostics wall lives behind Details.
-                            showListingError(fErr, fDiag, false);
-                            // v11 fix 1: same bridge flaw as setup —
-                            // the old gate only prompted on "denied",
-                            // but a guest attempt that got an empty
-                            // list ends in "Connected … did not list
-                            // any shares", so no dialog ever appeared.
-                            // Now ANY failure where credentials were
-                            // not yet tried offers sign-in, and the
-                            // "Sign in" button stays visible for a
-                            // retry after the dialog is dismissed.
-                            boolean credsTried = smbUser != null && !smbUser.isEmpty();
-                            boolean needsCreds = smb.lastNeedsCredentials()
-                                    || guestFirstAttempt || !credsTried
-                                    || fErr.toLowerCase().contains("denied");
-                            if (btnSignIn != null) btnSignIn.setVisibility(View.VISIBLE); // any failed listing: Sign in is always offered (v11 fix 1)
-                            if (needsCreds && !credPromptShown) {
-                                credPromptShown = true;
-                                if (guestFirstAttempt) {
-                                    guestFirstAttempt = false;
-                                } else if (smb.lastProvenAuthFailure()) {
-                                    // v13: only a PROVEN credential
-                                    // rejection wipes a saved login —
-                                    // an "empty" listing or "share not
-                                    // found" must never do it (the v12
-                                    // recording showed the saved login
-                                    // vanishing after a failed folder
-                                    // open that was not an auth failure).
-                                    new Prefs(BrowserActivity.this).removeServer(host);
-                                }
-                                askCredentialsForServer(host);
-                            }
-                            // v2.5.6: the server answered but listed no
-                            // shares and no share name is saved for it
-                            // (needsCreds is false here — credentials
-                            // WERE tried, so this is not a sign-in
-                            // problem). Offer a share-name field once:
-                            // the name is saved and the listing retries
-                            // with it. Never guessed, never hardcoded.
-                            if (!needsCreds && smb.lastNeedsShareName() && !sharePromptShown) {
-                                sharePromptShown = true;
-                                askShareNameForServer(host);
-                            }
-                        } else {
-                            emptyView.setText("Nothing here yet");
-                        }
-                    }
-                });
-            }
-        }).start();
-    }
-
-    /** v13: show a SHORT error in the empty view; the full diagnostics
-     *  wall is stored for the Details button — never dumped on screen
-     *  (the user asked for simple, not huge long lines). Call on the
-     *  UI thread. */
-    private void showListingError(String shortText, String details, boolean showSignInHint) {
-        lastErrorDetails = details;
-        String text = shortText;
-        if (showSignInHint) text += "\nTap SIGN IN to retry.";
-        emptyView.setText(text);
-        if (btnDetails != null) {
-            btnDetails.setVisibility(
-                    details != null && !details.isEmpty() ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    /** v4.0: naturalCompare now lives in ItemSource — this
-     *  delegate keeps VideoIndex's BrowserActivity.naturalCompare
-     *  call working unchanged. */
-    static int naturalCompare(String a, String b) {
-        return ItemSource.naturalCompare(a, b);
-    }
-
 }

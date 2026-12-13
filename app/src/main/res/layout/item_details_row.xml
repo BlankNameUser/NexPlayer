@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: one Details info row: 108dp key column + wrapping value. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:paddingTop="9dp" android:paddingBottom="9dp">
+    <TextView android:id="@+id/detailsKey"
+        android:layout_width="108dp" android:layout_height="wrap_content"
+        android:textSize="13sp" android:textColor="?attr/nexText2"/>
+    <TextView android:id="@+id/detailsValue"
+        android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:textSize="13sp"
+        android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText"
+        android:breakStrategy="simple" android:textIsSelectable="true"/>
+</LinearLayout>

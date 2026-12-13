@@ -4,10 +4,9 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 
-import androidx.appcompat.app.AppCompatActivity;
 
 /** First-run welcome screen — NexPlayer icon, calm flow, Continue. */
-public class WelcomeActivity extends AppCompatActivity {
+public class WelcomeActivity extends ThemedActivity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_welcome);

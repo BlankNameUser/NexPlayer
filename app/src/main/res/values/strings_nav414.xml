@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1.4 Items 8-9: Videos tab show/hide toggle. -->
+<resources>
+    <string name="settings_videos_tab">Videos tab</string>
+    <string name="settings_videos_tab_note">Show All videos in the bottom bar and the Home search button</string>
+</resources>

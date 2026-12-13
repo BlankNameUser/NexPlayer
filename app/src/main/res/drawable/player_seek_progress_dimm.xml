@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dimm player seek bar: 4dp r2 track white 30%, played coral pink. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background" android:gravity="center_vertical|fill_horizontal">
+        <shape><corners android:radius="2dp"/><size android:height="4dp"/><solid android:color="#4DFFFFFF"/></shape>
+    </item>
+    <item android:id="@android:id/secondaryProgress" android:gravity="center_vertical|fill_horizontal">
+        <clip><shape><corners android:radius="2dp"/><size android:height="4dp"/><solid android:color="#73FFFFFF"/></shape></clip>
+    </item>
+    <item android:id="@android:id/progress" android:gravity="center_vertical|fill_horizontal">
+        <clip><shape><corners android:radius="2dp"/><size android:height="4dp"/><solid android:color="@color/dimm_coral"/></shape></clip>
+    </item>
+</layer-list>

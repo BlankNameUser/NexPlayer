@@ -10,20 +10,19 @@ and series from an SMB share.
 It finds the server on your Wi-Fi, signs in once, remembers the login
 encrypted, and plays everything with real VLC codecs — 1080p series,
 4K HDR movies — through a clean, Facebook/Messenger-inspired UI with
-white and dark themes. It copies fast too: 63–66 MB/s stable both ways
+White, Dark, Dimm and System themes. It copies fast too: 63–66 MB/s stable both ways
 on a Wi-Fi 5 link, with transfers that keep going in the background
 even with the screen off.
 
-Package: `neel.nex.player` · Current version: **4.0.3** (Dec 2026,
-versionCode 43) · Latest release: [v4.0.2](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.0.2) (47.7 MB) — the 4.0.3 source is on `main`, a 4.0.3 release is not published yet.
+Package: `neel.nex.player` · Current version: **5.0.4** (Dec 2026,
+versionCode 59) · Latest release: [v5.0.4](https://github.com/BlankNameUser/NexPlayer/releases/tag/v5.0.4).
 
 The Google TV version lives in the separate [NexPlayerTV](https://github.com/BlankNameUser/NexPlayerTV) repo.
 
-## What's new in 4.0.3
+## What's new in 5.0.4
 
-- Audio memory now carries forward across the whole folder, just like
-  subtitles already do — pick an audio track on one episode and the
-  next episodes in the same folder play it without picking again.
+- Paused seek no longer kills audio.
+- OpenSL ES is the default audio output.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
@@ -56,8 +55,9 @@ Full history: [CHANGELOG.md](CHANGELOG.md).
 - **VLC-faithful player** — landscape-first, two-column Audio/Subtitles
   panel, aspect, speed, jump to time, sleep timer, lock, repeat, video
   info, double-tap ±10s seek.
-- **Audio player** — audio files open in a proper player with album art
-  and keep playing with the screen off.
+- **Audio player** — album art, real quality badges, sleep timer with
+  custom minutes, Stop in player and notification; keeps playing with
+  the screen off.
 - **Favorites** — star any folder to pin it on Home, in the order you
   pinned them.
 - **Full Settings** — hardware acceleration (Full by default), audio output,
@@ -71,6 +71,12 @@ SMB thumbnails are badges-only: VLC's proper thumbnail API is VLC 4-only
 and this engine is VLC 3.0.22.
 
 ## Tech
+
+**SMB signing** — each SMB packet can carry a signature proving it
+was not altered in transit. Signing costs speed, so three modes:
+*Sign On* signs everything, safest and slowest. *Sign Off* signs
+nothing, fastest. *Smart Sign* (default) signs browsing, login and
+playback, and leaves bulk copy unsigned for full speed.
 
 - Engine: prebuilt libVLC **3.6.5** (`org.videolan.android:libvlc-all:3.6.5`, VLC 3.0.22).
 - SMB discovery: JCIFS-ng 2.1.10; browsing is libVLC; copy engine is SMBJ 0.14.0 with jcifs fallback.
@@ -98,13 +104,15 @@ under `binary-assets/` — the GitHub API only carries text — and
 ## Credits
 
 - **[Chitrarthrai](https://github.com/chitrarthrai)** — collaborator since
-  Dec 2026. He implemented VideoIndex, SecretStore, NexLog, the three new
+  Dec 2026. Implemented VideoIndex, SecretStore, NexLog, the added
   settings, the security review (`docs/SECURITY_REVIEW_3.4.md`) and its
   fixes (copy path-traversal checks, no plain-text SMB passwords, hashed
   password fingerprint, `vlc.log` cleanup, private APK staging, no symlink
-  following), and the JSON saved-server store + migration. On top of his
-  work we did the god-activity split and the 4.0.1 migration fix that
-  keeps the Local Network list intact.
+  following), the JSON saved-server store + migration, and the 4.1
+  interface: Home, bottom navigation, folder screens with item menu,
+  sorting and filters, copy progress sheet, player and audio player
+  redesign, White/Dark/Dimm/System themes. Later fixes and polish build
+  on that base.
 
 Built on [VideoLAN](https://www.videolan.org/)'s libVLC and the VLC for Android
 open-source project.

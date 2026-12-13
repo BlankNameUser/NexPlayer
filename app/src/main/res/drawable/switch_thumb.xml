@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: switch knob (design §4.18): a 20dp nexCard disc inside the
+     26dp track. Drawn as a 26dp disc with a 3dp ring in the track's own
+     colour, NOT an <inset>: SwitchCompat cancels a thumb's insets
+     (it reads them as padding), which made the knob overflow the track. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true">
+        <shape android:shape="oval">
+            <size android:width="26dp" android:height="26dp"/>
+            <solid android:color="?attr/nexCard"/>
+            <stroke android:width="3dp" android:color="?attr/nexAccentFg"/>
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="oval">
+            <size android:width="26dp" android:height="26dp"/>
+            <solid android:color="?attr/nexCard"/>
+            <stroke android:width="3dp" android:color="?attr/nexOff"/>
+        </shape>
+    </item>
+</selector>

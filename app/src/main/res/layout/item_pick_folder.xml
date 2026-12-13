@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 4.1: Copy picker folder row (design §4.13): 56dp, folder icon 24
+     accent, name 15/500 + sub 12, chevron 20; divider below. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="56dp"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:background="@drawable/header_divider_bottom"
+    android:foreground="?attr/selectableItemBackground"
+    android:paddingStart="16dp" android:paddingEnd="12dp"
+    android:clickable="true" android:focusable="true">
+    <ImageView android:id="@+id/itemThumb"
+        android:layout_width="24dp" android:layout_height="24dp"
+        android:src="@drawable/ic_folder" app:tint="?attr/nexAccentFg"
+        android:importantForAccessibility="no"/>
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+        android:layout_weight="1" android:layout_marginStart="14dp"
+        android:orientation="vertical">
+        <TextView android:id="@+id/itemName"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textSize="15sp" android:fontFamily="sans-serif-medium"
+            android:textColor="?attr/nexText" android:maxLines="1" android:ellipsize="end"/>
+        <TextView android:id="@+id/itemSub" style="@style/NexText.Caption"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:maxLines="1" android:ellipsize="end"/>
+    </LinearLayout>
+    <ImageView android:layout_width="20dp" android:layout_height="20dp"
+        android:src="@drawable/ic_chevron_right" app:tint="?attr/nexText2"
+        android:importantForAccessibility="no"/>
+</LinearLayout>

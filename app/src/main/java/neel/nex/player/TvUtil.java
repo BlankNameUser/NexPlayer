@@ -48,10 +48,14 @@ public final class TvUtil {
         if (d == null) return;
         int px = (int) (22 * btn.getResources().getDisplayMetrics().density + 0.5f);
         d.setBounds(0, 0, px, px);
+        // 4.1: the key follows the button's text colour (charcoal on
+        // Dimm's coral, white elsewhere).
+        d = d.mutate();
+        androidx.core.graphics.drawable.DrawableCompat.setTint(d, btn.getCurrentTextColor());
         SpannableStringBuilder sb = new SpannableStringBuilder();
         sb.append(" ");
         sb.setSpan(new CenteredImageSpan(d), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        sb.append("  SIGN IN");
+        sb.append("  Sign in");
         btn.setCompoundDrawables(null, null, null, null);
         btn.setAllCaps(false);
         btn.setText(sb);

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 4.1 design tokens (docs/DESIGN_SPEC.md §1). Layouts and shape
+         drawables reference these as ?attr/... so one layout serves all
+         three themes: White and Dark get their values from @color (which
+         flips with values-night), Dimm overrides them in
+         Theme.NexPlayer.Dimm. Names follow the design's CSS variables. -->
+    <attr name="nexBg" format="color"/>
+    <attr name="nexCard" format="color"/>
+    <attr name="nexText" format="color"/>
+    <attr name="nexText2" format="color"/>
+    <attr name="nexDivider" format="color"/>
+    <!-- Fills: primary button, progress, selected chip. -->
+    <attr name="nexAccent" format="color"/>
+    <!-- Accent icons, links, active tab, switch ON, selected borders. -->
+    <attr name="nexAccentFg" format="color"/>
+    <!-- Accent text on nexAccentSoft. -->
+    <attr name="nexAccentInk" format="color"/>
+    <attr name="nexAccentSoft" format="color"/>
+    <attr name="nexOnAccent" format="color"/>
+    <attr name="nexRedSoft" format="color"/>
+    <attr name="nexMuted" format="color"/>
+    <attr name="nexOff" format="color"/>
+</resources>

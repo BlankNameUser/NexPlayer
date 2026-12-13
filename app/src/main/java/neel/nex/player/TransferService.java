@@ -90,6 +90,83 @@ public class TransferService extends Service {
      *  re-posts the notification when it changes. */
     private static volatile int lastPct = -1;
 
+    // ---------------------------------------------------------------
+    // In-flight items (R10): while a copy/move runs — sheet hidden
+    // or not — its source items (and each destination file being
+    // written) are registered here, so rename/delete/move/share on
+    // them is refused until the transfer finishes. Without this, a
+    // hidden sheet let the user rename a source mid-copy, and the
+    // move completion then deleted by the old URI — which could be
+    // a different, recreated file. Keys are normalized for compare
+    // (FileOps.normalizeForCompare); an item is busy when it is, is
+    // inside, or contains a registered URI.
+    // ---------------------------------------------------------------
+    private static final java.util.Set<String> inFlight =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    public static void registerInFlight(java.util.Collection<String> uris) {
+        if (uris == null) return;
+        for (String u : uris) if (u != null) inFlight.add(FileOps.normalizeForCompare(u));
+    }
+
+    public static void registerInFlight(String uri) {
+        if (uri != null) inFlight.add(FileOps.normalizeForCompare(uri));
+    }
+
+    public static void unregisterInFlight(java.util.Collection<String> uris) {
+        if (uris == null) return;
+        for (String u : uris) if (u != null) inFlight.remove(FileOps.normalizeForCompare(u));
+    }
+
+    public static void unregisterInFlight(String uri) {
+        if (uri != null) inFlight.remove(FileOps.normalizeForCompare(uri));
+    }
+
+    public static boolean isInFlight(String uri) {
+        if (uri == null || inFlight.isEmpty()) return false;
+        String n = FileOps.normalizeForCompare(uri);
+        synchronized (inFlight) {
+            for (String r : inFlight) {
+                if (n.equals(r) || n.startsWith(r + "/") || r.startsWith(n + "/")) return true;
+            }
+        }
+        return false;
+    }
+
+    /** A move that finished while its screen was gone still tells
+     *  the user what happened, instead of silently leaving copies
+     *  in both places. Posted on the transfer channel, separate id
+     *  so it survives the progress notification being removed. */
+    public static void notifyResult(Context ctx, String title, String text) {
+        if (ctx == null) return;
+        try {
+            Context app = ctx.getApplicationContext();
+            NotificationManager nm = (NotificationManager)
+                    app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && nm.getNotificationChannel(CHANNEL_ID) == null) {
+                NotificationChannel ch = new NotificationChannel(CHANNEL_ID,
+                        app.getString(R.string.transfer_notif_channel),
+                        NotificationManager.IMPORTANCE_LOW);
+                nm.createNotificationChannel(ch);
+            }
+            Intent i = new Intent(app, MainActivity.class);
+            i.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) flags |= PendingIntent.FLAG_IMMUTABLE;
+            Notification n = new NotificationCompat.Builder(app, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_download)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
+                    .setContentIntent(PendingIntent.getActivity(app, REQ_CONTENT, i, flags))
+                    .setAutoCancel(true)
+                    .build();
+            nm.notify(NOTIF_ID + 1, n);
+        } catch (Exception ignored) {}
+    }
+
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private NotificationManager notificationManager;
