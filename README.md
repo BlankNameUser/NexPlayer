@@ -73,6 +73,12 @@ and this engine is VLC 3.0.22.
 
 ## Tech
 
+**SMB signing** — each SMB packet can carry a signature proving it
+was not altered in transit. Signing costs speed, so three modes:
+*Sign On* signs everything, safest and slowest. *Sign Off* signs
+nothing, fastest. *Smart Sign* (default) signs browsing, login and
+playback, and leaves bulk copy unsigned for full speed.
+
 - Engine: prebuilt libVLC **3.6.5** (`org.videolan.android:libvlc-all:3.6.5`, VLC 3.0.22).
 - SMB discovery: JCIFS-ng 2.1.10; browsing is libVLC; copy engine is SMBJ 0.14.0 with jcifs fallback.
 - Saved logins: SecretStore (Keystore AES-256-GCM), JSON entries.
