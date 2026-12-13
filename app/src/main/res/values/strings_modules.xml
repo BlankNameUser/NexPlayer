@@ -1,22 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modules tab (test variant): toggle + placeholder Extras screen. -->
+<!-- Modules tab: .nx module section. Installed modules only. -->
 <resources>
     <string name="nav_modules">Modules</string>
     <string name="settings_modules_tab">Modules tab</string>
     <string name="settings_modules_tab_note">Show Modules in the bottom bar</string>
     <string name="modules_title">Modules</string>
-    <string name="modules_subtitle">Extras for NexPlayer</string>
-    <string name="modules_coming_soon">Coming soon</string>
-    <string name="module_vault">Private Vault</string>
-    <string name="module_vault_note">PIN and fingerprint protected encrypted files</string>
-    <string name="module_subtitles">Subtitle Downloader</string>
-    <string name="module_subtitles_note">Search and download subtitles online</string>
-    <string name="module_themes">Themes</string>
-    <string name="module_themes_note">Extra colour packs for the player</string>
-    <string name="module_smb_server">Phone SMB Server</string>
-    <string name="module_smb_server_note">Share one folder, TV and PC can find it</string>
-    <string name="module_cast">Cast</string>
-    <string name="module_cast_note">Play on Chromecast, DLNA and NexPlayer TV</string>
+    <string name="modules_subtitle">Installed .nx modules</string>
+    <string name="modules_empty">No modules installed.\nTap + to add a .nx module file.</string>
     <string name="module_installed">Installed</string>
-    <string name="module_download_subtitles">Download subtitles</string>
+    <string name="module_delete">Delete</string>
+    <string name="module_add">Add module</string>
 </resources>

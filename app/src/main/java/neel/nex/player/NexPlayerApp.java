@@ -23,9 +23,25 @@ public class NexPlayerApp extends Application {
                 }
             } catch (Exception ignored) {}
         }
+        // 5.0.7-test: Subtitle Downloader module removed entirely;
+        // wipe its downloaded files and settings, no traces.
+        try {
+            deleteTree(new File(getFilesDir(), "subtitle_module"));
+            getSharedPreferences("subtitle_module", MODE_PRIVATE).edit().clear().apply();
+        } catch (Exception ignored) {}
         Prefs prefs = new Prefs(this);
         // 4.1: white / dark / dimm / system (Dimm is applied per screen
         // by ThemedActivity; here only the app-wide night mode is set).
         Themes.applyNightMode(prefs.theme());
+        // 5.0.16-test: launcher alias must match the applied
+        // module theme (or default). No-op when already correct;
+        // heals drift after app updates. Modules/data untouched.
+        ThemeLauncher.reconcile(this);
+    }
+
+    private void deleteTree(File f) {
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) deleteTree(k);
+        f.delete();
     }
 }

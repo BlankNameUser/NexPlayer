@@ -159,6 +159,7 @@ abstract class PlayerStateChunk extends AppCompatActivity {
     public static final String EXTRA_SUB_LINE = "sub_line";
     /** 4.1: label of the next video in the folder; shows the pill. */
     public static final String EXTRA_NEXT_TITLE = "next_title";
+    public static final String EXTRA_VAULT = "vault_playback";
 
     protected LibVLC libVLC;
     protected MediaPlayer player;
@@ -194,6 +195,7 @@ abstract class PlayerStateChunk extends AppCompatActivity {
      *  encoded password is never stored in the history JSON, and so
      *  resume/watched lookups match the clean URIs the browser uses. */
     protected String historyKey;
+    protected boolean vaultPlayback;
     /** 4.5.6: finishing save already flushed; onDestroy must not
      *  re-save this episode over a newer episode's chip. */
     protected boolean finalSaveDone;

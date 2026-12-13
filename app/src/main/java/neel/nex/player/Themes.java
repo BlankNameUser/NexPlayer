@@ -21,13 +21,15 @@ public final class Themes {
     public static final String DARK = "dark";
     public static final String DIMM = "dimm";
     public static final String SYSTEM = "system";
+    /** Module-supplied theme (ThemeEngine); dark base + decor. */
+    public static final String MODULE = "module";
 
     private Themes() {}
 
     /** Set the app-wide night mode for the saved theme. */
     public static void applyNightMode(String theme) {
         int mode;
-        if (DARK.equals(theme)) mode = AppCompatDelegate.MODE_NIGHT_YES;
+        if (DARK.equals(theme) || MODULE.equals(theme)) mode = AppCompatDelegate.MODE_NIGHT_YES;
         else if (SYSTEM.equals(theme)) mode = AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM;
         else mode = AppCompatDelegate.MODE_NIGHT_NO;
         if (AppCompatDelegate.getDefaultNightMode() != mode) {

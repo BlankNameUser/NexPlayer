@@ -1,0 +1,263 @@
+package neel.nex.player.modules.host;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyFactory;
+import java.security.MessageDigest;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/** .nx package format + verification (pure Java, unit-tested).
+ *  A .nx is a zip with: manifest.json, classes.dex,
+ *  publickey.der (author RSA key, X.509), signature.bin
+ *  (SHA256withRSA over manifest+dex+icon+banner bytes), plus
+ *  optional icon.png / banner.png module artwork. Packages
+ *  without artwork keep the legacy manifest+dex signature so
+ *  already-installed modules still verify; artwork present
+ *  means the extended signature is required, so the header
+ *  image a user sees is exactly what the author signed.
+ *  Tampering with manifest or dex breaks the signature; the
+ *  author fingerprint (SHA-256 of the public key) is pinned on
+ *  first install so updates must come from the same author. */
+public final class NxPackage {
+    public static final int MAX_BYTES = 64 * 1024 * 1024;
+    public static final int MAX_ICON_BYTES = 512 * 1024;
+    public static final int MAX_BANNER_BYTES = 2 * 1024 * 1024;
+    public static final int MAX_ASSET_BYTES = 4 * 1024 * 1024;
+    public static final int MAX_ASSETS_TOTAL = 8 * 1024 * 1024;
+
+    public static final class Manifest {
+        public String id = "", name = "", version = "", author = "";
+        public String entry = "", description = "";
+        /** Optional "#RRGGBB" accent for card/avatar tint. */
+        public String accent = "";
+        public int versionCode = 0, contract = 0;
+        public final List<String> permissions = new ArrayList<>();
+    }
+
+    public static final class Parsed {
+        public Manifest manifest;
+        public byte[] dex;
+        public byte[] icon;   // optional PNG, validated
+        public byte[] banner; // optional PNG, validated
+        /** Optional signed assets/<name> entries (theme wallpaper
+         *  etc.), keyed by bare name, sorted for verification. */
+        public final Map<String, byte[]> assets = new TreeMap<>();
+        public String fingerprint; // author key SHA-256 hex
+    }
+
+    private NxPackage() {}
+
+    public static Parsed parseAndVerify(byte[] nxBytes) throws Exception {
+        if (nxBytes == null || nxBytes.length == 0 || nxBytes.length > MAX_BYTES)
+            throw new IOException("Module file is empty or too large");
+        byte[] manifestBytes = null, dex = null, pub = null, sig = null;
+        byte[] icon = null, banner = null;
+        Map<String, byte[]> assets = new TreeMap<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        int assetsTotal = 0;
+        try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(nxBytes))) {
+            ZipEntry e;
+            while ((e = zip.getNextEntry()) != null) {
+                String n = e.getName();
+                if (!seen.add(n))
+                    throw new IOException("Duplicate entry in module: " + n);
+                byte[] data = readAll(zip);
+                if (n.startsWith("assets/")) {
+                    String bare = n.substring("assets/".length());
+                    if (!bare.matches("[a-z0-9][a-z0-9._-]{0,63}"))
+                        throw new IOException("Module asset name is invalid: " + n);
+                    if (data.length == 0 || data.length > MAX_ASSET_BYTES)
+                        throw new IOException("Module asset is too large: " + n);
+                    assetsTotal += data.length;
+                    if (assetsTotal > MAX_ASSETS_TOTAL)
+                        throw new IOException("Module assets are too large in total");
+                    assets.put(bare, data);
+                    continue;
+                }
+                switch (n) {
+                    case "manifest.json": manifestBytes = data; break;
+                    case "classes.dex": dex = data; break;
+                    case "publickey.der": pub = data; break;
+                    case "signature.bin": sig = data; break;
+                    case "icon.png": icon = data; break;
+                    case "banner.png": banner = data; break;
+                    default: throw new IOException("Unexpected entry in module: " + n);
+                }
+            }
+        }
+        if (manifestBytes == null) throw new IOException("Module has no manifest.json");
+        if (dex == null || dex.length < 112) throw new IOException("Module has no classes.dex");
+        if (pub == null) throw new IOException("Module has no author public key");
+        if (sig == null) throw new IOException("Module is not signed");
+
+        if (icon != null) validatePng(icon, MAX_ICON_BYTES, 1024, 1024, "icon.png");
+        if (banner != null) validatePng(banner, MAX_BANNER_BYTES, 2048, 1024, "banner.png");
+
+        PublicKey key = KeyFactory.getInstance("RSA")
+                .generatePublic(new X509EncodedKeySpec(pub));
+        boolean ok = verify(key, sig, manifestBytes, dex, icon, banner, assets);
+        if (!ok && icon == null && banner == null && assets.isEmpty())
+            ok = verify(key, sig, manifestBytes, dex, null, null, assets);
+        if (!ok)
+            throw new IOException("Module signature does not match — file was tampered with");
+
+        Parsed p = new Parsed();
+        p.manifest = parseManifest(new String(manifestBytes, StandardCharsets.UTF_8));
+        validate(p.manifest);
+        p.dex = dex;
+        p.icon = icon;
+        p.banner = banner;
+        p.assets.putAll(assets);
+        p.fingerprint = hex(MessageDigest.getInstance("SHA-256").digest(pub));
+        return p;
+    }
+
+    private static boolean verify(PublicKey key, byte[] sig, byte[] manifest,
+            byte[] dex, byte[] icon, byte[] banner,
+            Map<String, byte[]> assets) throws Exception {
+        Signature v = Signature.getInstance("SHA256withRSA");
+        v.initVerify(key);
+        v.update(manifest);
+        v.update(dex);
+        if (icon != null) v.update(icon);
+        if (banner != null) v.update(banner);
+        // Assets sign in sorted bare-name order (TreeMap), so a
+        // theme wallpaper a user sees is author-signed too.
+        for (byte[] asset : assets.values()) v.update(asset);
+        try { return v.verify(sig); }
+        catch (java.security.SignatureException e) { return false; }
+    }
+
+    /** PNG artwork guard: magic, IHDR dimensions, byte cap.
+     *  Fails closed — a module cannot smuggle a huge or non-PNG
+     *  image into the Modules page. */
+    static void validatePng(byte[] png, int maxBytes, int maxW, int maxH,
+            String name) throws IOException {
+        if (png.length > maxBytes)
+            throw new IOException("Module " + name + " is too large");
+        int[] magic = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+        if (png.length < 24) throw new IOException("Module " + name + " is not a PNG");
+        for (int i = 0; i < magic.length; i++)
+            if ((png[i] & 0xFF) != magic[i])
+                throw new IOException("Module " + name + " is not a PNG");
+        if (png[12] != 'I' || png[13] != 'H' || png[14] != 'D' || png[15] != 'R')
+            throw new IOException("Module " + name + " has no IHDR");
+        int w = be32(png, 16), h = be32(png, 20);
+        if (w <= 0 || h <= 0 || w > maxW || h > maxH)
+            throw new IOException("Module " + name + " dimensions " + w + "x" + h
+                    + " exceed " + maxW + "x" + maxH);
+    }
+
+    private static int be32(byte[] b, int off) {
+        return ((b[off] & 0xFF) << 24) | ((b[off + 1] & 0xFF) << 16)
+                | ((b[off + 2] & 0xFF) << 8) | (b[off + 3] & 0xFF);
+    }
+
+    public static void checkContract(Manifest m) throws IOException {
+        if (m.contract != ModuleHost.CONTRACT_VERSION)
+            throw new IOException("Module needs contract v" + m.contract
+                    + ", this NexPlayer speaks v" + ModuleHost.CONTRACT_VERSION);
+    }
+
+    private static void validate(Manifest m) throws IOException {
+        if (!m.id.matches("[a-z0-9][a-z0-9._-]{1,63}"))
+            throw new IOException("Module id is invalid: " + m.id);
+        if (m.name.isEmpty() || m.version.isEmpty() || m.author.isEmpty())
+            throw new IOException("Module manifest is incomplete");
+        if (!m.entry.matches("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)+"))
+            throw new IOException("Module entry class is invalid: " + m.entry);
+        if (!m.accent.isEmpty() && !m.accent.matches("#[0-9A-Fa-f]{6}"))
+            throw new IOException("Module accent colour is invalid: " + m.accent);
+    }
+
+    // Minimal manifest reader: flat string/int fields + one string
+    // array. Deliberately no org.json so this stays pure-Java and
+    // unit-testable, and a malformed manifest fails closed.
+    static Manifest parseManifest(String json) throws IOException {
+        Manifest m = new Manifest();
+        m.id = str(json, "id"); m.name = str(json, "name");
+        m.version = str(json, "version"); m.author = str(json, "author");
+        m.entry = str(json, "entry"); m.description = str(json, "description");
+        m.accent = str(json, "accent");
+        m.versionCode = num(json, "versionCode");
+        m.contract = num(json, "contract");
+        int p = json.indexOf("\"permissions\"");
+        if (p >= 0) {
+            int open = json.indexOf('[', p), close = json.indexOf(']', open);
+            if (open >= 0 && close > open) {
+                String body = json.substring(open + 1, close);
+                for (String part : body.split(",")) {
+                    String v = unquote(part.trim());
+                    if (!v.isEmpty()) m.permissions.add(v);
+                }
+            }
+        }
+        return m;
+    }
+
+    private static String str(String json, String key) {
+        int p = json.indexOf("\"" + key + "\"");
+        if (p < 0) return "";
+        int colon = json.indexOf(':', p);
+        if (colon < 0) return "";
+        int i = colon + 1;
+        while (i < json.length() && Character.isWhitespace(json.charAt(i))) i++;
+        if (i >= json.length() || json.charAt(i) != '"') return "";
+        StringBuilder out = new StringBuilder();
+        for (i++; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '\\' && i + 1 < json.length()) { out.append(json.charAt(++i)); continue; }
+            if (c == '"') break;
+            out.append(c);
+        }
+        return out.toString();
+    }
+
+    private static int num(String json, String key) {
+        int p = json.indexOf("\"" + key + "\"");
+        if (p < 0) return 0;
+        int colon = json.indexOf(':', p);
+        if (colon < 0) return 0;
+        int i = colon + 1;
+        while (i < json.length() && Character.isWhitespace(json.charAt(i))) i++;
+        int start = i;
+        while (i < json.length() && Character.isDigit(json.charAt(i))) i++;
+        if (start == i) return 0;
+        try { return Integer.parseInt(json.substring(start, i)); }
+        catch (NumberFormatException e) { return 0; }
+    }
+
+    private static String unquote(String s) {
+        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\""))
+            return s.substring(1, s.length() - 1).replace("\\\"", "\"");
+        return "";
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[64 * 1024];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            out.write(buf, 0, n);
+            if (out.size() > MAX_BYTES) throw new IOException("Module entry too large");
+        }
+        return out.toByteArray();
+    }
+
+    static String hex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) sb.append(String.format("%02x", b));
+        return sb.toString();
+    }
+}

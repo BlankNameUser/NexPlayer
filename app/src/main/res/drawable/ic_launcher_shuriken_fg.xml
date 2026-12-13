@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 5.0.16-test: host-drawn generic shuriken for the launcher
+     alias slot. A theme .nx only choices this slot; Android
+     launcher icons must be APK resources, so no module bitmap
+     can ever be the launcher icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="54" android:rotation="0">
+        <path android:fillColor="#D8DEE6" android:strokeColor="#282C36"
+            android:strokeWidth="2"
+            android:pathData="M54,8 L66,32 Q70,45 61,52 L54,54 L45,42 Q43,26 54,8 Z"/>
+    </group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="90">
+        <path android:fillColor="#D8DEE6" android:strokeColor="#282C36"
+            android:strokeWidth="2"
+            android:pathData="M54,8 L66,32 Q70,45 61,52 L54,54 L45,42 Q43,26 54,8 Z"/>
+    </group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="180">
+        <path android:fillColor="#D8DEE6" android:strokeColor="#282C36"
+            android:strokeWidth="2"
+            android:pathData="M54,8 L66,32 Q70,45 61,52 L54,54 L45,42 Q43,26 54,8 Z"/>
+    </group>
+    <group android:pivotX="54" android:pivotY="54" android:rotation="270">
+        <path android:fillColor="#D8DEE6" android:strokeColor="#282C36"
+            android:strokeWidth="2"
+            android:pathData="M54,8 L66,32 Q70,45 61,52 L54,54 L45,42 Q43,26 54,8 Z"/>
+    </group>
+    <path android:fillColor="#0D1017" android:strokeColor="#C1272D"
+        android:strokeWidth="2.5"
+        android:pathData="M54,43 a11,11 0 1,0 0.1,0 Z"/>
+    <path android:fillColor="#C1272D"
+        android:pathData="M54,50 a4,4 0 1,0 0.1,0 Z"/>
+</vector>

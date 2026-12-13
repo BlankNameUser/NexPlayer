@@ -70,6 +70,8 @@ public final class BottomNav {
     private static final int[] IDS = {R.id.navHome, R.id.navVideos, R.id.navNetwork, R.id.navModules, R.id.navSettings};
     private static final int[] ICONS = {R.id.navHomeIcon, R.id.navVideosIcon, R.id.navNetworkIcon, R.id.navModulesIcon, R.id.navSettingsIcon};
     private static final int[] LABELS = {R.id.navHomeLabel, R.id.navVideosLabel, R.id.navNetworkLabel, R.id.navModulesLabel, R.id.navSettingsLabel};
+    /** Host tab icons, restored when no theme fills the slot. */
+    private static final int[] DEFAULT_ICONS = {R.drawable.ic_home, R.drawable.ic_movie, R.drawable.ic_server, R.drawable.ic_grid, R.drawable.ic_tune};
 
     /** Resting geometry of the bar container, dp — must match
      *  view_bottom_nav.xml. Insets are always applied on top of
@@ -116,7 +118,46 @@ public final class BottomNav {
     private static final boolean[] toggleTargetShown =
             {true, true, true, false, true};
 
+    /** True while the bar is hidden inside a module page, so the
+     *  Modules screen can slide it back in on return. */
+    private static boolean barHiddenForModule = false;
+
     private BottomNav() {}
+
+    /** Sleek hide for entering a module page: pill slides down and
+     *  fades out; content (overlay layout) is revealed smoothly. */
+    public static void hideBarAnimated(Activity a) {
+        final View bar = a.findViewById(R.id.bottomNav);
+        if (bar == null) return;
+        barHiddenForModule = true;
+        bar.setClickable(false);
+        bar.post(() -> {
+            float dy = bar.getHeight() > 0 ? bar.getHeight()
+                    : 84f * a.getResources().getDisplayMetrics().density;
+            bar.animate().cancel();
+            bar.animate().translationY(dy).alpha(0f).setDuration(320L)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                    .withEndAction(() -> bar.setVisibility(View.GONE))
+                    .start();
+        });
+    }
+
+    /** Slide the bar back in after returning from a module page.
+     *  No-op (bar already settled) when it was not hidden. */
+    public static void showBarAnimated(Activity a) {
+        final View bar = a.findViewById(R.id.bottomNav);
+        if (bar == null || !barHiddenForModule) return;
+        barHiddenForModule = false;
+        float dy = 84f * a.getResources().getDisplayMetrics().density;
+        bar.setVisibility(View.VISIBLE);
+        bar.setClickable(true);
+        bar.setTranslationY(dy);
+        bar.setAlpha(0f);
+        bar.animate().cancel();
+        bar.animate().translationY(0f).alpha(1f).setDuration(320L)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
+    }
 
     /** 4.1.4: is the Videos tab shown? (Prefs, default true.) */
     public static boolean videosTabShown(Context ctx) {
@@ -226,10 +267,24 @@ public final class BottomNav {
         // ~2.3:1, while its derived accent ink is ~4.6:1.
         int on = Themes.color(a, R.attr.nexAccentInk);
         int off = Themes.color(a, R.attr.nexText2);
+        int pill = Themes.color(a, R.attr.nexCard);
+        int pillActive = Themes.color(a, R.attr.nexAccentSoft);
+        ThemeEngine.Active themed = ThemeEngine.active(a);
+        if (themed != null) {
+            // Frosted glass pill over the theme wallpaper in blur
+            // mode (contrast-guarded alpha), opaque palette pill
+            // in solid mode.
+            on = themed.palette.focus;
+            off = themed.palette.secondary;
+            int pillAlpha = ThemeEngine.glassAlpha(themed.palette,
+                    themed.blurMode(), themed.blurIntensity, 0x80);
+            pill = ThemeEngine.withAlpha(themed.navColor != 0
+                    ? themed.navColor : themed.palette.surface, pillAlpha);
+            pillActive = ThemeEngine.withAlpha(themed.palette.accentSoft,
+                    themed.blurMode() ? 0xB3 : 0xFF);
+        }
         if (jelly != null) {
-            jelly.setPillColors(
-                    Themes.color(a, R.attr.nexCard),
-                    Themes.color(a, R.attr.nexAccentSoft));
+            jelly.setPillColors(pill, pillActive);
             // 4.1.4: Videos cell state before first draw, so this
             // nav matches the previous screen exactly.
             jelly.setTabSelectable(VIDEOS, videosShown);
@@ -259,7 +314,21 @@ public final class BottomNav {
             int c = t == shownActive ? on : off;
             ImageView icon = a.findViewById(ICONS[t]);
             if (icon != null) {
-                ImageViewCompat.setImageTintList(icon, ColorStateList.valueOf(c));
+                // Theme icon slot (5.0.16-test): maker artwork is
+                // shown untinted, inactive tabs dimmed; slots the
+                // maker left empty (and no-theme) keep/restore the
+                // host icon with the normal active/inactive tint.
+                if (themed != null && ThemeIcons.apply(icon, themed,
+                        ThemeIcons.NAV_SLOTS[t])) {
+                    icon.setAlpha(t == shownActive ? 1f : 0.55f);
+                } else {
+                    if (icon.getTag(R.id.themeIconKey) != null) {
+                        icon.setTag(R.id.themeIconKey, null);
+                        icon.setImageResource(DEFAULT_ICONS[t]);
+                    }
+                    icon.setAlpha(1f);
+                    ImageViewCompat.setImageTintList(icon, ColorStateList.valueOf(c));
+                }
             }
             TextView label = a.findViewById(LABELS[t]);
             if (label != null) {

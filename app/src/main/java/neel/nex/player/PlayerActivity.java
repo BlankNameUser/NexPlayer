@@ -76,6 +76,7 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         // No first-run/welcome gate here: a direct external open
         // plays straight away, exactly like an internal one.
         applyIntentExtras(getIntent());
+        if (vaultPlayback) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         history = new HistoryStore(this);
         folderSubs = new FolderSubtitlePrefs(this);
         folderAudio = new FolderAudioPrefs(this);
@@ -158,30 +159,6 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         findViewById(R.id.btnSubtitles).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showAudioSubtitlesPanel(); pokeControls(); }
         });
-        // Subtitle Downloader module (pre-built, test): button only
-        // while Modules is enabled; toggle off removes it entirely.
-        View btnDlSubs = findViewById(R.id.btnDownloadSubtitles);
-        if (btnDlSubs != null) {
-            btnDlSubs.setVisibility(prefs.modulesTabShown() ? View.VISIBLE : View.GONE);
-            btnDlSubs.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    pokeControls();
-                    if (!prefs.modulesTabShown()) return;
-                    String key = SubtitleModuleStore.pathKey(folderUri, historyKey);
-                    java.io.File local = null;
-                    try {
-                        if (playUri != null && !playUri.contains("://"))
-                            local = new java.io.File(playUri);
-                        else if (playUri != null && playUri.startsWith("file://"))
-                            local = new java.io.File(Uri.parse(playUri).getPath());
-                    } catch (Exception ignored) {}
-                    SubtitleModuleDialog.showPlayerDialog(PlayerActivity.this, key,
-                            folderUri == null ? "" : SmbClient.stripCredentials(folderUri),
-                            title == null ? "" : title, local,
-                            (file, lang) -> applyDownloadedSubtitle(file));
-                }
-            });
-        }
         btnAspect.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { cycleAspect(); pokeControls(); }
         });
@@ -435,7 +412,8 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         // v9: history is keyed by the credential-stripped URI (see
         // historyKey) — the play URI itself can carry the encoded
         // userinfo (VLC's method), which must never be stored.
-        historyKey = SmbClient.stripCredentials(playUri);
+        vaultPlayback = intent.getBooleanExtra(EXTRA_VAULT, false);
+        historyKey = vaultPlayback ? "vault" : SmbClient.stripCredentials(playUri);
         finalSaveDone = false;
         // v8: playback uses the SAME SMB engine that browsed the
         // folder successfully (BrowserActivity passes lastEngine).

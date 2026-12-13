@@ -5,4 +5,7 @@
     <item name="optStandard" type="id"/>
     <item name="optSmb" type="id"/>
     <item name="optNone" type="id"/>
+    <!-- 5.0.16-test: module-theme decor/icon bookkeeping tags. -->
+    <item name="themeIconKey" type="id"/>
+    <item name="themeDecorHook" type="id"/>
 </resources>
