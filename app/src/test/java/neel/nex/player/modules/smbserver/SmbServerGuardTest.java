@@ -120,7 +120,7 @@ public class SmbServerGuardTest {
     @Test public void hostVersionBumped() throws Exception {
         String gradle = read("build.gradle");
         assertTrue(gradle.contains("versionCode 76"));
-        assertTrue(gradle.contains("versionName '5.0.21-test'"));
+        assertTrue(gradle.contains("versionName '5.0.21'"));
         assertTrue(gradle.contains("../modules-src/smbserver/java"));
     }
 }

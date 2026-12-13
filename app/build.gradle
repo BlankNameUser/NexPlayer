@@ -68,10 +68,15 @@ android {
         // Test builds: pinned debug keystore so every test APK
         // installs over the previous one (Neel rule 13 Dec).
         debug {
-            storeFile file("${rootDir}/../test-debug.keystore")
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
+            // Pinned debug keystore when present (install-over chain);
+            // absent on a fresh clone, Gradle default debug key is used.
+            def debugKeystore = file("${rootDir}/../test-debug.keystore")
+            if (debugKeystore.exists()) {
+                storeFile debugKeystore
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
         }
         release {
             if (signingPropsFile.exists()) {
