@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">NexPlayer Test</string>
+    <string name="app_name">NexPlayer</string>
     <string name="welcome_title">Welcome to NexPlayer</string>
     <string name="welcome_sub">Your movies and shows, beautifully organised. Plays almost anything — from your phone, a USB drive or your home server.</string>
     <string name="continue_btn">Continue</string>
