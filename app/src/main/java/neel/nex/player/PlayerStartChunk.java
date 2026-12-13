@@ -120,6 +120,7 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
     protected abstract boolean addTrackPreselectOptions(Media media);
     protected abstract void applyPreferredTracks();
     protected abstract void attachPassedSubtitles(Media media, List<String> subtitles);
+    protected abstract void attachModuleSubtitles(Media media);
     protected abstract void cancelSeekPreview(boolean pausePlayer);
     protected abstract long clampPausedTarget(long targetMs);
     protected abstract void observeVideoSurface();
@@ -408,6 +409,7 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
         // over the network here — that blocked the UI thread at
         // playback start in v6.
         attachPassedSubtitles(media, subtitleUris);
+        attachModuleSubtitles(media);
         // 4.1.3 start/resume jitter fix: hand libVLC the resume
         // position and the preferred track languages as MEDIA
         // OPTIONS, before play — the same :start-time form stock VLC

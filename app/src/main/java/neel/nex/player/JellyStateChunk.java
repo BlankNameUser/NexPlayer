@@ -107,9 +107,10 @@ abstract class JellyStateChunk extends LinearLayout {
     protected boolean[] selectable;
     /** 4.1.4: tab weight (show/hide) animation, separate from the
      *  jelly spring animator so neither disturbs the other. */
-    protected ValueAnimator tabAnimator;
-    protected int tabAnimTab = -1;
-    protected float tabAnimTarget = -1f;
+    // Per-tab, so Videos and Modules can glide at the same time
+    // (rapid double toggle / screen switch mid-flight).
+    protected final ValueAnimator[] tabAnimators = new ValueAnimator[8];
+    protected final float[] tabAnimTargets = {-1f,-1f,-1f,-1f,-1f,-1f,-1f,-1f};
     /** Indicator position in tab units (0..childCount-1); -1 = unplaced. */
     protected float pos = -1f;
     protected float posVel = 0f;      // tabs / second

@@ -93,6 +93,7 @@ abstract class PrefsKeysChunk {
     public static final String KEY_SEEK_STEP = "seek_step_sec"; // 4.1: skip forward/back step, default 10
     public static final String KEY_HOME_RECENT = "home_recent"; // 4.1: Home "Recently added", default true
     public static final String KEY_VIDEOS_TAB = "show_videos_tab"; // 4.1.4: Videos (All videos) bottom-nav tab + Home search, default true
+    public static final String KEY_MODULES_TAB = "show_modules_tab"; // test: Modules bottom-nav tab, default false
     public static final String KEY_SHOW_NOMEDIA = "show_nomedia_videos"; // v3.4, default false
     public static final String KEY_HIDDEN_PRIVATE = "hidden_folders_private"; // 4.5.2, default false
     public static final String KEY_SUB_SIZE = "sub_size"; // "small"/"medium"/"large", default medium

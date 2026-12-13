@@ -54,6 +54,10 @@ public class Prefs  extends PrefsMigrationChunk {
      *  (which opens All videos) — see BottomNav / HomeActivity. */
     public boolean videosTabShown() { return safeBoolean(sp, KEY_VIDEOS_TAB, true); }
     public void setVideosTabShown(boolean v) { sp.edit().putBoolean(KEY_VIDEOS_TAB, v).apply(); }
+    /** Modules (Extras) tab in the bottom bar. Default false:
+     *  the bar is exactly as before until switched on. */
+    public boolean modulesTabShown() { return safeBoolean(sp, KEY_MODULES_TAB, false); }
+    public void setModulesTabShown(boolean v) { sp.edit().putBoolean(KEY_MODULES_TAB, v).apply(); }
 
     /** v3.4: All Videos also lists videos inside folders that hold a
      *  .nomedia file (Android's media catalogue skips them). Default

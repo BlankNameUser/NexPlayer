@@ -88,6 +88,17 @@ public class SettingsActivity extends SettingsAdvancedChunk {
                 BottomNav.setVideosTabShown(SettingsActivity.this, on);
             }
         });
+        // Modules (Extras) bottom-nav tab show/hide, same glide.
+        switchRow(R.id.rowModulesTab, R.string.settings_modules_tab,
+                R.string.settings_modules_tab_note, prefs.modulesTabShown(), new Toggle() {
+            @Override public void set(boolean on) {
+                BottomNav.setModulesTabShown(SettingsActivity.this, on);
+                // Toggle OFF removes every module effect/setting
+                // (player button, credentials, selection). Files
+                // stay until management Clean all deletes them.
+                if (!on) SubtitleModuleStore.onModulesDisabled(SettingsActivity.this);
+            }
+        });
 
         // Playback.
         valueRow(R.id.rowHw, R.string.settings_hw, 0, new Runnable() {

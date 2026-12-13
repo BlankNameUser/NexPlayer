@@ -158,6 +158,30 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         findViewById(R.id.btnSubtitles).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showAudioSubtitlesPanel(); pokeControls(); }
         });
+        // Subtitle Downloader module (pre-built, test): button only
+        // while Modules is enabled; toggle off removes it entirely.
+        View btnDlSubs = findViewById(R.id.btnDownloadSubtitles);
+        if (btnDlSubs != null) {
+            btnDlSubs.setVisibility(prefs.modulesTabShown() ? View.VISIBLE : View.GONE);
+            btnDlSubs.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    pokeControls();
+                    if (!prefs.modulesTabShown()) return;
+                    String key = SubtitleModuleStore.pathKey(folderUri, historyKey);
+                    java.io.File local = null;
+                    try {
+                        if (playUri != null && !playUri.contains("://"))
+                            local = new java.io.File(playUri);
+                        else if (playUri != null && playUri.startsWith("file://"))
+                            local = new java.io.File(Uri.parse(playUri).getPath());
+                    } catch (Exception ignored) {}
+                    SubtitleModuleDialog.showPlayerDialog(PlayerActivity.this, key,
+                            folderUri == null ? "" : SmbClient.stripCredentials(folderUri),
+                            title == null ? "" : title, local,
+                            (file, lang) -> applyDownloadedSubtitle(file));
+                }
+            });
+        }
         btnAspect.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { cycleAspect(); pokeControls(); }
         });

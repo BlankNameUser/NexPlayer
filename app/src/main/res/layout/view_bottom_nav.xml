@@ -77,6 +77,22 @@
                 android:importantForAccessibility="no"
                 android:text="@string/nav_network"/>
         </LinearLayout>
+        <LinearLayout android:id="@+id/navModules"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="vertical" android:gravity="center"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true" android:focusable="true"
+            android:importantForAccessibility="yes">
+            <ImageView android:id="@+id/navModulesIcon" android:layout_width="24dp" android:layout_height="24dp"
+                android:src="@drawable/ic_grid" app:tint="?attr/nexText2" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/navModulesLabel"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="2dp" android:textSize="11sp"
+                android:maxLines="1"
+                android:fontFamily="sans-serif-medium" android:textColor="?attr/nexText2"
+                android:importantForAccessibility="no"
+                android:text="@string/nav_modules"/>
+        </LinearLayout>
         <LinearLayout android:id="@+id/navSettings"
             android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
             android:orientation="vertical" android:gravity="center"

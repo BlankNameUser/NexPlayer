@@ -78,7 +78,7 @@ import android.view.View;
 abstract class JellyTouchChunk extends JellySlideChunk {
     // Cross-chunk declarations (implemented in a later chunk).
     // Cross-chunk declarations (implemented in a later chunk).
-    protected abstract void cancelTabAnimator();
+    protected abstract void cancelTabAnimators();
     protected abstract boolean isTabSelectable(int tab);
     protected JellyTouchChunk(Context ctx, AttributeSet attrs) { super(ctx, attrs); }
     @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
@@ -237,7 +237,7 @@ abstract class JellyTouchChunk extends JellySlideChunk {
     @Override protected void onDetachedFromWindow() {
         dragging = false;
         cancelAnimator();
-        cancelTabAnimator();
+        cancelTabAnimators();
         resetTabScales();
         super.onDetachedFromWindow();
     }

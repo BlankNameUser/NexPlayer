@@ -270,6 +270,32 @@ abstract class PlayerReturnChunk extends PlayerPanelChunk {
         }
     }
 
+    /** Subtitle Downloader module: attach this path's downloaded
+     *  subtitles from private storage before play. Selected one
+     *  gets top slave priority so it auto-selects on replay.
+     *  Modules toggle off = nothing attaches (effect removed). */
+    protected void attachModuleSubtitles(Media media) {
+        if (media == null || prefs == null || !prefs.modulesTabShown()) return;
+        try {
+            String key = SubtitleModuleStore.pathKey(folderUri, historyKey);
+            for (SubtitleModuleStore.Entry e : new SubtitleModuleStore(this).forPath(key)) {
+                int prio = e.selected ? 4 : 2;
+                media.addSlave(new IMedia.Slave(IMedia.Slave.Type.Subtitle, prio,
+                        Uri.fromFile(new File(e.localPath)).toString()));
+            }
+        } catch (Exception e) { NexLog.survived("attach module subtitles", e); }
+    }
+
+    /** Download finished mid-playback: add as slave and select it
+     *  at once (libVLC addSlave with select=true). */
+    protected void applyDownloadedSubtitle(File file) {
+        if (player == null || file == null) return;
+        try {
+            player.addSlave(IMedia.Slave.Type.Subtitle,
+                    Uri.fromFile(file).toString(), true);
+        } catch (Exception e) { NexLog.survived("apply downloaded subtitle", e); }
+    }
+
     protected void savePosition() {
         // 4.5.6: background saving always happens; the Playback
         // history toggle only shows/hides the Continue watching card.

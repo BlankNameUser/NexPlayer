@@ -66,10 +66,10 @@ import java.io.File;
  * above the keyboard when it is open).
  */
 public final class BottomNav {
-    public static final int HOME = 0, VIDEOS = 1, NETWORK = 2, SETTINGS = 3;
-    private static final int[] IDS = {R.id.navHome, R.id.navVideos, R.id.navNetwork, R.id.navSettings};
-    private static final int[] ICONS = {R.id.navHomeIcon, R.id.navVideosIcon, R.id.navNetworkIcon, R.id.navSettingsIcon};
-    private static final int[] LABELS = {R.id.navHomeLabel, R.id.navVideosLabel, R.id.navNetworkLabel, R.id.navSettingsLabel};
+    public static final int HOME = 0, VIDEOS = 1, NETWORK = 2, MODULES = 3, SETTINGS = 4;
+    private static final int[] IDS = {R.id.navHome, R.id.navVideos, R.id.navNetwork, R.id.navModules, R.id.navSettings};
+    private static final int[] ICONS = {R.id.navHomeIcon, R.id.navVideosIcon, R.id.navNetworkIcon, R.id.navModulesIcon, R.id.navSettingsIcon};
+    private static final int[] LABELS = {R.id.navHomeLabel, R.id.navVideosLabel, R.id.navNetworkLabel, R.id.navModulesLabel, R.id.navSettingsLabel};
 
     /** Resting geometry of the bar container, dp — must match
      *  view_bottom_nav.xml. Insets are always applied on top of
@@ -109,9 +109,12 @@ public final class BottomNav {
      *  on the next screen mid-toggle continues from the exact
      *  weight the previous screen had reached, not from settled. */
     private static final long TOGGLE_MS = 340L;
-    private static long toggleStartAt = 0L;
-    private static float toggleFromWeight = 1f;
-    private static boolean toggleTargetShown = true;
+    // Per hideable tab (VIDEOS / MODULES), so both can be mid-glide
+    // at once and each screen continues each from its own weight.
+    private static final long[] toggleStartAt = new long[5];
+    private static final float[] toggleFromWeight = {1f, 1f, 1f, 0f, 1f};
+    private static final boolean[] toggleTargetShown =
+            {true, true, true, false, true};
 
     private BottomNav() {}
 
@@ -120,31 +123,52 @@ public final class BottomNav {
         return new Prefs(ctx).videosTabShown();
     }
 
-    /** 4.1.4: Settings toggle. Persists the choice and animates the
-     *  Videos cell in/out of {@code a}'s nav (siblings glide, the
-     *  indicator stays under the active tab); every other screen
-     *  picks the settled state up in attach(). Existing callers of
-     *  attach()/go() need no changes. */
-    public static void setVideosTabShown(Activity a, boolean shown) {
-        new Prefs(a).setVideosTabShown(shown);
-        JellyNavView jelly = a.findViewById(R.id.jellyNav);
-        float from = jelly != null ? jelly.tabWeight(VIDEOS) : (shown ? 0f : 1f);
-        toggleFromWeight = from;
-        toggleTargetShown = shown;
-        toggleStartAt = System.currentTimeMillis();
-        if (jelly != null) {
-            jelly.setTabSelectable(VIDEOS, shown);
-            jelly.animateTabWeight(VIDEOS, from, shown ? 1f : 0f, TOGGLE_MS);
-        }
-        View item = a.findViewById(R.id.navVideos);
-        if (item != null) applyVideosItemState(a, item, shown, false);
+    /** Modules tab shown? (Prefs, default false.) */
+    public static boolean modulesTabShown(Context ctx) {
+        return new Prefs(ctx).modulesTabShown();
     }
 
-    /** Clickable / focusable / accessibility state of the Videos
+    static boolean tabShown(Context ctx, int tab) {
+        if (tab == VIDEOS) return videosTabShown(ctx);
+        if (tab == MODULES) return modulesTabShown(ctx);
+        return true;
+    }
+
+    /** Settings toggles. Persist the choice and animate the cell
+     *  in/out of {@code a}'s nav (siblings glide to their new
+     *  slots, widths redistribute by weight, the indicator stays
+     *  under the active tab); every other screen picks the settled
+     *  state up in attach(). Videos and Modules are independent:
+     *  all four on/off combinations lay out by the same weights. */
+    public static void setVideosTabShown(Activity a, boolean shown) {
+        new Prefs(a).setVideosTabShown(shown);
+        animateTabToggle(a, VIDEOS, shown);
+    }
+
+    public static void setModulesTabShown(Activity a, boolean shown) {
+        new Prefs(a).setModulesTabShown(shown);
+        animateTabToggle(a, MODULES, shown);
+    }
+
+    private static void animateTabToggle(Activity a, int tab, boolean shown) {
+        JellyNavView jelly = a.findViewById(R.id.jellyNav);
+        float from = jelly != null ? jelly.tabWeight(tab) : (shown ? 0f : 1f);
+        toggleFromWeight[tab] = from;
+        toggleTargetShown[tab] = shown;
+        toggleStartAt[tab] = System.currentTimeMillis();
+        if (jelly != null) {
+            jelly.setTabSelectable(tab, shown);
+            jelly.animateTabWeight(tab, from, shown ? 1f : 0f, TOGGLE_MS);
+        }
+        View item = a.findViewById(IDS[tab]);
+        if (item != null) applyItemState(a, item, tab, shown, false);
+    }
+
+    /** Clickable / focusable / accessibility state of a hideable
      *  cell. Hidden: out of every input path at once, even while
      *  the shrink animation is still running. */
-    private static void applyVideosItemState(Activity a, View item,
-                                             boolean shown, boolean selected) {
+    private static void applyItemState(Activity a, View item, int tab,
+                                       boolean shown, boolean selected) {
         item.setClickable(shown);
         item.setFocusable(shown);
         item.setImportantForAccessibility(shown
@@ -155,9 +179,7 @@ public final class BottomNav {
             item.setContentDescription(null);
             if (item.hasFocus()) item.clearFocus();
         } else {
-            // Restore the label description a previous hide cleared
-            // (toggle back on without recreating the screen).
-            TextView label = a.findViewById(R.id.navVideosLabel);
+            TextView label = a.findViewById(LABELS[tab]);
             if (label != null) {
                 item.setContentDescription(selected
                         ? a.getString(R.string.nav_tab_selected, label.getText())
@@ -166,21 +188,21 @@ public final class BottomNav {
         }
     }
 
-    /** Put the Videos cell at its current weight on this screen:
+    /** Put a hideable cell at its current weight on this screen:
      *  settled instantly (matching the screen we came from), or
      *  continuing an in-flight toggle from the weight it had
      *  reached when the user switched screens mid-animation. */
-    private static void applyVideosWeight(JellyNavView jelly, boolean shown) {
-        long elapsed = System.currentTimeMillis() - toggleStartAt;
-        if (toggleTargetShown == shown && elapsed >= 0 && elapsed < TOGGLE_MS) {
+    private static void applyTabWeight(JellyNavView jelly, int tab, boolean shown) {
+        long elapsed = System.currentTimeMillis() - toggleStartAt[tab];
+        if (toggleTargetShown[tab] == shown && elapsed >= 0 && elapsed < TOGGLE_MS) {
             float t = elapsed / (float) TOGGLE_MS;
-            // DecelerateInterpolator(1.4) easing, matching JellyNavView.
             float eased = 1f - (float) Math.pow(1f - t, 2.8);
             float target = shown ? 1f : 0f;
-            float now = toggleFromWeight + (target - toggleFromWeight) * eased;
-            jelly.animateTabWeight(VIDEOS, now, target, TOGGLE_MS - elapsed);
+            float now = toggleFromWeight[tab]
+                    + (target - toggleFromWeight[tab]) * eased;
+            jelly.animateTabWeight(tab, now, target, TOGGLE_MS - elapsed);
         } else {
-            jelly.setTabWeight(VIDEOS, shown ? 1f : 0f);
+            jelly.setTabWeight(tab, shown ? 1f : 0f);
         }
     }
 
@@ -194,7 +216,9 @@ public final class BottomNav {
         if (bar == null) return;
         final JellyNavView jelly = a.findViewById(R.id.jellyNav);
         final boolean videosShown = videosTabShown(a);
-        final boolean stranded = active == VIDEOS && !videosShown;
+        final boolean modulesShown = modulesTabShown(a);
+        final boolean stranded = (active == VIDEOS && !videosShown)
+                || (active == MODULES && !modulesShown);
         final int shownActive = stranded ? HOME : active;
         // Accent ink (not the brighter accent foreground) keeps the
         // active icon/label readable on the soft indicator in every
@@ -209,7 +233,9 @@ public final class BottomNav {
             // 4.1.4: Videos cell state before first draw, so this
             // nav matches the previous screen exactly.
             jelly.setTabSelectable(VIDEOS, videosShown);
-            applyVideosWeight(jelly, videosShown);
+            applyTabWeight(jelly, VIDEOS, videosShown);
+            jelly.setTabSelectable(MODULES, modulesShown);
+            applyTabWeight(jelly, MODULES, modulesShown);
         }
         if (jelly != null) {
             // Drag-release on the pill selects the nearest tab.
@@ -256,10 +282,11 @@ public final class BottomNav {
             });
             // setOnClickListener re-enables clickable; a hidden
             // Videos cell must stay out of every input path.
-            if (t == VIDEOS) {
-                applyVideosItemState(a, item, videosShown, shownActive == VIDEOS);
-                if (videosShown && label != null) {
-                    item.setContentDescription(shownActive == VIDEOS
+            if (t == VIDEOS || t == MODULES) {
+                boolean shown = t == VIDEOS ? videosShown : modulesShown;
+                applyItemState(a, item, t, shown, shownActive == t);
+                if (shown && label != null) {
+                    item.setContentDescription(shownActive == t
                             ? a.getString(R.string.nav_tab_selected, label.getText())
                             : label.getText());
                 }
@@ -302,7 +329,7 @@ public final class BottomNav {
             // and isFinishing check keep it to exactly one hop.
             bar.post(new Runnable() {
                 @Override public void run() {
-                    if (!a.isFinishing()) go(a, VIDEOS, HOME);
+                    if (!a.isFinishing()) go(a, active, HOME);
                 }
             });
         }
@@ -433,6 +460,7 @@ public final class BottomNav {
         // Home search button and the All-videos link are all gone;
         // this guards any other caller).
         if (to == VIDEOS && !videosTabShown(a)) return;
+        if (to == MODULES && !modulesTabShown(a)) return;
         long now = System.currentTimeMillis();
         // One navigation per tap burst: a double-tap (or a tap
         // racing a drag-release) must not stack two destinations.
@@ -459,6 +487,9 @@ public final class BottomNav {
                 i.putExtra(BrowserActivity.EXTRA_TITLE,
                         a.getString(R.string.nav_local_network_title));
                 i.putExtra(BrowserActivity.EXTRA_TAB, NETWORK);
+                break;
+            case MODULES:
+                i = new Intent(a, ModulesActivity.class);
                 break;
             default:
                 i = new Intent(a, SettingsActivity.class);

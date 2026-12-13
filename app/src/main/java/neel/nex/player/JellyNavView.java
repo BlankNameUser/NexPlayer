@@ -161,7 +161,7 @@ public class JellyNavView extends JellyTouchChunk {
      *  draw by BottomNav.attach(), so a recreated nav matches the
      *  screen it came from instead of replaying the toggle. */
     public void setTabWeight(int tab, float weight) {
-        if (tabAnimator != null && tabAnimTab == tab) cancelTabAnimator();
+        cancelTabAnimator(tab);
         applyTabWeight(tab, weight);
     }
 
@@ -173,16 +173,15 @@ public class JellyNavView extends JellyTouchChunk {
     public void animateTabWeight(final int tab, float fromWeight,
                                  final float targetWeight, long durationMs) {
         if (getChildAt(tab) == null) return;
-        if (tabAnimator != null && tabAnimTab == tab
-                && tabAnimTarget == targetWeight) return;
-        cancelTabAnimator();
+        if (tab < tabAnimators.length && tabAnimators[tab] != null
+                && tabAnimTargets[tab] == targetWeight) return;
+        cancelTabAnimator(tab);
         if (durationMs <= 0 || Math.abs(fromWeight - targetWeight) < 0.001f) {
             applyTabWeight(tab, targetWeight);
             return;
         }
         applyTabWeight(tab, fromWeight);
-        tabAnimTab = tab;
-        tabAnimTarget = targetWeight;
+        if (tab < tabAnimTargets.length) tabAnimTargets[tab] = targetWeight;
         final ValueAnimator a = ValueAnimator.ofFloat(fromWeight, targetWeight);
         a.setDuration(durationMs);
         a.setInterpolator(new DecelerateInterpolator(1.4f));
@@ -193,33 +192,35 @@ public class JellyNavView extends JellyTouchChunk {
         });
         a.addListener(new AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(Animator animation) {
-                if (tabAnimator == a) {
-                    tabAnimator = null;
-                    tabAnimTab = -1;
-                    tabAnimTarget = -1f;
+                if (tab < tabAnimators.length && tabAnimators[tab] == a) {
+                    tabAnimators[tab] = null;
+                    tabAnimTargets[tab] = -1f;
                     applyTabWeight(tab, targetWeight);
                 }
             }
             @Override public void onAnimationCancel(Animator animation) {
-                if (tabAnimator == a) {
-                    tabAnimator = null;
-                    tabAnimTab = -1;
-                    tabAnimTarget = -1f;
+                if (tab < tabAnimators.length && tabAnimators[tab] == a) {
+                    tabAnimators[tab] = null;
+                    tabAnimTargets[tab] = -1f;
                 }
             }
         });
-        tabAnimator = a;
+        if (tab < tabAnimators.length) tabAnimators[tab] = a;
         a.start();
     }
 
-    protected void cancelTabAnimator() {
-        if (tabAnimator != null) {
-            ValueAnimator a = tabAnimator;
-            tabAnimator = null;
-            tabAnimTab = -1;
-            tabAnimTarget = -1f;
+    protected void cancelTabAnimator(int tab) {
+        if (tab < 0 || tab >= tabAnimators.length) return;
+        ValueAnimator a = tabAnimators[tab];
+        if (a != null) {
+            tabAnimators[tab] = null;
+            tabAnimTargets[tab] = -1f;
             a.cancel();
         }
+    }
+
+    protected void cancelTabAnimators() {
+        for (int i = 0; i < tabAnimators.length; i++) cancelTabAnimator(i);
     }
 
     /** One weight step: cell width via layout weight, content fading
