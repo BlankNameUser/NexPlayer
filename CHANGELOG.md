@@ -1,5 +1,69 @@
 # NexPlayer changelog (phone)
 
+## 5.0.3 — 13 Dec 2026 (versionCode 58)
+
+APK: `nexplayer-v5.0.3-release.apk` — 50,515,079 bytes,
+SHA-256 `ccd2fd1f4cad215ebb9e70baba9060061ce60df4e356b4ed96583ef76f7f1392`.
+
+### Fixed
+- Subtitles stay inside the screen during Fill.
+- Subtitles stay screen-sized while pinch zooming.
+- Subtitles stay put while two-finger panning.
+- Skip Forward/Back options selectable again.
+- Hardware acceleration options selectable again.
+- Subtitle size and orientation options selectable.
+- Selected choices persist after reopening.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Fixes and polish on that base [modified/fixed].
+
+## 5.0.2 — 13 Dec 2026 (versionCode 57)
+
+APK: `nexplayer-v5.0.2-release.apk` — 50,514,774 bytes,
+SHA-256 `8586c7815b5ebb41d148729f867663b9c6de09d7706e0c14d2ec28b303bd2e6e`.
+
+### Added
+- SMB signing selector: Sign Off, Sign On, Smart Sign.
+- Smart Sign default: browse and playback signed, copy fast.
+- Home-network gate before saved credentials are sent.
+- Pinch zoom 1-3x with two-finger placement.
+- Fit, Fill and 16:9 apply during playback.
+- Lock icon auto-hides, tap re-shows it.
+- Save debug log to Downloads, dated file name.
+- Custom SMB options warning shown before use.
+- Update APK package and signer verification.
+- Open-with trampoline strips credentials first.
+
+### Fixed
+- SMB1 toggle truth for browse, playback and copy.
+- Playback error never retries SMB1 when toggle off.
+- Copy path traversal and containment blocked.
+- Diagnostics private and redacted, no credentials.
+- Debug log redacts every credential form.
+- SecretStore has no plain-text fallback.
+- Backup excludes logins, keystore, prefs, diagnostics.
+- Subtitles stay screen-sized while zoomed.
+- Single-finger drag never seeks or moves video.
+- Two-finger zoom keeps picture inside the screen.
+- Advanced settings ripple clipped to rounded shape.
+- Placeholder, migration and forget-wipe hardened.
+- Hidden-folder privacy and thumbnail keys hardened.
+- Symlink, bidi, clipboard and JSON caps hardened.
+- Permissions and NetBIOS handling hardened.
+
+### Modified
+- Player activities unexported behind the trampoline.
+- Update install re-verifies the APK at tap.
+- Signing policy applied per operation type.
+
+### Removed
+- Single-finger pan removed completely.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Security set, fixes and polish on that base [modified/fixed].
+
 ## 4.5.6 — 12 Dec 2026 (versionCode 54)
 
 APK: `nexplayer-4.5.6-phone-release.apk` — 50,496,027 bytes,
