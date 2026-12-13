@@ -323,6 +323,28 @@ public class SecurityGuardTest {
         assertEquals(0f, Math.max(0f, (pic[1] * 1.01f - 1080f) / 2f), 0f);
     }
 
+    @Test public void subtitleCounterScaleTargetsSubtitleSurfaceOnly()
+            throws Exception {
+        String dialogs = read(
+                "src/main/java/neel/nex/player/PlayerDialogsChunk.java");
+        String controls = read(
+                "src/main/java/neel/nex/player/PlayerControlsChunk.java");
+        String settings = read(
+                "src/main/java/neel/nex/player/SettingsActivity.java");
+        // Recursive second-SurfaceView targeting (subtitle
+        // grandchild), never the video surface, never direct
+        // children only (that was a silent no-op).
+        assertTrue(dialogs.contains("findSubtitleSurface(videoLayout)"));
+        assertTrue(controls.contains("findSubtitleSurface(g.getChildAt(i), seen)"));
+        assertTrue(controls.contains("seen[0] == 2"));
+        assertFalse(dialogs.contains("videoLayout.getChildAt(i)"));
+        // Inverse pan + phone Fill vertical offset correction.
+        assertTrue(dialogs.contains("subtitleFillDy"));
+        assertTrue(dialogs.contains("(subtitleFillDy - userPanY) * inv"));
+        // Choice dialog: list owns selection.
+        assertTrue(settings.contains("setItemsCanFocus(false)"));
+    }
+
     @Test public void smb1RetryNeverDowngradesWhenToggleOff() throws Exception {
         // Downward SMB2/3 -> SMB1 retry gated on Prefer SMB 1;
         // upward SMB1 -> SMB2/3 retry (forceSmb1 true) always allowed.

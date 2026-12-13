@@ -14,16 +14,17 @@ White, Dark, Dimm and System themes. It copies fast too: 63–66 MB/s stable bot
 on a Wi-Fi 5 link, with transfers that keep going in the background
 even with the screen off.
 
-Package: `neel.nex.player` · Current version: **5.0.2** (Dec 2026,
-versionCode 57) · Latest release: [v5.0.2](https://github.com/BlankNameUser/NexPlayer/releases/tag/v5.0.2).
+Package: `neel.nex.player` · Current version: **4.5.6** (Dec 2026,
+versionCode 54) · Latest release: [v4.5.6](https://github.com/BlankNameUser/NexPlayer/releases/tag/v4.5.6).
 
 The Google TV version lives in the separate [NexPlayerTV](https://github.com/BlankNameUser/NexPlayerTV) repo.
 
-## What's new in 5.0.2
+## What's new in 4.5.6
 
-- Security set: SMB1 truth, credential gate, redacted logs.
-- Smart Sign default, update APK signer verification.
-- Pinch zoom, Fit/Fill/16:9, lock auto-hide.
+- History toggle off hides Continue watching, saving continues.
+- Audio/Subtitles panel rows all visible again.
+- History saving hardened, red dot on About row.
+- Update dialog: cross to cancel, Release Page, Install now.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
@@ -72,12 +73,6 @@ SMB thumbnails are badges-only: VLC's proper thumbnail API is VLC 4-only
 and this engine is VLC 3.0.22.
 
 ## Tech
-
-**SMB signing** — each SMB packet can carry a signature proving it
-was not altered in transit. Signing costs speed, so three modes:
-*Sign On* signs everything, safest and slowest. *Sign Off* signs
-nothing, fastest. *Smart Sign* (default) signs browsing, login and
-playback, and leaves bulk copy unsigned for full speed.
 
 - Engine: prebuilt libVLC **3.6.5** (`org.videolan.android:libvlc-all:3.6.5`, VLC 3.0.22).
 - SMB discovery: JCIFS-ng 2.1.10; browsing is libVLC; copy engine is SMBJ 0.14.0 with jcifs fallback.

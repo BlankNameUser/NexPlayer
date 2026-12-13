@@ -408,6 +408,27 @@ abstract class PlayerControlsChunk extends PlayerTrackMatchChunk {
         return true;
     }
 
+    /** Second SurfaceView DFS = subtitles (first is video). */
+    protected android.view.SurfaceView findSubtitleSurface(
+            android.view.View v) { return findSubtitleSurface(v, new int[]{0}); }
+
+    private android.view.SurfaceView findSubtitleSurface(
+            android.view.View v, int[] seen) {
+        if (v instanceof android.view.SurfaceView) {
+            seen[0]++;
+            return seen[0] == 2 ? (android.view.SurfaceView) v : null;
+        }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                android.view.SurfaceView r =
+                        findSubtitleSurface(g.getChildAt(i), seen);
+                if (r != null) return r;
+            }
+        }
+        return null;
+    }
+
     /** Briefly show the small centre feedback chip ("-10s (16:14)",
      *  "+10s (16:34)", "Aspect: Fill"). Small and non-intrusive —
      *  never a toast over the controls. */

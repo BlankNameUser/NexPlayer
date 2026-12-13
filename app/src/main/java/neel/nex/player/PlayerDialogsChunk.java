@@ -151,6 +151,8 @@ abstract class PlayerDialogsChunk extends PlayerControlsChunk {
      *  limit is max(0, (picture*z - screen)/2); an axis whose
      *  zoomed picture is still smaller than the screen is locked
      *  at 0 (centred, bars stay symmetric). */
+    private float subtitleFillDy = 0f;
+
     protected void applyUserZoom() {
         if (videoLayout == null) return;
         float z = Math.max(1f, Math.min(3f, userZoom));
@@ -170,6 +172,11 @@ abstract class PlayerDialogsChunk extends PlayerControlsChunk {
                     ? Math.max(0f, (pic[1] * z - h) / 2f) : 0f;
             userPanX = Math.max(-maxX, Math.min(maxX, userPanX));
             userPanY = Math.max(-maxY, Math.min(maxY, userPanY));
+            // Native Fill cover can overflow vertically (16:9 film
+            // on 20:9 phone): bottom subtitles inherit that shift.
+            // fillDy lifts them back to the visible bottom margin.
+            subtitleFillDy = aspectIndex == AspectMath.MODE_FILL
+                    && pic[1] > h ? -(pic[1] - h) / 2f : 0f;
         }
         videoLayout.setPivotX(w / 2f);
         videoLayout.setPivotY(h / 2f);
@@ -241,24 +248,33 @@ abstract class PlayerDialogsChunk extends PlayerControlsChunk {
         showCenterChip("Zoom " + Math.round(userZoom * 100) + "%", 0, 1200);
     }
 
-/** Subtitles live inside the video layout; counter-scale the
-     *  subtitle surface by 1/zoom so text stays screen-sized and
-     *  on-screen while the picture zooms/crops. */
+/** Counter-scale ONLY the subtitle surface by 1/zoom (centre
+     *  pivot, inverse pan, Fill vertical offset): subtitles stay
+     *  screen-sized and anchored while Fill/pinch crops the
+     *  picture — VLC's model, overlay anchored to the visible
+     *  window. The subtitle surface is a GRANDCHILD inside
+     *  VLCVideoLayout, so a direct-children scan was a silent
+     *  no-op. DFS order: first SurfaceView = video, second =
+     *  subtitles. NEVER counter-scale video — that cancels
+     *  Fill/zoom itself. */
     protected void counterScaleSubtitles(float zoom) {
         try {
-            for (int i = 0; i < videoLayout.getChildCount(); i++) {
-                android.view.View child = videoLayout.getChildAt(i);
-                if (child instanceof android.view.SurfaceView) {
-                    float inv = zoom > 0f ? 1f / zoom : 1f;
-                    child.setPivotX(child.getWidth() / 2f);
-                    child.setPivotY(child.getHeight() / 2f);
-                    child.setScaleX(inv);
-                    child.setScaleY(inv);
-                    child.setTranslationX(-userPanX * inv);
-                    child.setTranslationY(-userPanY * inv);
-                }
+            android.view.SurfaceView subs = findSubtitleSurface(videoLayout);
+            if (subs == null) return;
+            if (subs.getWidth() <= 0 || subs.getHeight() <= 0) {
+                final float z = zoom;
+                subs.post(() -> { if (subs.getWidth() > 0)
+                    counterScaleSubtitles(z); });
+                return;
             }
-        } catch (Exception ignored) {}
+            float inv = zoom > 0f ? 1f / zoom : 1f;
+            subs.setPivotX(subs.getWidth() / 2f);
+            subs.setPivotY(subs.getHeight() / 2f);
+            subs.setScaleX(inv);
+            subs.setScaleY(inv);
+            subs.setTranslationX(-userPanX * inv);
+            subs.setTranslationY((subtitleFillDy - userPanY) * inv);
+        } catch (Exception e) { NexLog.survived("subtitle counter-scale", e); }
     }
 
     /** Cycle Fit -> Fill -> 16:9. Scale change ONLY — never touch the

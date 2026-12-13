@@ -467,7 +467,7 @@ public class SettingsActivity extends SettingsAdvancedChunk {
     private void choose(int title, int[] labels, int checked, final Choice choice) {
         String[] items = new String[labels.length];
         for (int i = 0; i < labels.length; i++) items[i] = getString(labels[i]);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(title)
                 .setSingleChoiceItems(items, checked, (d, which) -> {
                     choice.pick(which);
@@ -475,6 +475,12 @@ public class SettingsActivity extends SettingsAdvancedChunk {
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+        // List owns selection (TV-proven): focusable row children
+        // can consume the activation and selection never fires.
+        // Phone uses default dialog rows; touch item-click is
+        // unaffected by itemsCanFocus=false.
+        if (dialog.getListView() != null)
+            dialog.getListView().setItemsCanFocus(false);
     }
 
     private void showLanguages() {
