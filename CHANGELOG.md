@@ -1,5 +1,23 @@
 # NexPlayer changelog (phone)
 
+## 5.0.4 — 13 Dec 2026 (versionCode 59)
+
+APK: `nexplayer-v5.0.4-release.apk` — 50,515,255 bytes,
+SHA-256 `99a6026d6df16dbda066080a4a95c35af110f18cd9987f7f41f0047c4678b2c1`.
+
+### Fixed
+- Paused seek forward/backward no longer kills audio.
+- Rapid paused seeks keep sound after Play.
+- Resume re-asserts volume and audio track.
+
+### Modified
+- OpenSL ES is now the default audio output.
+- Saved audio output choice is still respected.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Fixes and polish on that base [modified/fixed].
+
 ## 5.0.3 — 13 Dec 2026 (versionCode 58)
 
 APK: `nexplayer-v5.0.3-release.apk` — 50,515,079 bytes,

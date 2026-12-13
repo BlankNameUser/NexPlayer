@@ -14,15 +14,15 @@ White, Dark, Dimm and System themes. It copies fast too: 63–66 MB/s stable bot
 on a Wi-Fi 5 link, with transfers that keep going in the background
 even with the screen off.
 
-Package: `neel.nex.player` · Current version: **5.0.3** (Dec 2026,
-versionCode 58) · Latest release: [v5.0.3](https://github.com/BlankNameUser/NexPlayer/releases/tag/v5.0.3).
+Package: `neel.nex.player` · Current version: **5.0.4** (Dec 2026,
+versionCode 59) · Latest release: [v5.0.4](https://github.com/BlankNameUser/NexPlayer/releases/tag/v5.0.4).
 
 The Google TV version lives in the separate [NexPlayerTV](https://github.com/BlankNameUser/NexPlayerTV) repo.
 
-## What's new in 5.0.3
+## What's new in 5.0.4
 
-- Subtitles anchored inside screen during Fill/zoom.
-- Choice dialogs selectable again, choices persist.
+- Paused seek no longer kills audio.
+- OpenSL ES is the default audio output.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
