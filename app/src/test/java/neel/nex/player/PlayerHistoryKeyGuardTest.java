@@ -130,4 +130,24 @@ public class PlayerHistoryKeyGuardTest {
         assertTrue(about.contains("NexPlayer-"));
         assertTrue(about.contains("yyyyMMdd-HHmmss"));
     }
+
+    /** Paused-seek audio loss (5.0.4): preview must never capture
+     *  the previous preview's mute (0) as the restore volume —
+     *  rapid seek fwd+back while paused went permanently silent.
+     *  Manual resume re-asserts volume 100 and a deselected
+     *  remembered audio track. OpenSL ES is the phone default for
+     *  unset preference; saved choice preserved by safeString. */
+    @Test public void pausedSeekNeverCapturesMuteAndOpenslesDefault()
+            throws Exception {
+        String controls = stripComments(source("PlayerControlsChunk.java"));
+        assertTrue(controls.contains(
+                "previewVolume = startupMuted ? 0 : (v > 0 ? v : 100)"));
+        assertFalse(controls.contains("previewVolume = v >= 0"));
+        assertTrue(controls.contains("player.setVolume(100)"));
+        assertTrue(controls.contains("reassertAudioTrackIfDeselected()"));
+        assertTrue(controls.contains("player.getAudioTrack() != -1"));
+        String prefs = stripComments(source("PrefsSettingsChunk.java"));
+        assertTrue(prefs.contains(
+                "safeString(sp, KEY_AUDIO, \"opensles\")"));
+    }
 }

@@ -166,11 +166,37 @@ abstract class PlayerControlsChunk extends PlayerTrackMatchChunk {
                 // exact-track check has not run yet, the Playing
                 // event from this play() restores it instead, so
                 // no wrong-track blip slips out.)
-                if (prefTracksApplied) restoreStartupVolume();
+                if (prefTracksApplied) {
+                    restoreStartupVolume();
+                    // Belt-and-braces (5.0.4): in-app volume is
+                    // always 100 (no user volume control), so a
+                    // manual resume re-asserts it — a paused-seek
+                    // preview race must never leave resume silent.
+                    try { player.setVolume(100); } catch (Exception ignored) {}
+                    reassertAudioTrackIfDeselected();
+                }
                 player.play();
                 setPlayIcon(true);
             }
         } catch (Exception e) { NexLog.survived("toggle play pause", e); }
+    }
+
+    /** 5.0.4: if a seek flush silently deselected the audio
+     *  track, re-assert the remembered pick on manual resume.
+     *  Only when deselected (-1) and a remembered non-off pick
+     *  exists — never a same-track set (decoder restart), and
+     *  a remembered VALUE_OFF stays off. */
+    private void reassertAudioTrackIfDeselected() {
+        try {
+            if (player == null || player.getAudioTrack() != -1) return;
+            String pref = rememberedAudioPref();
+            if (pref == null || TrackPrefs.VALUE_OFF.equals(pref)
+                    || FolderAudioPrefs.VALUE_OFF.equals(pref)) return;
+            int id = PlayerTrackMatchChunk.findTrackByName(
+                    player.getAudioTracks(), pref);
+            if (id >= 0) setAudioTrackIfDifferent(id,
+                    "re-assert remembered audio track");
+        } catch (Exception ignored) {}
     }
 
     /** Seek by a relative amount (double-tap seek / D-pad seek), clamped
@@ -327,7 +353,13 @@ abstract class PlayerControlsChunk extends PlayerTrackMatchChunk {
         if (!seekPreview) {
             try {
                 int v = player.getVolume();
-                previewVolume = v >= 0 ? v : 100;
+                // Never capture 0 (5.0.4): a rapid second paused
+                // seek can read the previous preview's mute before
+                // its restore lands, then restore 0 permanently —
+                // total silence until replay. In-app volume is
+                // always 100; only the startup mute legitimately
+                // holds 0, and restoreStartupVolume owns that.
+                previewVolume = startupMuted ? 0 : (v > 0 ? v : 100);
                 player.setVolume(0);
                 seekPreview = true;
                 player.play();
