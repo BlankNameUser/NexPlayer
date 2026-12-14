@@ -41,7 +41,7 @@ Standard used: [OWASP MASVS](https://mas.owasp.org/MASVS/) control groups (STORA
 | 5 | STORAGE | **Backup:** subtitle module prefs (sealed API key, username) excluded from backup and transfer | backup rules |
 | 6 | NETWORK | **Testing build:** a `vapt` build type that trusts user CAs so testers can proxy HTTPS | `app/src/vapt/res/xml/network_security_config.xml` |
 
-Guard tests: `VaptHardeningTest` (9 tests). After the 5.0.21 merge the suite has 158 tests: 155 pass. The 3 failures also fail on Neel's untouched `neel/feature`, so the merge didn't cause them:
+Guard tests: `VaptHardeningTest` (9 tests). After the 5.0.21 merge and the module-signing fix (6 more tests in `NxPackageTest`) the suite has 164 tests: 161 pass. The 3 failures also fail on Neel's untouched `neel/feature`, so the merge didn't cause them:
 
 - `SmbServerGuardTest.packScriptAndArtwork`: `modules-src/smbserver/assets/icon.png` and `banner.png` aren't committed.
 - `SubtitleModuleGuardTest.playerButtonGatedAndAutoSelect`: 5.0.21 removed `btnDownloadSubtitles` from `PlayerActivity`; the test wasn't updated.
@@ -101,7 +101,7 @@ Dependencies to check for CVEs:
 ### A5. Builds
 
 ```
-./gradlew testDebugUnitTest            # 158 unit tests (3 known upstream failures, see below)
+./gradlew testDebugUnitTest            # 164 unit tests (3 known upstream failures, see below)
 ./gradlew assembleRelease              # what users get (needs the release key to sign)
 ./gradlew assembleVapt                 # testing build: same code, trusts user CAs
 ./gradlew assembleDebug                # local testing only, never to testers
@@ -115,36 +115,42 @@ Outputs are in `app/build/outputs/apk/<type>/`, as `app-universal-*`, `app-arm64
 |---|---|---|---|---|
 | 1 (13 Dec) | release `385a6bdd…` | 48 | 3 | 12 |
 | 2 (13 Dec, after the fixes below) | universal release `869354fc…` | 49 | 3 | 11 |
-| 3 (to run) | 5.0.21 universal release `7ba0f318…` (minSdk 24, modules) | n/a | expected 3 | expected about 11 (Janus gone; dynamic code loading and `NxInstallActivity` likely added) |
+| 3 (14 Dec, 5.0.21 merge) | 5.0.21 universal release `16697c08…` (minSdk 24, v2+v3, modules) | 45 | 3 | 15 |
 
-Scan 2 removed the `ProfileInstallReceiver` Medium and the APKiD "Resources Confusion" flag. The minSdk 24 build should clear the Janus Medium. The minSdk High will likely stay, now naming Android 7.0, because MobSF flags anything below API 29. Re-scan it and record the result in this table.
+Scan 2 removed the `ProfileInstallReceiver` Medium and the APKiD "Resources Confusion" flag. Scan 3 confirmed the Janus Medium is gone (v1 off, 0 certificate warnings). The minSdk High stays, now naming Android 7.0, because MobSF flags anything below API 29. The score fell 49 to 45 and Mediums rose 11 to 15 because the 5.0.21 merge added five exported components (`MainActivity` now counted, three launcher aliases, `NxInstallActivity`), all by design (B5). No new finding is in app logic, and MobSF raised no dynamic-code-loading finding for `ModuleLoader`.
 
-Most of what remains sits inside the bundled libraries (jcifs-ng, SMBJ, libVLC, BouncyCastle), which the app can't change, or is a false positive. Obfuscated class names below were resolved with `mapping.txt` from the same build.
+Most of what remains sits inside the bundled libraries (jcifs-ng, SMBJ, libVLC, BouncyCastle), which the app can't change, or is a false positive. Obfuscated class names below were resolved with `mapping.txt` from the build each scan used (scan 2 names for 5.0.6, scan 3 names for 5.0.21; R8 renames classes between builds).
 
 | MobSF finding | Severity | Verdict | Action |
 |---|---|---|---|
-| minSdk 23: installable on unpatched Android 6 | High | Real (policy) | **Reduced 14 Dec:** `minSdk 24` drops Android 6. MobSF flags anything below 29, so expect the finding to remain. Residual R12 |
+| minSdk 23: installable on unpatched Android 6 | High | Real (policy) | **Reduced 14 Dec:** `minSdk 24` drops Android 6. MobSF flags anything below 29, so the finding remains (scan 3 confirmed). Residual R12 |
 | Weak hash / weak encryption in `jcifs/util/Crypto`, `jcifs/pac/kerberos` | High | Protocol-mandated | NTLM/SMB *require* MD4, HMAC-MD5 and RC4; library code. Residual R13 |
 | arm64 `libc++_shared.so`: no stack canary | High | Library (NDK prebuilt from libVLC AAR) | Can't be rebuilt here. Its debug symbols are stripped. Residual R14 |
 | Janus (v1 signature) | Medium | Real while v1 was on | **Fixed 14 Dec:** v1 signing off with minSdk 24 |
 | `OpenWithActivity` exported | Medium | By design | Trampoline (B5); bad-input checks in A4 |
+| `MainActivity`, `LauncherDefault`, `LauncherShuriken`, `LauncherCloud` exported (scan 3) | Medium | By design | Launcher entry points; the aliases are the selectable app icons (`ThemeLauncher`). No extras are trusted (B5) |
+| `NxInstallActivity` exported and BROWSABLE (scan 3) | Medium | By design | Opens `.nx` files; every package is signature-checked and non-official keys need explicit consent (A7). Bad-input checks in A4 |
 | `ProfileInstallReceiver` exported (DUMP) | Medium | Library | **Fixed:** removed from the manifest |
 | Trusts system certificates | Medium | Expected | Residual R7 |
 | External storage read/write | Medium | By design | Residual R1 / R9 |
-| Temp files (`createTempFile`) | Medium | False positive | Both are in the app-private cache (`ApkIconLoader`, `ThumbnailLoader`) |
+| Temp files (`createTempFile`) | Medium | False positive | Both are in the app-private cache (`ApkIconLoader`, `ThumbnailLoader`; scan 3 `s0/i`, `s0/S3`) |
 | Insecure random | Medium | Library | `java.util.Random` in SMBJ/jcifs config, not used for keys; app secrets use Keystore |
 | MD5 / SHA-1 (jcifs PAC) | Medium | Library | Kerberos PAC verification; app code has none (thumbnail key moved to SHA-256) |
-| IP address disclosure | Medium | False positive | Protocol constants in jcifs/SMBJ; in app code (`s0/D2` = `SecUtil`) only `"0.0.0.0"` |
-| Hardcoded secrets / "private key" strings | Medium | False positive | PEM headers (libssh2 in libVLC, SMBJ), BouncyCastle elliptic-curve and DH constants, UI strings ("Username", "Password", "(guest)"). No real key is in the APK |
+| IP address disclosure | Medium | False positive | Protocol constants in jcifs/SMBJ; in app code (`s0/D2` = `SecUtil`, scan 3 `s0/U2`) only `"0.0.0.0"` |
+| Hardcoded secrets / "private key" strings | Medium | False positive | PEM headers (libssh2 in libVLC, SMBJ), BouncyCastle elliptic-curve and DH constants, UI strings ("Username", "Password", "(guest)"). Scan 3 adds `029233af…`, the SHA-256 *fingerprint* of the official module public key (pinned on purpose, A7). No real key is in the APK |
 | Native libs without FORTIFY | Medium | Library | libVLC/NDK prebuilts |
 | Abused permissions: `REQUEST_INSTALL_PACKAGES`, `MANAGE_EXTERNAL_STORAGE` | Info | By design | APK install from SMB shares and self-update; file manager. Residuals R1 and R2 |
 | APKiD "Manipulator: Resources Confusion" | n/a | Build artefact | **Fixed:** resource path shortening off (`android.enableResourceOptimizations=false`) |
-| APKiD "Anti-VM: Build.FINGERPRINT", "anti_hook" in libvlc.so | Info | Library | androidx/libVLC device checks, not anti-analysis |
+| APKiD "Anti-VM: Build.FINGERPRINT" (scan 3 adds `Build.MANUFACTURER`), "anti_hook" in libvlc.so | Info | Library | androidx/libVLC device checks, not anti-analysis |
+| Permissions `USE_BIOMETRIC`, `USE_FINGERPRINT` (scan 3) | Info | Library | Merged from `androidx.biometric` for the Vault unlock; `USE_FINGERPRINT` is the deprecated pre-API 28 alias. See R15 |
 | Behaviour: location (`p004f/v`) | Info | False positive | AppCompat's automatic night-mode manager (`AppCompatDelegateImpl$AutoBatteryNightModeManager`, `TwilightManager`). No location permission is held |
 | Behaviour: SMS inbox, hide app icon (`S/b`, `S/g`) | Info | False positive | androidx ProfileInstaller (`DeviceProfileWriter`, `ProfileInstallerInitializer`) |
+| Behaviour: hide app icon (`s0/O3`, scan 3) | Info | By design | `ThemeLauncher` enables one launcher alias and disables the others when the user picks an icon theme. The app always keeps exactly one launcher entry |
+| Behaviour: WiFi info, network ID, IP address (`s0/I1`, scan 3) | Info | By design | `HostBridge.networkState` reads the device's own LAN address so the SMB server module can bind to it (A7) |
+| Behaviour: compressed bitmap to JSON (`s0/S0`, scan 3) | Info | False positive | Generic rule on `FileCopier`; no bitmap is serialised to JSON |
 | Behaviour: SMS/call log/calendar queries (`s0/G0`, `s0/R0`) | Info | False positive | Generic `ContentResolver` rule on `DataWipe` and `FileCopier`, which query MediaStore. No SMS, call-log or calendar permission is held |
 | Behaviour: write file after Base64 decoding (`s0/R0`) | Info | Known | `DataWipe.decodeBase64` parses the user's own settings file; R8 merged it into this class. `SecretStore` uses Base64 only for its own encrypted values |
-| Clipboard (`s0/G0`) | Info | Known | `DataWipe` diagnostics clip, marked sensitive (API 33+) |
+| Clipboard (`s0/G0`; scan 3 `s0/H0`) | Info | Known | `DataWipe` diagnostics clip, marked sensitive (API 33+) |
 | Logging | Info | Known | `Log.v/d/i` stripped; remaining `w/e` are redacted (R10) |
 
 ### A7. Merged 5.0.21 module system: security notes
@@ -155,8 +161,10 @@ Neel's 5.0.21 adds `.nx` modules: zip packages with `manifest.json`, `classes.de
 |---|---|---|
 | Code loading | `DexClassLoader` per module; the file is copied to `files/modules/<id>.nx` (app-private) and made read-only (Android 14 rule) | `ModuleLoader` |
 | Integrity | Signature and contract version checked on install **and every load**; 64 MB cap; author key fingerprint pinned per module id, so an update signed by another key is refused | `NxPackage.parseAndVerify`, `ModuleLoader.install` |
+| Entry boundaries (fixed 14 Dec) | The v1 signature covers the entries joined end to end, without names or lengths, so bytes could be moved from one entry to the next (or an asset renamed) and still verify. **Fixed in two layers:** (1) every package is shape-checked: dex size and Adler-32 match the header, each PNG ends exactly at `IEND`, each JPEG at EOI, and the manifest is one JSON object; (2) optional **signature v2** (`signature-v2.bin`) signs each entry's name, length and SHA-256. When v2 is present it decides; `"signing": 2` in the manifest makes it mandatory, so stripping it is refused. Covered by 6 new unit tests (`NxPackageTest`). What v1 packages still allow is relabelling one whole signed image into a neighbouring empty slot (icon to banner, or an asset renamed without changing the sort order), a cosmetic change (R17) | `NxPackage`, `tools/nx-sign-v2.sh` |
 | Trust | Official modules match one pinned fingerprint (`029233af…`). Any other valid signature installs as a **community module** after a warning ("runs code inside NexPlayer") | `ModuleLoader.OFFICIAL_FINGERPRINT`, `ModulesActivity`, `NxInstallActivity` |
-| Module "permissions" | Declared in the manifest and shown to the user, but **not enforced**: module code runs in the app's process with all of its permissions and data | `HostBridge` |
+| Module "permissions" | Declared in the manifest and shown to the user, but **not enforced**: module code runs in the app's process with all of its permissions and data. The ModuleKit docs and `MODULE_BOUNDARY.md` now say so plainly (contract, not a sandbox) instead of calling modules "isolated" | `HostBridge` |
+| Official modules checked (14 Dec) | `vault-1.0.3.nx` (`57bc4a24…`) and `nexplayer-theme-1.0.3.nx` (`c0fe93c0…`) from the public NexPlayerModules repo: signature valid, key fingerprint `029233af…` (official), shapes pass. The ModuleKit repo holds no private keys in any commit | NexPlayerModules, NexplayerModuleDevelopmentKit |
 | New exported entry | `NxInstallActivity` takes `.nx` files by VIEW (`content`/`file`, `BROWSABLE`) and SEND. It only shows the verified module; installing needs a tap, and nothing installs while the Modules tab is off | manifest |
 | Launcher aliases | `LauncherDefault`/`Shuriken`/`Cloud` aliases of `MainActivity` (exported, launcher only) so themes can switch the icon | manifest, `ThemeLauncher` |
 | Vault | Per-file AES-256 key wrapped by a Keystore key; AES-GCM chunks with index-bound AAD. Playback decrypts through a loopback server on `127.0.0.1`, random port, 128-bit token in the path | `modules-src/vault` |
@@ -164,7 +172,7 @@ Neel's 5.0.21 adds `.nx` modules: zip packages with `manifest.json`, `classes.de
 | SMB server module | SMB2 server on port 1445, bound only to the Wi-Fi LAN address (never `0.0.0.0` or mobile data); rejects peers outside the subnet before any protocol bytes; connection cap; **read-only by default** | `modules-src/smbserver` |
 | R8 | The module contract (`ModuleHost`, its nested types, `NexModule`) and host-side implementations are kept whole; otherwise modules can't link against the obfuscated APK | `proguard-rules.pro` |
 
-Expect MobSF to add a **dynamic code loading** finding (`DexClassLoader`) and the new exported activity. Both are by design; see R15 and R16.
+MobSF scan 3 flagged the new exported activities but raised no dynamic code loading finding. Both are by design; see R15 and R16.
 
 ---
 
@@ -250,7 +258,8 @@ Please don't report these as new findings unless you can show impact beyond what
 | R13 | Weak algorithms inside jcifs (MD4, RC4, HMAC-MD5, DES) | Required by NTLM/SMB; plain-text passwords are disabled; SMB2/3 by default | n/a |
 | R14 | Prebuilt native libs (libVLC, NDK libc++) lack a canary or FORTIFY in places | Upstream builds; not rebuilt by us | libVLC itself has canary, full RELRO, NX and PIE |
 | R15 | Vault unlock isn't cryptographically bound to biometrics (event-only `BiometricPrompt`, `BIOMETRIC_WEAK`) | Works on devices with only Class 2 biometrics | Vault data is still AES-GCM under a Keystore key; bypass needs a rooted/instrumented device. Fix candidate: Class 3 + `CryptoObject` with an auth-bound key |
-| R16 | Dynamic code loading of `.nx` modules, including community modules | The module system is a product feature | Signed packages, verified on every load, key pinned per module, private read-only storage, warning before any non-official install. Module permissions are advisory only |
+| R16 | Dynamic code loading of `.nx` modules, including community modules | The module system is a product feature | Signed packages, verified on every load, key pinned per module, private read-only storage, warning before any non-official install. Module permissions are advisory only: modules run in the app's process, which the kit docs now state |
+| R17 | Official modules are still v1-signed | 5.0.21 hosts refuse the new `signature-v2.bin` entry, and the official signing key is held outside this repo | Shape checks pin every entry's byte boundaries; the remaining v1 gap is relabelling a whole signed image (icon to an empty banner slot, or an order-preserving asset rename): cosmetic. Fix: re-pack official modules with `NX_SIGN_V2=1` and `"signing": 2` once the v2-capable host ships |
 
 ### B7. Contacts and reporting
 

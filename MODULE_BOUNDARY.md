@@ -1,8 +1,11 @@
 # NexPlayer Module Boundary (.nx, implemented 5.0.9-test)
 
 Modules load separately as `.nx` files. Main player code without
-the module section stays intact; modules are isolated and contact
-the main app only through the contract.
+the module section stays intact; modules contact the main app
+only through the contract. That boundary is a contract, not a
+sandbox: a module runs in the app's process with its permissions
+(VAPT residual R16), which is why non-official keys get the
+community warning screen.
 
 ## .nx package
 Zip with: `manifest.json`, `classes.dex`, optional
@@ -10,7 +13,14 @@ Zip with: `manifest.json`, `classes.dex`, optional
 key), `signature.bin` (SHA256withRSA over
 manifest+dex+icon+banner; artwork-free packages keep the
 legacy manifest+dex signature so installed modules still
-verify). Manifest may declare `"accent": "#RRGGBB"`. Artwork
+verify). Optional `signature-v2.bin` (Dec 2026) signs every
+entry's name, length and SHA-256; when present it decides, and
+`"signing": 2` in the manifest makes it mandatory. All packages
+are also shape-checked (dex size/checksum, PNG ends at IEND,
+JPEG at EOI, manifest is one object) so v1's unnamed byte stream
+cannot have bytes moved between entries. Pack scripts add v2
+with NX_SIGN_V2=1 (`tools/nx-sign-v2.sh`); 5.0.21 and older
+hosts refuse such packages. Manifest may declare `"accent": "#RRGGBB"`. Artwork
 is PNG-validated (icon <=512KiB/1024px, banner <=2MiB/2048px)
 and signed, so the header image shown is author-approved.
 Modules page cards: round module image header, name/version/
