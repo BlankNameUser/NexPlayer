@@ -16,6 +16,7 @@ public class ModulesActivity extends ThemedActivity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_modules);
+        SecUtil.guardSensitiveWindow(getWindow());
         BottomNav.attach(this, BottomNav.MODULES);
         buildManagement();
     }

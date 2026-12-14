@@ -1,0 +1,238 @@
+# NexPlayer 5.0.6: VAPT readiness and tester handoff
+
+Date: 13 Dec 2026, updated 14 Dec (minSdk 24) · Branch: `feature` · App: `neel.nex.player` 5.0.6 (versionCode 61)
+
+This document has two parts:
+
+- **Part A** is for us: what was hardened, how to build, and the checks before handing over.
+- **Part B** is the handoff note for the VAPT vendor.
+
+Standard used: [OWASP MASVS](https://mas.owasp.org/MASVS/) control groups (STORAGE, CRYPTO, AUTH, NETWORK, PLATFORM, CODE, RESILIENCE). Use the [OWASP MAS Checklist](https://mas.owasp.org/checklists/), which links each requirement to its [MASTG](https://mas.owasp.org/MASTG/) test. Platform risks follow [Android's security risk catalogue](https://developer.android.com/privacy-and-security/risks).
+
+---
+
+## Part A: Readiness (internal)
+
+### A1. Build lock-down (done)
+
+| Item | Setting | Where |
+|---|---|---|
+| Not debuggable | `debuggable false` on `release` and `vapt` | `app/build.gradle` |
+| Shrink and obfuscate | `minifyEnabled true`, `shrinkResources true`. App code is obfuscated; libVLC (JNI), jcifs-ng, SMBJ, BouncyCastle and Tink are kept whole | `app/build.gradle`, `app/proguard-rules.pro` |
+| Logs stripped | `Log.v/d/i` removed by R8. `Log.w/e` stay but go through `SecUtil.redact`/`NexLog` | `proguard-rules.pro` |
+| Cleartext blocked | `usesCleartextTraffic="false"` plus a network security config with `cleartextTrafficPermitted="false"` | manifest, `res/xml/network_security_config.xml` |
+| Only system CAs trusted (release) | `<certificates src="system"/>` only | same |
+| Backups off | `allowBackup="false"`. Exclusion rules kept for Android 12+ device-to-device transfer, now also excluding `subtitle_module.xml` | manifest, `res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml` |
+| Exported components | Only `MainActivity` (launcher) and `OpenWithActivity` (Open-with trampoline). Every other activity, service and provider is `exported="false"`; the library `ProfileInstallReceiver` is removed (`tools:node="remove"`) | manifest |
+| No secrets in code | Searched: no API keys, passwords or server IPs. The OpenSubtitles key is entered by the user and sealed with the Keystore | n/a |
+| SDK levels | `targetSdk 34`, `minSdk 24` (raised from 23 on 14 Dec: Android 6 gets no security updates) | `app/build.gradle` |
+| Signing | v2 + v3 only. v1 is off (`enableV1Signing false`) because every Android 7+ device verifies v2, so there's no Janus exposure | `app/build.gradle` |
+
+### A2. Code fixes made for VAPT (this round)
+
+| # | MASVS | Fix | Files |
+|---|---|---|---|
+| 1 | PLATFORM | **Tapjacking:** touches are dropped while another app's overlay covers a screen or dialog where a password or API key is typed (`filterTouchesWhenObscured`) | `SecUtil.guardSensitiveWindow`, `SmbSetupActivity`, `ModulesActivity`, `FileOps` (sign-in dialog), `BrowserAutoplayChunk` (sign-in dialog) |
+| 2 | STORAGE | **Screenshots of credential screens:** `FLAG_SECURE` on those same windows in release/vapt builds. Debug builds still allow screenshots for testing | same |
+| 3 | CODE | **Subtitle download limits:** link must be HTTPS; download capped at 10 MB; zip extraction capped at 10 MB and 200 entries (zip-bomb guard). Zip entry names are never used as paths (zip-slip safe) | `SubtitleModuleApi` |
+| 4 | CRYPTO | **Weak hash:** thumbnail cache names use SHA-256 instead of MD5 (scanners flag MD5) | `ThumbnailLoader.diskFileName` |
+| 5 | STORAGE | **Backup:** subtitle module prefs (sealed API key, username) excluded from backup and transfer | backup rules |
+| 6 | NETWORK | **Testing build:** a `vapt` build type that trusts user CAs so testers can proxy HTTPS | `app/src/vapt/res/xml/network_security_config.xml` |
+
+Guard tests: `VaptHardeningTest` (9 tests). The full unit suite passes: 99 tests.
+
+Already in place from 5.0.2 (Neel's security set), worth pointing testers at:
+- **Saved logins:** AES-256-GCM, key held in the Android Keystore (`SecretStore`), never stored in plain text.
+- **Home-network gate:** a saved login is only sent automatically on the same network it was saved on (gateway IP and MAC).
+- **Open-with trampoline:** strips every internal extra before forwarding.
+- **Updates:** the downloaded APK is checked to be the same package with the same signer before install, and checked again when you tap Install.
+- **Copying:** path traversal and symlinks are blocked.
+- **Diagnostics:** kept private and redacted; the clipboard copy is marked sensitive.
+
+### A3. APK size (done)
+
+| APK | Before | After |
+|---|---|---|
+| Universal release | 48.0 MB | **45.0 MB** |
+| arm64-v8a release (most phones) | n/a | **25.3 MB** |
+| armeabi-v7a release (older 32-bit phones) | n/a | **24.4 MB** |
+
+- **What takes the space:** about 85% of the APK is libVLC (one ~20 MB compressed copy per CPU type). It's already compressed (`extractNativeLibs="true"`).
+- **What was done:** debug symbols stripped from the bundled `libc++_shared.so` (arm64 9.2 MB to 1.25 MB, via `ndkVersion`), ABI splits (one APK per CPU type, plus the universal one), and removing the unused BouncyCastle Picnic tables (~1.2 MB) and build metadata.
+- **What's left:** BouncyCastle is kept whole (~1.5 MB of dex) because the SMB stacks load it by name. Trimming it would need device testing of every SMB path.
+
+### A4. Before handover (to do)
+
+1. **Device check on the `vapt` APK** (it's minified, so it catches R8 problems the debug APK can't):
+   - local and SMB browsing, video and audio playback, copy both ways, Open-with, subtitle download, the update check.
+   - SMB1 toggle off: playback never falls back to SMB1.
+   - Open-with: a crafted intent with `smb_pass` extras is stripped.
+   - Update: an APK signed by someone else is refused.
+   - Sign-in dialog: a screenshot shows black (FLAG_SECURE) on the release/vapt build.
+   - Open-with with bad input: a `file://` path with `../`, a `content://` URI of another app's private provider, a non-media MIME type. Each must fail cleanly (no crash, no read outside what the URI grants).
+   - Install check: the APK refuses to install on an Android 6 device or emulator (minSdk 24).
+2. **Signing (done 13 Dec):** `release-signing.properties` + `release.keystore` sit in the project root (git-ignored). Release and vapt APKs verify with v2+v3 signatures (v1 dropped on 14 Dec with minSdk 24); signer `CN=NexPlayer, O=NexPlayer, C=BD`, cert SHA-256 `24659378…56bb8fda`, the same key as the shipped app (see `PHONE_FINAL_BUILD.md`).
+3. **Scan:**
+   - [MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) on the signed universal release APK.
+   - `aapt2 dump xmltree <apk> --file AndroidManifest.xml` to confirm the final manifest.
+   - OWASP Dependency-Check (or `./gradlew dependencyUpdates`) on the dependencies below.
+4. **Freeze:** tag the commit (e.g. `v5.0.6-vapt`) and archive `app/build/outputs/mapping/release/mapping.txt` privately with it.
+5. **Ask the vendor for their intake checklist** before building the final pair. Some want non-obfuscated builds or a rooted device, which changes Part B.
+
+Dependencies to check for CVEs:
+
+| Library | Version | Note |
+|---|---|---|
+| `org.videolan.android:libvlc-all` | 3.6.5 | media parsing is the largest attack surface |
+| `eu.agno3.jcifs:jcifs-ng` | 2.1.10 | SMB browse/login |
+| `com.hierynomus:smbj` | 0.14.0 | SMB copy engine (pulls BouncyCastle) |
+| `androidx.security:security-crypto` | 1.1.0-alpha06 | alpha; read-only legacy import |
+| `androidx.appcompat` 1.7.0, `core` 1.13.0, `media` 1.7.0, `recyclerview` 1.3.2 | n/a | n/a |
+
+### A5. Builds
+
+```
+./gradlew testDebugUnitTest            # 99 unit tests
+./gradlew assembleRelease              # what users get (needs the release key to sign)
+./gradlew assembleVapt                 # testing build: same code, trusts user CAs
+./gradlew assembleDebug                # local testing only, never to testers
+```
+
+Outputs are in `app/build/outputs/apk/<type>/`, as `app-universal-*`, `app-arm64-v8a-*` and `app-armeabi-v7a-*`. With `release-signing.properties` in the project root (or one level up), `release` and `vapt` are signed with the release key (v2+v3). Without it, `vapt` uses the debug key and `release` comes out unsigned.
+
+### A6. MobSF 4.7.2 scans: triage
+
+| Scan | APK | Score | High | Medium |
+|---|---|---|---|---|
+| 1 (13 Dec) | release `385a6bdd…` | 48 | 3 | 12 |
+| 2 (13 Dec, after the fixes below) | universal release `869354fc…` | 49 | 3 | 11 |
+| 3 (to run) | universal release `9cac203d…` (minSdk 24) | expected slightly higher | expected 3 | expected 10 |
+
+Scan 2 removed the `ProfileInstallReceiver` Medium and the APKiD "Resources Confusion" flag. The minSdk 24 build should clear the Janus Medium. The minSdk High will likely stay, now naming Android 7.0, because MobSF flags anything below API 29. Re-scan it and record the result in this table.
+
+Most of what remains sits inside the bundled libraries (jcifs-ng, SMBJ, libVLC, BouncyCastle), which the app can't change, or is a false positive. Obfuscated class names below were resolved with `mapping.txt` from the same build.
+
+| MobSF finding | Severity | Verdict | Action |
+|---|---|---|---|
+| minSdk 23: installable on unpatched Android 6 | High | Real (policy) | **Reduced 14 Dec:** `minSdk 24` drops Android 6. MobSF flags anything below 29, so expect the finding to remain. Residual R12 |
+| Weak hash / weak encryption in `jcifs/util/Crypto`, `jcifs/pac/kerberos` | High | Protocol-mandated | NTLM/SMB *require* MD4, HMAC-MD5 and RC4; library code. Residual R13 |
+| arm64 `libc++_shared.so`: no stack canary | High | Library (NDK prebuilt from libVLC AAR) | Can't be rebuilt here. Its debug symbols are stripped. Residual R14 |
+| Janus (v1 signature) | Medium | Real while v1 was on | **Fixed 14 Dec:** v1 signing off with minSdk 24 |
+| `OpenWithActivity` exported | Medium | By design | Trampoline (B5); bad-input checks in A4 |
+| `ProfileInstallReceiver` exported (DUMP) | Medium | Library | **Fixed:** removed from the manifest |
+| Trusts system certificates | Medium | Expected | Residual R7 |
+| External storage read/write | Medium | By design | Residual R1 / R9 |
+| Temp files (`createTempFile`) | Medium | False positive | Both are in the app-private cache (`ApkIconLoader`, `ThumbnailLoader`) |
+| Insecure random | Medium | Library | `java.util.Random` in SMBJ/jcifs config, not used for keys; app secrets use Keystore |
+| MD5 / SHA-1 (jcifs PAC) | Medium | Library | Kerberos PAC verification; app code has none (thumbnail key moved to SHA-256) |
+| IP address disclosure | Medium | False positive | Protocol constants in jcifs/SMBJ; in app code (`s0/D2` = `SecUtil`) only `"0.0.0.0"` |
+| Hardcoded secrets / "private key" strings | Medium | False positive | PEM headers (libssh2 in libVLC, SMBJ), BouncyCastle elliptic-curve and DH constants, UI strings ("Username", "Password", "(guest)"). No real key is in the APK |
+| Native libs without FORTIFY | Medium | Library | libVLC/NDK prebuilts |
+| Abused permissions: `REQUEST_INSTALL_PACKAGES`, `MANAGE_EXTERNAL_STORAGE` | Info | By design | APK install from SMB shares and self-update; file manager. Residuals R1 and R2 |
+| APKiD "Manipulator: Resources Confusion" | n/a | Build artefact | **Fixed:** resource path shortening off (`android.enableResourceOptimizations=false`) |
+| APKiD "Anti-VM: Build.FINGERPRINT", "anti_hook" in libvlc.so | Info | Library | androidx/libVLC device checks, not anti-analysis |
+| Behaviour: location (`p004f/v`) | Info | False positive | AppCompat's automatic night-mode manager (`AppCompatDelegateImpl$AutoBatteryNightModeManager`, `TwilightManager`). No location permission is held |
+| Behaviour: SMS inbox, hide app icon (`S/b`, `S/g`) | Info | False positive | androidx ProfileInstaller (`DeviceProfileWriter`, `ProfileInstallerInitializer`) |
+| Behaviour: SMS/call log/calendar queries (`s0/G0`, `s0/R0`) | Info | False positive | Generic `ContentResolver` rule on `DataWipe` and `FileCopier`, which query MediaStore. No SMS, call-log or calendar permission is held |
+| Behaviour: write file after Base64 decoding (`s0/R0`) | Info | Known | `DataWipe.decodeBase64` parses the user's own settings file; R8 merged it into this class. `SecretStore` uses Base64 only for its own encrypted values |
+| Clipboard (`s0/G0`) | Info | Known | `DataWipe` diagnostics clip, marked sensitive (API 33+) |
+| Logging | Info | Known | `Log.v/d/i` stripped; remaining `w/e` are redacted (R10) |
+
+---
+
+## Part B: Handoff note (for the VAPT vendor)
+
+### B1. Builds supplied
+
+| Build | File | Purpose | SHA-256 |
+|---|---|---|---|
+| Release | `nexplayer-5.0.6-universal-release.apk` | Exactly what users get: obfuscated, system CAs only | `9cac203d82de99395e9f9aca4f80740ce890f5eea5645f2032490f8c6fcc5418` (14 Dec build, minSdk 24, v2+v3; recompute at freeze) |
+| Testing | `nexplayer-5.0.6-universal-vapt.apk` | Same code; also trusts user-installed CAs for HTTPS interception | `7d20f2bda0ff61d522b2778b9636c50af76421f668eb1d1f10c2b6ebfb4387cc` (14 Dec build, minSdk 24, v2+v3; recompute at freeze) |
+
+- **Package and version:** `neel.nex.player`, 5.0.6 (versionCode 61).
+- **Android support:** Android 7.0 (API 24) to Android 14 (API 34, the target). ARM devices only (arm64-v8a, armeabi-v7a).
+- **Format:** universal APKs, for direct install.
+
+### B2. Scope: features
+
+- **Local media:** browse internal storage and USB, play video/audio (libVLC), Home (Continue watching, Favourites, Recently added).
+- **SMB network shares:**
+  - discovery, sign-in (saved logins), browse, stream playback
+  - copy both ways (JCIFS + SMBJ), rename, move, delete
+  - install APKs found on a share
+- **Open with:** other apps hand a `content://` or `file://` media URI to `OpenWithActivity`.
+- **Updates:** a daily GitHub release check, download, signer-verified install.
+- **Subtitle Downloader module:** OpenSubtitles search and download with the user's own API key.
+- **Diagnostics:** save or share a debug log (redacted).
+
+**Out of scope:** the GitHub and OpenSubtitles servers themselves, and the user's SMB server.
+
+### B3. Test environment we provide
+
+- **SMB test server:** a test SMB share or NAS (SMB2/3; SMB1 available on request) with **test credentials only**, plus sample media, subtitles and an APK. *Fill in host and credentials when shared; never production credentials.*
+- **OpenSubtitles:** a test API key, or the tester's own free key.
+
+### B4. Data flow summary
+
+| Data | Stored where | Protection | Sent where, when |
+|---|---|---|---|
+| SMB passwords | `nexplayer_logins.xml` (app-private) | AES-256-GCM, key in Android Keystore; excluded from backup | Only to the SMB server it was saved for: on a user tap, or automatically only on the same network (gateway IP and MAC) it was saved on. NTLM only; plain-text passwords disabled |
+| SMB usernames, server list, history, favourites, track memory | `nexplayer.xml` (app-private) | excluded from backup | not sent |
+| OpenSubtitles API key, password, token | `subtitle_module.xml` (app-private) | sealed (encrypted) values; excluded from backup | `api.opensubtitles.com` over HTTPS |
+| Downloaded subtitles | app-private files dir | n/a | n/a |
+| Thumbnails | app cache, named by hash + host tag | wiped when the host is forgotten | n/a |
+| Diagnostics, debug log | app-private files dir | credentials redacted | only when the user taps Save (to Downloads) or Share |
+| Update check | n/a | n/a | `api.github.com` (HTTPS, no auth), once a day |
+
+**Network:**
+- HTTPS only (cleartext is blocked by the network security config).
+- SMB on TCP 445 and NetBIOS 137/139 on the LAN.
+- SMB signing is set by the "Smart Sign" mode: browse and login are always signed, bulk copy uses the fast unsigned SMB 2.1 path. "Sign On" signs everything.
+
+### B5. Exported components
+
+| Component | Exported | Guard |
+|---|---|---|
+| `MainActivity` | yes | launcher only |
+| `OpenWithActivity` | yes | accepts `ACTION_VIEW` `content`/`file` URIs with video/audio types only; forwards only the URI, type and read grant; strips all extras |
+| everything else | no | n/a |
+
+FileProvider `neel.nex.player.fileprovider` isn't exported. Access is only through per-URI grants on intents the user starts.
+
+### B6. Accepted residuals (known, with reasons)
+
+Please don't report these as new findings unless you can show impact beyond what's described here.
+
+| # | Item | Why it stays | Mitigation / user-facing warning |
+|---|---|---|---|
+| R1 | `MANAGE_EXTERNAL_STORAGE` (All files access) | A file manager and player for every folder, USB included, and copying anywhere | The user chooses on the Permissions screen: All files, media only (`READ_MEDIA_*`), network only, or none; All files is asked for only when picked |
+| R2 | `REQUEST_INSTALL_PACKAGES` | Installing APKs found on SMB shares, and self-update | Android's own installer always confirms; updates are checked for the same package and signer. An APK of a *different* package from an SMB share installs like any sideloaded app, so a share someone else controls can offer one; the user still sees and confirms the system install screen |
+| R3 | FileProvider `root-path storage/` and `external-path .` | Share any file or folder the user picks, on internal storage or USB/SD (volume names aren't known ahead) | Provider not exported; only per-URI grants from a user action |
+| R4 | SMB1 available | Old routers and NAS boxes only speak SMB1 | Off by default since 3.4 ("Prefer SMB 1", noted "For old servers"); playback never retries SMB1 when it's off |
+| R5 | "Smart Sign": unsigned bulk copy | Copy speed on the LAN | User can pick "Sign On"; login and browse are always signed |
+| R6 | No root/emulator detection, no anti-tamper | Offline media player with no server-side account or payments; MASVS-RESILIENCE isn't in scope for this risk profile | Secrets are Keystore-backed, so a cloned app can't read saved logins |
+| R7 | No certificate pinning (GitHub, OpenSubtitles) | Third-party hosts rotate certificates; pinning would break updates | HTTPS + system CAs only; the update APK is signer-verified on the device anyway |
+| R8 | Task hijacking (StrandHogg): no `taskAffinity=""` | Setting it changes notification and back-stack behaviour (duplicate tasks). The OS fix landed in Android 9+ for variant 1 (see [Android guidance](https://developer.android.com/privacy-and-security/risks/strandhogg)) | Only 2 exported activities; credential screens are guarded against overlays (A2 #1) |
+| R9 | Debug log can be saved to public Downloads | Support diagnostics | User action only; every credential form is redacted |
+| R10 | `Log.w`/`Log.e` remain in release | Field diagnostics | Messages go through credential redaction |
+| R11 | Screenshots allowed outside credential screens | It's a media player; users screenshot frames | FLAG_SECURE on credential windows only |
+| R12 | minSdk 24 (Android 7), not 29 | Android 7 to 9 phones and TV boxes are still in use | Android 6 dropped and v1 signing off (14 Dec), so Janus no longer applies. MobSF's "use API 29" advice is accepted as residual |
+| R13 | Weak algorithms inside jcifs (MD4, RC4, HMAC-MD5, DES) | Required by NTLM/SMB; plain-text passwords are disabled; SMB2/3 by default | n/a |
+| R14 | Prebuilt native libs (libVLC, NDK libc++) lack a canary or FORTIFY in places | Upstream builds; not rebuilt by us | libVLC itself has canary, full RELRO, NX and PIE |
+
+### B7. Contacts and reporting
+
+- **Reporting:** map each finding to the exact build (versionCode 61, SHA-256 above). Stack traces from the obfuscated build are decoded with our private `mapping.txt`.
+- **Contacts:** *fill in*.
+
+---
+
+### Sources
+
+- [OWASP MASVS](https://mas.owasp.org/MASVS/), [MAS Checklist](https://mas.owasp.org/checklists/), [MASTG](https://mas.owasp.org/MASTG/)
+- [OWASP Mobile Security Testing Guide (wiki)](https://wiki.owasp.org/index.php/OWASP_Mobile_Security_Testing_Guide)
+- [Android: security risks catalogue](https://developer.android.com/privacy-and-security/risks)
+- [Android: StrandHogg / task affinity](https://developer.android.com/privacy-and-security/risks/strandhogg)
+- [HackTricks: Android task hijacking](https://desecurity.github.io/hacktricks/mobile-pentesting/android-app-pentesting/android-task-hijacking.html)
+- [Strobes: OWASP MASVS testing checklist](https://strobes.co/blog/mobile-app-penetration-testing-checklist-owasp-masvs)
+- [NowSecure: common mobile AppSec mistakes](https://nowsecure.com/wp-content/uploads/2024/04/NowSecureMobileAppSecMistakes.pdf)

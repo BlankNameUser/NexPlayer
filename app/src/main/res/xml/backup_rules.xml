@@ -9,6 +9,7 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="nexplayer_secure.xml" />
     <exclude domain="sharedpref" path="nexplayer_logins.xml" />
+    <exclude domain="sharedpref" path="subtitle_module.xml" />
     <exclude domain="sharedpref" path="nexplayer.xml" />
     <exclude domain="root" path="app_keystore/" />
     <exclude domain="file" path="diagnostics/" />

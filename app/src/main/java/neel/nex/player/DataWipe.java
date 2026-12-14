@@ -66,7 +66,7 @@ final class DataWipe {
     private DataWipe() {}
 
     /** Matches one stored key (URI, host field, …). Own interface:
-     *  java.util.function needs API 24, minSdk is 23. */
+     *  written when minSdk was 23 (java.util.function needs 24). */
     interface KeyMatcher { boolean matches(String key); }
 
     /** What a purge/clear actually removed — for honest UI feedback. */

@@ -297,7 +297,7 @@ final class ItemMenu {
         // The typed name is used exactly as typed — never trimmed
         // behind the user's back (leading spaces are legal; see
         // FileOps.validateName for the honest SMB trailing rule).
-        // java.util.function needs API 24; minSdk is 23.
+        // Own interface, written when minSdk was 23 (java.util.function needs 24).
         final String[][] attemptCreds = new String[1][];
         // Holder so the attempt can re-run itself after sign-in
         // (a lambda cannot reference its own variable).

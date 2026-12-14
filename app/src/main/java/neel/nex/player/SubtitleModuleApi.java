@@ -165,17 +165,22 @@ final class SubtitleModuleApi {
         String link = resp.optString("link");
         String name = resp.optString("file_name", r.fileName);
         if (link.isEmpty()) throw new ApiException(0, "No download link returned (quota?)");
-        HttpURLConnection c = (HttpURLConnection) new URL(link).openConnection();
+        URL url = new URL(link);
+        // VAPT: the link comes from the server; HTTPS only (the network
+        // security config also blocks cleartext).
+        if (!"https".equalsIgnoreCase(url.getProtocol()))
+            throw new ApiException(0, "Refused a non-HTTPS subtitle link");
+        HttpURLConnection c = (HttpURLConnection) url.openConnection();
+        c.setInstanceFollowRedirects(true);
         c.setConnectTimeout(15000); c.setReadTimeout(60000);
         c.setRequestProperty("User-Agent", UA);
         int code = c.getResponseCode();
         if (code < 200 || code >= 300) throw new ApiException(code, "Subtitle download failed (HTTP " + code + ")");
+        if (c.getContentLengthLong() > MAX_SUBTITLE_BYTES)
+            throw new ApiException(0, "Subtitle file is too large");
         byte[] bytes;
         try (InputStream in = c.getInputStream()) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[16384]; int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            bytes = out.toByteArray();
+            bytes = readCapped(in, MAX_SUBTITLE_BYTES);
         }
         if (bytes.length > 2 && bytes[0] == 'P' && bytes[1] == 'K') {
             bytes = unzipFirstSubtitle(bytes);
@@ -188,16 +193,37 @@ final class SubtitleModuleApi {
         return dest;
     }
 
-    private static byte[] unzipFirstSubtitle(byte[] zip) throws Exception {
-        ZipInputStream zis = new ZipInputStream(new java.io.ByteArrayInputStream(zip));
-        ZipEntry e;
-        while ((e = zis.getNextEntry()) != null) {
-            String n = e.getName().toLowerCase();
-            if (n.endsWith(".srt") || n.endsWith(".ass") || n.endsWith(".ssa") || n.endsWith(".vtt")) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[16384]; int len;
-                while ((len = zis.read(buf)) > 0) out.write(buf, 0, len);
-                return out.toByteArray();
+    /** VAPT: a subtitle is text; anything bigger than this is refused,
+     *  both as downloaded and after unzipping (zip-bomb guard). */
+    static final int MAX_SUBTITLE_BYTES = 10 * 1024 * 1024;
+    /** VAPT: an archive with more entries than this is refused. */
+    static final int MAX_ZIP_ENTRIES = 200;
+
+    /** Reads the stream into memory, failing once it passes max bytes. */
+    static byte[] readCapped(InputStream in, int max) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384]; int n;
+        while ((n = in.read(buf)) > 0) {
+            if (out.size() + n > max) throw new ApiException(0, "Subtitle file is too large");
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    static byte[] unzipFirstSubtitle(byte[] zip) throws Exception {
+        try (ZipInputStream zis = new ZipInputStream(new java.io.ByteArrayInputStream(zip))) {
+            ZipEntry e;
+            int entries = 0;
+            while ((e = zis.getNextEntry()) != null) {
+                if (++entries > MAX_ZIP_ENTRIES)
+                    throw new ApiException(0, "Subtitle archive has too many files");
+                if (e.isDirectory()) continue;
+                // Only the bytes are used (the name is rebuilt by
+                // safeName), so entry paths like "../x" cannot escape.
+                String n = e.getName().toLowerCase(java.util.Locale.US);
+                if (n.endsWith(".srt") || n.endsWith(".ass") || n.endsWith(".ssa") || n.endsWith(".vtt")) {
+                    return readCapped(zis, MAX_SUBTITLE_BYTES);
+                }
             }
         }
         throw new ApiException(0, "No subtitle file inside the downloaded archive");
