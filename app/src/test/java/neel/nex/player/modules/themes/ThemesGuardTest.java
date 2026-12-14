@@ -58,7 +58,7 @@ public class ThemesGuardTest {
                 + "\"author\":\"NexPlayer\",\"description\":\"d\","
                 + "\"permissions\":[\"theme\"]}";
         byte[] m = manifest.getBytes(StandardCharsets.UTF_8);
-        byte[] dex = new byte[200];
+        byte[] dex = neel.nex.player.modules.host.NxPackageTest.validDex(200);
         byte[] cloud = {1, 2, 3};
         Signature s = Signature.getInstance("SHA256withRSA");
         s.initSign(kp.getPrivate());

@@ -152,7 +152,7 @@ final class CopySheet {
 
     // ------------------------------------------------------- conflict
 
-    /** java.util.function.IntConsumer needs API 24; minSdk is 23. */
+    /** Own interface, written when minSdk was 23 (IntConsumer needs 24). */
     private interface Choice { void accept(int choice); }
 
     /** Conflict answers: 0 overwrite, 1 keep both, 2 skip (one file of

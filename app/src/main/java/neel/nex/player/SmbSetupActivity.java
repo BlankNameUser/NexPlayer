@@ -41,6 +41,7 @@ public class SmbSetupActivity extends SmbSetupCredsChunk {
         super.onCreate(savedInstanceState);
         smb = new SmbClient(this);
         setContentView(R.layout.activity_smb_setup);
+        SecUtil.guardSensitiveWindow(getWindow());
         status = findViewById(R.id.scanStatus);
         list = findViewById(R.id.serverList);
         list.setLayoutManager(new LinearLayoutManager(this));

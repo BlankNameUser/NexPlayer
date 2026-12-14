@@ -39,8 +39,15 @@ cp "$KEY_DIR/vault-signing-public.der" "$WORK/pkg/publickey.der"
 cat "$WORK/pkg/manifest.json" "$WORK/pkg/classes.dex" "$WORK/pkg/icon.png" "$WORK/pkg/banner.png" \
   | openssl dgst -sha256 -sign "$KEY_DIR/vault-signing-private.pem" \
   > "$WORK/pkg/signature.bin"
+# Signature v2 (names + lengths signed). Opt-in: NX_SIGN_V2=1; the
+# package then needs a NexPlayer with the v2 verifier (after 5.0.21).
+V2_ENTRY=""
+if [ "${NX_SIGN_V2:-0}" = 1 ]; then
+  bash "$ROOT/tools/nx-sign-v2.sh" "$WORK/pkg" "$KEY_DIR/vault-signing-private.pem"
+  V2_ENTRY=signature-v2.bin
+fi
 rm -f "$ROOT/../vault-1.0.3.nx"
-(cd "$WORK/pkg" && zip -q -X "$ROOT/../vault-1.0.3.nx" manifest.json classes.dex icon.png banner.png publickey.der signature.bin)
+(cd "$WORK/pkg" && zip -q -X "$ROOT/../vault-1.0.3.nx" manifest.json classes.dex icon.png banner.png publickey.der signature.bin $V2_ENTRY)
 ls -l "$ROOT/../vault-1.0.3.nx"
 sha256sum "$ROOT/../vault-1.0.3.nx"
 unzip -l "$ROOT/../vault-1.0.3.nx"

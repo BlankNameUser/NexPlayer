@@ -471,6 +471,7 @@ final class FileOps {
                 })
                 .setOnDismissListener(d -> { if (!answered[0]) l.onCancelled(); })
                 .create();
+        SecUtil.guardSensitiveWindow(dlg.getWindow());
         dlg.show();
     }
 }

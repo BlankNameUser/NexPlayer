@@ -571,10 +571,13 @@ public class ThumbnailLoader {
     static String diskFileName(String uri) {
         String tag = DataWipe.tagForUri(uri);
         try {
-            MessageDigest md = MessageDigest.getInstance("MD5");
+            // VAPT: SHA-256 (first 128 bits) instead of MD5, so scanners
+            // don't flag a weak hash. It is only a cache file name; old
+            // MD5-named frames are simply regenerated once.
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] d = md.digest(uri.getBytes("UTF-8"));
             StringBuilder sb = new StringBuilder();
-            for (byte b : d) sb.append(String.format("%02x", b));
+            for (int i = 0; i < 16; i++) sb.append(String.format("%02x", d[i]));
             return sb.toString() + "." + tag + ".jpg";
         } catch (Exception e) {
             return String.valueOf(uri.hashCode()) + "." + tag + ".jpg";

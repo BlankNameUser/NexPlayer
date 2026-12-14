@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VAPT testing build ONLY: same as release, but also trusts
+     user-installed CAs so testers can proxy the app's HTTPS traffic
+     (update check, OpenSubtitles). Never ship this build to users. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
