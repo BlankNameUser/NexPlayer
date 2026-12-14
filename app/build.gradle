@@ -14,6 +14,17 @@ android {
     buildFeatures {
         buildConfig true
     }
+    // Vault module sources live outside the APK (shipped as
+    // vault.nx); unit tests still compile them for guard tests.
+    sourceSets {
+        test {
+            java.srcDirs += ['src/test/java',
+                             '../modules-src/vault/java',
+                             '../modules-src/smbserver/java',
+                             '../modules-src/themes/java',
+                             '../modules-src/nexplayertheme/java']
+        }
+    }
 
     defaultConfig {
         applicationId 'neel.nex.player'
@@ -36,8 +47,8 @@ android {
         // per-file pick > per-folder pick > global preferred-
         // language default; a stored name missing in the file falls
         // through to the next level.
-        versionCode 61
-        versionName '5.0.6'
+        versionCode 76
+        versionName '5.0.21'
         // libVLC AAR ships native libs for arm64-v8a, armeabi-v7a, x86, x86_64.
         // Ship only the two ARM ABIs to keep the APK lean on phones/TVs.
         ndk {
@@ -70,6 +81,19 @@ android {
         }
     }
     signingConfigs {
+        // Test builds: pinned debug keystore so every test APK
+        // installs over the previous one (Neel rule 13 Dec).
+        debug {
+            // Pinned debug keystore when present (install-over chain);
+            // absent on a fresh clone, Gradle default debug key is used.
+            def debugKeystore = file("${rootDir}/../test-debug.keystore")
+            if (debugKeystore.exists()) {
+                storeFile debugKeystore
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
+        }
         release {
             if (signingPropsFile.exists()) {
                 storeFile signingStoreFile
@@ -114,6 +138,7 @@ android {
         debug {
             // Keep the debug APK installable on low-end devices; no minify.
             minifyEnabled false
+            signingConfig signingConfigs.debug
         }
     }
 
@@ -163,6 +188,7 @@ dependencies {
     // needs; NotificationCompat/MediaStyle come from androidx.core /
     // androidx.media.
     implementation 'androidx.media:media:1.7.0'
+    implementation 'androidx.biometric:biometric:1.1.0'
     // VLC engine — prebuilt libVLC 3.6.5 AAR (VLC 3.6.x, LGPL).
     // Keeps VLC codecs, subtitles, SMB access and hardware decoding
     // without a native VLC build.

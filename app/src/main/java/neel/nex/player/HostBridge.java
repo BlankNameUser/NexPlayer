@@ -1,0 +1,304 @@
+package neel.nex.player;
+
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.DhcpInfo;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.RouteInfo;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
+
+import java.net.Inet4Address;
+import java.net.InetAddress;
+
+import androidx.biometric.BiometricManager;
+import androidx.biometric.BiometricPrompt;
+import androidx.core.content.ContextCompat;
+import androidx.fragment.app.FragmentActivity;
+
+import neel.nex.player.modules.host.ModuleHost;
+
+/** Host-side implementation of the module contract. This is the
+ *  single bridge between main-player code and modules: modules
+ *  call ModuleHost, this class maps it onto BottomNav, Prefs,
+ *  PlayerActivity, the document picker and BiometricPrompt.
+ *  One bridge instance per module id (5.0.14-test): the loader
+ *  binds each module to its own bridge so service slots, folder
+ *  picking and delete force-stop are scoped to that module and
+ *  one module can never stop another module's service. */
+public final class HostBridge implements ModuleHost {
+    private final String moduleId;
+    public HostBridge(String moduleId) { this.moduleId = moduleId; }
+    String moduleId() { return moduleId; }
+
+    @Override public Palette palette(Activity activity) {
+        ThemeEngine.Active themed = ThemeEngine.active(activity);
+        if (themed != null) return themed.palette;
+        return new Palette(
+                Themes.color(activity, R.attr.nexBg),
+                Themes.color(activity, R.attr.nexCard),
+                Themes.color(activity, R.attr.nexText),
+                Themes.color(activity, R.attr.nexText2),
+                Themes.color(activity, R.attr.nexAccent),
+                Themes.color(activity, R.attr.nexAccentInk),
+                Themes.color(activity, R.attr.nexDivider),
+                Themes.color(activity, R.attr.nexAccentSoft),
+                Themes.color(activity, R.attr.nexOnAccent));
+    }
+
+    @Override public byte[] moduleAsset(String name) {
+        return ModuleLoader.asset(moduleId, name);
+    }
+
+    @Override public boolean applyModuleTheme(Activity activity, ThemeSpec spec) {
+        if (spec == null) return false;
+        // Every asset the maker named must exist in its signed
+        // .nx; a named-but-missing asset refuses the whole theme
+        // rather than applying half of it. Empty slot = host
+        // default for that slot.
+        java.util.Map<String, byte[]> assets = new java.util.HashMap<>();
+        String[][] slots = {
+                {ThemeEngine.ASSET_WALLPAPER, spec.wallpaperAsset},
+                {ThemeEngine.ASSET_ACCENT, spec.accentAsset},
+                {ThemeIcons.SLOT_HEADER, spec.headerIconAsset},
+                {ThemeIcons.SLOT_REFRESH, spec.refreshIconAsset},
+                {ThemeIcons.SLOT_NAV_HOME, spec.navHomeIconAsset},
+                {ThemeIcons.SLOT_NAV_VIDEOS, spec.navVideosIconAsset},
+                {ThemeIcons.SLOT_NAV_NETWORK, spec.navNetworkIconAsset},
+                {ThemeIcons.SLOT_NAV_MODULES, spec.navModulesIconAsset},
+                {ThemeIcons.SLOT_NAV_SETTINGS, spec.navSettingsIconAsset}};
+        for (String[] slot : slots) {
+            if (slot[1].isEmpty()) continue;
+            byte[] data = moduleAsset(slot[1]);
+            if (data == null) return false;
+            assets.put(slot[0], data);
+        }
+        return ThemeEngine.apply(activity, moduleId, spec, assets);
+    }
+
+    @Override public boolean applyUserTheme(Activity activity,
+            ThemeSpec spec, java.util.Map<String, byte[]> assets) {
+        return applyUserThemeDetailed(activity, spec, assets) == null;
+    }
+
+    @Override public String applyUserThemeDetailed(Activity activity,
+            ThemeSpec spec, java.util.Map<String, byte[]> assets) {
+        if (spec == null || spec.palette == null)
+            return "Theme colours are missing — pick a colour variant";
+        if (assets == null) assets = new java.util.HashMap<>();
+        // Host normalizes user artwork (downscale/re-encode)
+        // instead of refusing oversized images; only a truly
+        // unreadable image fails, named specifically.
+        ThemeUserAssets.Result r = ThemeUserAssets.normalize(assets);
+        if (r.error != null) return r.error;
+        return ThemeEngine.apply(activity, moduleId, spec, r.assets)
+                ? null : "Theme could not be stored on this device";
+    }
+
+    @Override public void pickImage(Activity activity, int requestCode) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        activity.startActivityForResult(i, requestCode);
+    }
+
+    @Override public boolean clearModuleTheme(Activity activity) {
+        return ThemeEngine.clear(activity, moduleId);
+    }
+
+    @Override public String activeModuleThemeId(Activity activity) {
+        return ThemeEngine.activeThemeId(activity);
+    }
+
+    @Override public void attachModulesNav(Activity activity) {
+        BottomNav.attach(activity, BottomNav.MODULES);
+    }
+
+    @Override public boolean modulesEnabled(Activity activity) {
+        return new Prefs(activity).modulesTabShown();
+    }
+
+    @Override public void playForMe(Activity activity, String url, String title,
+                                    boolean vault) {
+        Intent i = new Intent(activity, PlayerActivity.class);
+        i.putExtra(PlayerActivity.EXTRA_URI, url);
+        i.putExtra(PlayerActivity.EXTRA_TITLE, title);
+        i.putExtra(PlayerActivity.EXTRA_VAULT, vault);
+        i.putExtra(PlayerActivity.EXTRA_FROM_START, true);
+        activity.startActivity(i);
+    }
+
+    @Override public void pickMediaFiles(Activity activity, int requestCode) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/*", "audio/*"});
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        activity.startActivityForResult(i, requestCode);
+    }
+
+
+    // ---- local folder picker / network / service (additive v1) ----
+    @Override public void pickFolder(Activity activity, int requestCode) {
+        Intent i = new Intent(activity, BrowserActivity.class);
+        i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_INTERNAL);
+        i.putExtra(BrowserActivity.EXTRA_URI, BottomNav.primaryStorageRoot(activity));
+        i.putExtra(BrowserActivity.EXTRA_PICK_MODE, true);
+        i.putExtra(BrowserActivity.EXTRA_PICK_LOCAL_ONLY, true);
+        i.putExtra(BrowserActivity.EXTRA_PICK_SUMMARY, "Choose a folder");
+        activity.startActivityForResult(i, requestCode);
+    }
+
+    @Override public NetworkState networkState(Context context) {
+        return networkStateOf(context);
+    }
+
+    /** Fresh Wi-Fi LAN snapshot. LinkProperties gives the real
+     *  prefix length + gateway; WifiManager/DhcpInfo is the
+     *  fallback. lan only for a private IPv4 Wi-Fi address. */
+    static NetworkState networkStateOf(Context context) {
+        if (context == null)
+            return new NetworkState(false, false, "", 0, "", "", "No context");
+        Context app = context.getApplicationContext();
+        boolean wifi = false;
+        String ip = "", ssid = "", gateway = "";
+        int prefix = 0;
+        try {
+            ConnectivityManager cm = (ConnectivityManager)
+                    app.getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network net = cm == null ? null : cm.getActiveNetwork();
+            NetworkCapabilities caps = net == null ? null
+                    : cm.getNetworkCapabilities(net);
+            wifi = caps != null && caps.hasTransport(
+                    NetworkCapabilities.TRANSPORT_WIFI);
+            LinkProperties lp = net == null ? null : cm.getLinkProperties(net);
+            if (lp != null) {
+                for (LinkAddress la : lp.getLinkAddresses()) {
+                    InetAddress a = la.getAddress();
+                    if (a instanceof Inet4Address && !a.isLoopbackAddress()) {
+                        ip = a.getHostAddress();
+                        prefix = la.getPrefixLength();
+                        break;
+                    }
+                }
+                for (RouteInfo r : lp.getRoutes()) {
+                    if (r.isDefaultRoute() && r.getGateway() instanceof Inet4Address) {
+                        gateway = r.getGateway().getHostAddress();
+                        break;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        try {
+            WifiManager wm = (WifiManager) app.getSystemService(Context.WIFI_SERVICE);
+            WifiInfo info = wm == null ? null : wm.getConnectionInfo();
+            if (info != null) {
+                if (info.getNetworkId() != -1) wifi = true;
+                String s = info.getSSID();
+                if (s != null && !s.equals("<unknown ssid>"))
+                    ssid = s.replaceAll("^\"|\"$", "");
+                if (ip.isEmpty() && info.getIpAddress() != 0)
+                    ip = intToIp(info.getIpAddress());
+            }
+            DhcpInfo dhcp = wm == null ? null : wm.getDhcpInfo();
+            if (dhcp != null) {
+                if (gateway.isEmpty() && dhcp.gateway != 0)
+                    gateway = intToIp(dhcp.gateway);
+                if (prefix == 0 && dhcp.netmask != 0)
+                    prefix = Integer.bitCount(dhcp.netmask);
+            }
+        } catch (Exception ignored) {}
+        if (prefix <= 0 || prefix > 32) prefix = ip.isEmpty() ? 0 : 24;
+        boolean priv = isPrivateIpv4(ip);
+        boolean lan = wifi && priv;
+        String note = lan ? ""
+                : !wifi ? "Not connected to Wi-Fi. Join your home Wi-Fi first."
+                : ip.isEmpty() ? "Wi-Fi has no IPv4 address yet."
+                : "Wi-Fi address " + ip + " is not a private LAN address.";
+        return new NetworkState(wifi, lan, ip, prefix, ssid, gateway, note);
+    }
+
+    static String intToIp(int v) {
+        return (v & 0xFF) + "." + ((v >> 8) & 0xFF) + "."
+                + ((v >> 16) & 0xFF) + "." + ((v >> 24) & 0xFF);
+    }
+
+    static boolean isPrivateIpv4(String ip) {
+        if (ip == null) return false;
+        String[] p = ip.split("\\.");
+        if (p.length != 4) return false;
+        try {
+            int a = Integer.parseInt(p[0]), b = Integer.parseInt(p[1]);
+            return a == 10 || (a == 172 && b >= 16 && b <= 31)
+                    || (a == 192 && b == 168) || (a == 169 && b == 254);
+        } catch (NumberFormatException e) { return false; }
+    }
+
+    @Override public boolean startModuleService(Context context, String title,
+            String text, int autoOffMinutes, ServiceEvents events) {
+        return ModuleForegroundService.start(context, moduleId, title, text,
+                autoOffMinutes, events);
+    }
+
+    @Override public boolean updateModuleService(Context context, String title,
+                                                  String text) {
+        return ModuleForegroundService.update(context, moduleId, title, text);
+    }
+
+    @Override public void stopModuleService(Context context) {
+        ModuleForegroundService.stop(context, moduleId);
+    }
+
+    @Override public boolean isModuleServiceRunning(Context context) {
+        return ModuleForegroundService.running(moduleId);
+    }
+
+    @Override public boolean biometricAvailable(Activity activity) {
+        return BiometricManager.from(activity)
+                .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                == BiometricManager.BIOMETRIC_SUCCESS;
+    }
+
+    @Override public String biometricUnavailableNote(Activity activity) {
+        int can = BiometricManager.from(activity)
+                .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK);
+        if (can == BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED)
+            return "No biometric enrolled on this device.\n"
+                    + "Enroll fingerprint/face in Android Settings to use the vault.";
+        if (can != BiometricManager.BIOMETRIC_SUCCESS)
+            return "Biometric unavailable on this device.\n"
+                    + "Vault stays locked; deleting the Vault module restores files.";
+        return "";
+    }
+
+    @Override public void authenticateBiometric(Activity activity, String title,
+                                                String subtitle,
+                                                BiometricCallback callback) {
+        if (!(activity instanceof FragmentActivity) || !biometricAvailable(activity)) {
+            callback.onError();
+            return;
+        }
+        BiometricPrompt prompt = new BiometricPrompt((FragmentActivity) activity,
+                ContextCompat.getMainExecutor(activity),
+                new BiometricPrompt.AuthenticationCallback() {
+                    @Override public void onAuthenticationSucceeded(
+                            BiometricPrompt.AuthenticationResult result) {
+                        callback.onSuccess();
+                    }
+                    @Override public void onAuthenticationError(int code, CharSequence msg) {
+                        callback.onError();
+                    }
+                });
+        prompt.authenticate(new BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                .setNegativeButtonText("Cancel")
+                .build());
+    }
+}

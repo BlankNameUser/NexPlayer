@@ -1,0 +1,173 @@
+# NexPlayer Module Boundary (.nx, implemented 5.0.9-test)
+
+Modules load separately as `.nx` files. Main player code without
+the module section stays intact; modules are isolated and contact
+the main app only through the contract.
+
+## .nx package
+Zip with: `manifest.json`, `classes.dex`, optional
+`icon.png`/`banner.png` artwork, `publickey.der` (author RSA
+key), `signature.bin` (SHA256withRSA over
+manifest+dex+icon+banner; artwork-free packages keep the
+legacy manifest+dex signature so installed modules still
+verify). Manifest may declare `"accent": "#RRGGBB"`. Artwork
+is PNG-validated (icon <=512KiB/1024px, banner <=2MiB/2048px)
+and signed, so the header image shown is author-approved.
+Modules page cards: round module image header, name/version/
+author/description, frosted blurred-artwork pill, whole card
+click opens, only trash Delete pill, no Open pill/toggle. Verified on install and every
+load; tamper or wrong contract version is refused. Author
+fingerprint pinned per module id — updates must match the key.
+Official fingerprint pinned in ModuleLoader; other authors get a
+community warning screen (author, permissions, key fingerprint).
+
+## Layout
+- Host: player/browser/SMB, BottomNav + Modules toggle, Modules
+  screen (+ add, installed list, delete), ModuleLoader,
+  ModuleScreenActivity proxy, HostBridge, Settings toggle guard
+  (off only when zero modules installed).
+- Contract `modules.host`: ModuleHost v1, NexModule entry,
+  NxPackage verifier, ModuleRegistry slot hooks.
+- Vault module source: `modules-src/vault/` — NOT in the APK.
+  Pack with `tools/pack-vault-nx.sh` -> `../vault-<version>.nx`.
+  Signing private key: `../module-keys/` (outside source).
+
+## Loading / deleting
+Install: + picker -> verify -> warning -> private
+`files/modules/<id>.nx` read-only -> DexClassLoader (parent =
+app loader, contract types shared) -> live. Replacing a loaded
+module needs app restart to load new code.
+Delete: module `removalPrompt` + `onRemove` hook first (Vault
+restores all files to original places); failure keeps module +
+files; success deletes the .nx. Vault data (`files/vault`,
+Keystore alias) stays in host private storage, so reinstalling
+vault.nx sees existing vault files.
+
+Host/module split: APK is bridge/host only (loader, slots,
+card, delete). Module icon/banner/internal UI colours live
+inside the .nx only; official Vault palette matches coral
+Dimm, community makers choose their own inside their .nx.
+
+5.0.12: host palette contract (ModuleHost.Palette, resolved
+fresh every open; Vault uses it so White/Dark/Dimm match inside,
+community may ignore), Modules-enable repo popup (Visit repo
+disabled until the official repo exists, no fake URL), .nx
+open-with installer (NxInstallActivity; toggle off = message +
+Back to Home, nothing installed), bottom nav hides sleekly
+inside a module page and slides back on return.
+
+5.0.14-test: additive contract v1 (NO bump, Vault compatible) —
+per-module HostBridge (loader binds bridge to module id),
+ModuleHost.start/update/stop/running module foreground service
+(host ModuleForegroundService proxy: dataSync notification with
+Stop, wake/Wi-Fi locks, auto-off timer, Wi-Fi change/loss poll
+stop; manifest service only, no new permissions — mDNS via
+system NsdManager needs no multicast lock), pickFolder (host
+picker restricted to local/internal storage, plain local path
+result), networkState (Wi-Fi IP/prefix/SSID/gateway/LAN).
+Loader delete force-stops the module's service slot first.
+Backup/transfer exclude files/smbserver/.
+
+SMB Server module (smb-server-1.0.0.nx, source
+modules-src/smbserver/, pack tools/pack-smbserver-nx.sh,
+official key): own pure-Java SMB2.1 server (2.0.2 fallback,
+multi-protocol negotiate) in the module dex — no viable SMB
+server library exists for Android. SPNEGO/NTLMSSP NTLMv2 only
+(LM/v1 refused, guest refused when auth required), HMAC-SHA256
+signing required for authenticated sessions, negotiate/session/
+tree/create/read/write/flush/query-directory/query-info/set-info
+(rename/delete-pending/truncate)/close/echo/logoff/lock,
+IOCTL = NOT_SUPPORTED, compound + credits. Binds only the
+Wi-Fi LAN address, same-subnet private peers only, port 1445
+(445 is privileged): Windows Explorer cannot type a port (use
+New-SmbMapping -TcpPort on newer Windows), macOS/Linux URLs
+carry :1445. mDNS _smb._tcp advertising; NetBIOS UDP 137 best
+effort (privileged, usually unbindable — reported in UI).
+IPC$/srvsvc share enumeration is phase-2 (pipe opens, IOCTL
+NOT_SUPPORTED); direct share + mDNS is the supported path.
+Read-only default on; credentials sealed with the module's own
+Keystore key (password for eye reveal + NT hash for server);
+delete stops the server and wipes creds/settings, shared
+folder untouched.
+
+5.0.15-test: Themes module + host theme engine (additive v1).
+.nx may carry signed assets/<name> entries (each <=4MiB, total
+<=8MiB, signature covers them in sorted bare-name order after
+icon/banner; legacy packages unchanged). Contract adds
+moduleAsset(name), applyModuleTheme(ThemeSpec),
+clearModuleTheme(), activeModuleThemeId(). Host ThemeEngine
+stores palette+wallpaper in private files/module-theme,
+remembers previous host theme, contrast-guards text roles
+(text >=4.5:1), decorates themed activities (wallpaper +
+scrim, frosted translucent cards/rows, palette text/controls,
+frosted bottom-nav pill, player accent tint only). Picking a
+built-in theme in Settings or deleting the Themes module
+restores the previous theme. Backup excludes module-theme/.
+Akatsuki theme (akatsuki-theme-1.0.0.nx, source
+modules-src/themes/, pack tools/pack-themes-nx.sh): red-moon
+wallpaper, cloud icon/banner, shuriken accent; artwork is
+personal-use fan art inside the .nx only.
+
+5.0.16-test: generic theme revision (additive v1, no contract
+bump; old ThemeSpec constructor and installed modules/themes
+unchanged). Maker defines mode blur|solid, blur intensity
+0-100, palette colours, wallpaper, icon slots (refresh,
+navModules, optional navHome/Videos/Network/Settings) and a
+launcher-alias choice via ThemeSpec.Builder (docs/
+MODULE_THEMES.md). Host: wallpaper replaces solid page; blur
+mode = RenderEffect-blurred wallpaper layer (API 31+) or
+precomputed box-blurred bitmap fallback, glassy frosted
+folder/file cards/rows/nav with contrast-guarded alpha; solid
+mode = sharp wallpaper + opaque cards. Themed nav/refresh
+icons untinted (inactive nav dimmed), unfilled slots keep host
+icons. Launcher: Android icons must be APK resources, so .nx
+only choices among host-predeclared generic aliases
+(.LauncherDefault/.LauncherShuriken/.LauncherCloud, host-drawn
+vector+PNG icons); exactly one enabled, DONT_KILL_APP,
+MainActivity never disabled. Remove theme / pick built-in /
+delete Themes module restores previous theme + default
+launcher icon; startup reconciles alias after app updates.
+Modules, data, Vault/SMB untouched. Akatsuki 1.0.1: blur 65,
+shuriken refresh+launcher, cloud Modules tab.
+
+5.0.18-test: neutral NexPlayer Theme builder (additive v1, no
+contract bump; signed themes/Vault unchanged). Host adds
+pickImage (one user image) + applyUserTheme(spec, assets by
+SLOT_* key): user-loaded wallpaper/header/refresh/nav icons
+validated host-side (magic bytes, decodable bounds, wallpaper
+<=8MiB/8192px, icons <=2MiB/2048px, total <=12MiB) and
+contrast-guarded before storing in files/module-theme like any
+theme. ThemeSpec gains blurStyle frost|soft|deep, headerIcon
+slot (Home logo), refreshInvert, navColor (0=surface, guarded
+for label contrast). Module nexplayer-theme-1.0.0.nx (id
+neel.nex.playertheme, source modules-src/nexplayertheme/, pack
+tools/pack-nexplayertheme-nx.sh) is NEUTRAL: no wallpaper or
+icons preloaded, just the builder engine — palette variants +
+per-role colours, blur/solid/intensity/style, user image slots
+for wallpaper/header/refresh/every nav tab, drawer alias
+choice, realtime mock-Home preview, Apply/Remove/Save preset/
+Reset. Draft in files/nexplayer-theme/ (backup-excluded).
+Drawer icon changes only while a theme from the loaded module
+is applied; remove/delete restores previous theme + default
+drawer icon. Launcher bitmap limit unchanged: host alias slots
+only, user images apply in-app (header/nav/refresh).
+
+5.0.19-test host + NexPlayer Theme 1.0.1: classification —
+host (only host engine can): normalize/downscale user theme
+images instead of refusing whole theme, detailed specific
+apply error contract, drawer slot storage. Module: drawer
+load-own-image UI (no preloaded choices), pick/apply
+downscale, tidy single-line nav rows, pinned-shortcut offer.
+Drawer limit plain: Android app drawer bitmap is APK alias
+resource only; loaded image cannot replace it — pinned
+home-screen shortcut wearing user icon is best route.
+
+5.0.20-test host + NexPlayer Theme 1.0.2: classification —
+host (only host decor can): perceptual blur mapping app-wide
+(radius 30dp x intensity^1.5, style scales radius only, blurred
+layer fully opaque above 0, light style-independent scrim,
+glass alpha floor 0x80) so under-100 intensities keep the
+wallpaper subject/colours. Module: icon rows stack Pick/Clear
+under full-width labels (no truncation at phone widths),
+preview mirrors host mapping. No contract change; installed
+modules/themes/data survive the host update.

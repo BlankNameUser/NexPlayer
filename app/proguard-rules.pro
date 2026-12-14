@@ -45,3 +45,18 @@
 # Readable stack traces from testers' reports (deobfuscate with mapping.txt).
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# ---- .nx module contract (5.0.21 merge) -------------------------------
+# Modules are compiled outside the APK against ModuleHost/NexModule
+# (see tools/pack-*-nx.sh) and loaded with DexClassLoader. R8 must not
+# rename or strip that API, or every module fails to link at runtime.
+# Implementations (HostBridge, module entry classes) keep the interface
+# method names automatically once the interfaces are kept.
+-keep public interface neel.nex.player.modules.host.ModuleHost { *; }
+-keep public class neel.nex.player.modules.host.ModuleHost$* { *; }
+-keep public interface neel.nex.player.modules.host.ModuleHost$* { *; }
+-keep public interface neel.nex.player.modules.host.NexModule { *; }
+# Host-side implementations are called only from module code, which R8
+# can't see: keep their public methods explicitly.
+-keepclassmembers class * implements neel.nex.player.modules.host.ModuleHost { public *; }
+-keepclassmembers class * implements neel.nex.player.modules.host.ModuleHost$* { public *; }

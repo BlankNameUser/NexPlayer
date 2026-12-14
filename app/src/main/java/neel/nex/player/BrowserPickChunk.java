@@ -82,9 +82,19 @@ abstract class BrowserPickChunk extends BrowserMiscChunk {
         Intent data = new Intent();
         data.putExtra(EXTRA_DEST_URI, ensureTrailingSlash(currentUri));
         data.putExtra(EXTRA_DEST_IS_SMB, mode == MODE_SMB);
-        data.putExtra(EXTRA_DEST_USER, smbUser);
-        data.putExtra(EXTRA_DEST_PASS, smbPass);
+        // Local-only module picker never leaks SMB credentials.
+        data.putExtra(EXTRA_DEST_USER, pickLocalOnly ? "" : smbUser);
+        data.putExtra(EXTRA_DEST_PASS, pickLocalOnly ? "" : smbPass);
         data.putExtra(EXTRA_DEST_TITLE, pickFolderTitle());
+        if (pickLocalOnly) {
+            String path = currentUri;
+            while (path.length() > 1 && path.endsWith("/"))
+                path = path.substring(0, path.length() - 1);
+            data.putExtra(neel.nex.player.modules.host.ModuleHost
+                    .EXTRA_PICKED_FOLDER, path);
+            data.putExtra(neel.nex.player.modules.host.ModuleHost
+                    .EXTRA_PICKED_FOLDER_TITLE, pickFolderTitle());
+        }
         setResult(Activity.RESULT_OK, data);
         finish();
     }
@@ -94,7 +104,9 @@ abstract class BrowserPickChunk extends BrowserMiscChunk {
     protected boolean isPickFolder() {
         if (pickRoot || pickUsbList) return false;
         if (mode == MODE_LOCAL) return false; // server / shares list
-        return currentUri != null && !currentUri.isEmpty();
+        if (pickLocalOnly && mode != MODE_INTERNAL) return false;
+        return currentUri != null && !currentUri.isEmpty()
+                && (!pickLocalOnly || currentUri.startsWith("/"));
     }
 
     /** v2.4-phone: enable the "Copy here" button only on a real
@@ -200,6 +212,7 @@ abstract class BrowserPickChunk extends BrowserMiscChunk {
      *  and the footer with free space + "Copy here" / "Move here". */
     protected void setupPickMode(Intent intent) {
         pickMove = intent.getBooleanExtra(EXTRA_PICK_MOVE, false);
+        pickLocalOnly = intent.getBooleanExtra(EXTRA_PICK_LOCAL_ONLY, false);
         pickSummary = intent.getStringExtra(EXTRA_PICK_SUMMARY);
         findViewById(R.id.btnViewMode).setVisibility(View.GONE);
         findViewById(R.id.btnPin).setVisibility(View.GONE);
@@ -209,7 +222,9 @@ abstract class BrowserPickChunk extends BrowserMiscChunk {
         android.widget.ImageButton x = findViewById(R.id.btnBack);
         x.setImageResource(R.drawable.ic_close);
         x.setContentDescription(getString(android.R.string.cancel));
-        findViewById(R.id.pickTabsScroll).setVisibility(View.VISIBLE);
+        // Local-only: no storage tabs at all (internal only).
+        findViewById(R.id.pickTabsScroll).setVisibility(
+                pickLocalOnly ? View.GONE : View.VISIBLE);
         findViewById(R.id.tvPickCrumb).setVisibility(View.VISIBLE);
         findViewById(R.id.pickFooter).setVisibility(View.VISIBLE);
         View area = findViewById(R.id.listArea);
@@ -225,7 +240,8 @@ abstract class BrowserPickChunk extends BrowserMiscChunk {
         adapter.setMode(MediaAdapter.MODE_PICK);
         findViewById(R.id.pickNewFolder).setOnClickListener(v -> showNewFolderDialog());
         android.widget.Button here = findViewById(R.id.btnCopyHere);
-        here.setText(pickMove ? R.string.move_here : R.string.copy_here);
+        if (pickLocalOnly) here.setText("Use this folder");
+        else here.setText(pickMove ? R.string.move_here : R.string.copy_here);
         here.setOnClickListener(v -> onPickConfirm());
         selectPickTab("internal", false);
     }
@@ -284,6 +300,7 @@ abstract class BrowserPickChunk extends BrowserMiscChunk {
      *  a server's shares, or the USB drive (the list of drives when
      *  more than one is connected). The Back stack starts over. */
     protected void selectPickTab(String key, boolean reload) {
+        if (pickLocalOnly) key = "internal"; // never SMB/USB
         pickTab = key;
         pickStack.clear();
         pickRoot = false;

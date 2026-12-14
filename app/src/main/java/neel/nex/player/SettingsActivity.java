@@ -88,18 +88,34 @@ public class SettingsActivity extends SettingsAdvancedChunk {
                 BottomNav.setVideosTabShown(SettingsActivity.this, on);
             }
         });
-        // Modules (Extras) bottom-nav tab show/hide, same glide.
+        // Modules bottom-nav tab show/hide, same glide. The tab
+        // can only be turned OFF when no modules are installed —
+        // delete modules first (Vault delete restores its files).
         switchRow(R.id.rowModulesTab, R.string.settings_modules_tab,
                 R.string.settings_modules_tab_note, prefs.modulesTabShown(), new Toggle() {
             @Override public void set(boolean on) {
-                BottomNav.setModulesTabShown(SettingsActivity.this, on);
-                // Toggle OFF removes every module effect/setting
-                // (player button, credentials, selection). Files
-                // stay until management Clean all deletes them.
-                if (!on) SubtitleModuleStore.onModulesDisabled(SettingsActivity.this);
+                if (on) {
+                    BottomNav.setModulesTabShown(SettingsActivity.this, true);
+                    showModulesRepoPopup();
+                    return;
+                }
+                int installed = neel.nex.player.modules.host.ModuleRegistry
+                        .installedCount(SettingsActivity.this);
+                if (installed > 0) {
+                    new AlertDialog.Builder(SettingsActivity.this)
+                            .setTitle("Modules still installed")
+                            .setMessage(installed + " module(s) are installed. "
+                                    + "Delete them in the Modules section first, "
+                                    + "then turn the Modules tab off.")
+                            .setPositiveButton("OK", (d, w) -> recreate())
+                            .setOnCancelListener(d -> recreate())
+                            .show();
+                    return;
+                }
+                BottomNav.setModulesTabShown(SettingsActivity.this, false);
             }
         });
-
+        // (repo popup helper below)
         // Playback.
         valueRow(R.id.rowHw, R.string.settings_hw, 0, new Runnable() {
             @Override public void run() {
@@ -492,6 +508,27 @@ public class SettingsActivity extends SettingsAdvancedChunk {
         // unaffected by itemsCanFocus=false.
         if (dialog.getListView() != null)
             dialog.getListView().setItemsCanFocus(false);
+    }
+
+    /** Shown when the Modules tab is switched on: where official
+     *  modules live. Visit repo opens the official module repo
+     *  in the browser. */
+    private void showModulesRepoPopup() {
+        new AlertDialog.Builder(this)
+                .setTitle("Modules")
+                .setMessage("Official modules can be found in the official "
+                        + "NexPlayer module repo.\n\nYou can also add a .nx "
+                        + "module file with + in the Modules section, or open "
+                        + "a .nx file with NexPlayer.")
+                .setNegativeButton("Visit repo", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,
+                                android.net.Uri.parse(
+                                "https://github.com/BlankNameUser/NexPlayerModules")));
+                    } catch (Exception ignored) {}
+                })
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     private void showLanguages() {

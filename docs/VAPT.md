@@ -1,6 +1,8 @@
-# NexPlayer 5.0.6: VAPT readiness and tester handoff
+# NexPlayer 5.0.21: VAPT readiness and tester handoff
 
-Date: 13 Dec 2026, updated 14 Dec (minSdk 24) · Branch: `feature` · App: `neel.nex.player` 5.0.6 (versionCode 61)
+Date: 13 Dec 2026, updated 14 Dec (minSdk 24; merged Neel's 5.0.21 module system) · Branch: `feature` · App: `neel.nex.player` 5.0.21 (versionCode 76)
+
+The hardening below was first done on 5.0.6 (commit `055318c`), then Neel's 5.0.21 (modular host, Vault, Themes, SMB server module) was merged on top. Section A7 covers what the merge added.
 
 This document has two parts:
 
@@ -39,7 +41,11 @@ Standard used: [OWASP MASVS](https://mas.owasp.org/MASVS/) control groups (STORA
 | 5 | STORAGE | **Backup:** subtitle module prefs (sealed API key, username) excluded from backup and transfer | backup rules |
 | 6 | NETWORK | **Testing build:** a `vapt` build type that trusts user CAs so testers can proxy HTTPS | `app/src/vapt/res/xml/network_security_config.xml` |
 
-Guard tests: `VaptHardeningTest` (9 tests). The full unit suite passes: 99 tests.
+Guard tests: `VaptHardeningTest` (9 tests). After the 5.0.21 merge the suite has 158 tests: 155 pass. The 3 failures also fail on Neel's untouched `neel/feature`, so the merge didn't cause them:
+
+- `SmbServerGuardTest.packScriptAndArtwork`: `modules-src/smbserver/assets/icon.png` and `banner.png` aren't committed.
+- `SubtitleModuleGuardTest.playerButtonGatedAndAutoSelect`: 5.0.21 removed `btnDownloadSubtitles` from `PlayerActivity`; the test wasn't updated.
+- `SmbProtocolTest.traversalAndAdsRefused` (symlink escape): fails only on Windows, where `File.getCanonicalFile()` doesn't follow symlinks. On Android/Linux the guard works. `Path.toRealPath()` would make it portable.
 
 Already in place from 5.0.2 (Neel's security set), worth pointing testers at:
 - **Saved logins:** AES-256-GCM, key held in the Android Keystore (`SecretStore`), never stored in plain text.
@@ -71,12 +77,15 @@ Already in place from 5.0.2 (Neel's security set), worth pointing testers at:
    - Sign-in dialog: a screenshot shows black (FLAG_SECURE) on the release/vapt build.
    - Open-with with bad input: a `file://` path with `../`, a `content://` URI of another app's private provider, a non-media MIME type. Each must fail cleanly (no crash, no read outside what the URI grants).
    - Install check: the APK refuses to install on an Android 6 device or emulator (minSdk 24).
+   - **Modules on the minified build** (R8 keep rules added in the merge, untested on a device): install and open each official `.nx` (Vault, Themes, NexPlayer theme, SMB server). A module that fails to load here means a missing keep rule.
+   - Vault playback goes through a `127.0.0.1` HTTP server; confirm it still plays with cleartext blocked (libVLC uses its own HTTP stack, so the network security config shouldn't apply).
+   - `.nx` install: a tampered `.nx` (one byte changed) is refused; an update signed by a different key is refused; a community module shows the warning.
 2. **Signing (done 13 Dec):** `release-signing.properties` + `release.keystore` sit in the project root (git-ignored). Release and vapt APKs verify with v2+v3 signatures (v1 dropped on 14 Dec with minSdk 24); signer `CN=NexPlayer, O=NexPlayer, C=BD`, cert SHA-256 `24659378…56bb8fda`, the same key as the shipped app (see `PHONE_FINAL_BUILD.md`).
 3. **Scan:**
    - [MobSF](https://github.com/MobSF/Mobile-Security-Framework-MobSF) on the signed universal release APK.
    - `aapt2 dump xmltree <apk> --file AndroidManifest.xml` to confirm the final manifest.
    - OWASP Dependency-Check (or `./gradlew dependencyUpdates`) on the dependencies below.
-4. **Freeze:** tag the commit (e.g. `v5.0.6-vapt`) and archive `app/build/outputs/mapping/release/mapping.txt` privately with it.
+4. **Freeze:** tag the commit (e.g. `v5.0.21-vapt`) and archive `app/build/outputs/mapping/release/mapping.txt` privately with it.
 5. **Ask the vendor for their intake checklist** before building the final pair. Some want non-obfuscated builds or a rooted device, which changes Part B.
 
 Dependencies to check for CVEs:
@@ -92,7 +101,7 @@ Dependencies to check for CVEs:
 ### A5. Builds
 
 ```
-./gradlew testDebugUnitTest            # 99 unit tests
+./gradlew testDebugUnitTest            # 158 unit tests (3 known upstream failures, see below)
 ./gradlew assembleRelease              # what users get (needs the release key to sign)
 ./gradlew assembleVapt                 # testing build: same code, trusts user CAs
 ./gradlew assembleDebug                # local testing only, never to testers
@@ -106,7 +115,7 @@ Outputs are in `app/build/outputs/apk/<type>/`, as `app-universal-*`, `app-arm64
 |---|---|---|---|---|
 | 1 (13 Dec) | release `385a6bdd…` | 48 | 3 | 12 |
 | 2 (13 Dec, after the fixes below) | universal release `869354fc…` | 49 | 3 | 11 |
-| 3 (to run) | universal release `9cac203d…` (minSdk 24) | expected slightly higher | expected 3 | expected 10 |
+| 3 (to run) | 5.0.21 universal release `7ba0f318…` (minSdk 24, modules) | n/a | expected 3 | expected about 11 (Janus gone; dynamic code loading and `NxInstallActivity` likely added) |
 
 Scan 2 removed the `ProfileInstallReceiver` Medium and the APKiD "Resources Confusion" flag. The minSdk 24 build should clear the Janus Medium. The minSdk High will likely stay, now naming Android 7.0, because MobSF flags anything below API 29. Re-scan it and record the result in this table.
 
@@ -138,6 +147,25 @@ Most of what remains sits inside the bundled libraries (jcifs-ng, SMBJ, libVLC, 
 | Clipboard (`s0/G0`) | Info | Known | `DataWipe` diagnostics clip, marked sensitive (API 33+) |
 | Logging | Info | Known | `Log.v/d/i` stripped; remaining `w/e` are redacted (R10) |
 
+### A7. Merged 5.0.21 module system: security notes
+
+Neel's 5.0.21 adds `.nx` modules: zip packages with `manifest.json`, `classes.dex`, artwork, the author's public key and a `SHA256withRSA` signature. They are built outside the APK (`tools/pack-*-nx.sh`, signing keys outside the repo) and loaded at runtime.
+
+| Area | How it works | Where |
+|---|---|---|
+| Code loading | `DexClassLoader` per module; the file is copied to `files/modules/<id>.nx` (app-private) and made read-only (Android 14 rule) | `ModuleLoader` |
+| Integrity | Signature and contract version checked on install **and every load**; 64 MB cap; author key fingerprint pinned per module id, so an update signed by another key is refused | `NxPackage.parseAndVerify`, `ModuleLoader.install` |
+| Trust | Official modules match one pinned fingerprint (`029233af…`). Any other valid signature installs as a **community module** after a warning ("runs code inside NexPlayer") | `ModuleLoader.OFFICIAL_FINGERPRINT`, `ModulesActivity`, `NxInstallActivity` |
+| Module "permissions" | Declared in the manifest and shown to the user, but **not enforced**: module code runs in the app's process with all of its permissions and data | `HostBridge` |
+| New exported entry | `NxInstallActivity` takes `.nx` files by VIEW (`content`/`file`, `BROWSABLE`) and SEND. It only shows the verified module; installing needs a tap, and nothing installs while the Modules tab is off | manifest |
+| Launcher aliases | `LauncherDefault`/`Shuriken`/`Cloud` aliases of `MainActivity` (exported, launcher only) so themes can switch the icon | manifest, `ThemeLauncher` |
+| Vault | Per-file AES-256 key wrapped by a Keystore key; AES-GCM chunks with index-bound AAD. Playback decrypts through a loopback server on `127.0.0.1`, random port, 128-bit token in the path | `modules-src/vault` |
+| Vault unlock | `BiometricPrompt` with `BIOMETRIC_WEAK` and **no `CryptoObject`**: the unlock is an event, and the Keystore key isn't bound to biometric auth. A hooking tool (Frida) can fire the success callback | `HostBridge` (residual R15) |
+| SMB server module | SMB2 server on port 1445, bound only to the Wi-Fi LAN address (never `0.0.0.0` or mobile data); rejects peers outside the subnet before any protocol bytes; connection cap; **read-only by default** | `modules-src/smbserver` |
+| R8 | The module contract (`ModuleHost`, its nested types, `NexModule`) and host-side implementations are kept whole; otherwise modules can't link against the obfuscated APK | `proguard-rules.pro` |
+
+Expect MobSF to add a **dynamic code loading** finding (`DexClassLoader`) and the new exported activity. Both are by design; see R15 and R16.
+
 ---
 
 ## Part B: Handoff note (for the VAPT vendor)
@@ -146,10 +174,10 @@ Most of what remains sits inside the bundled libraries (jcifs-ng, SMBJ, libVLC, 
 
 | Build | File | Purpose | SHA-256 |
 |---|---|---|---|
-| Release | `nexplayer-5.0.6-universal-release.apk` | Exactly what users get: obfuscated, system CAs only | `9cac203d82de99395e9f9aca4f80740ce890f5eea5645f2032490f8c6fcc5418` (14 Dec build, minSdk 24, v2+v3; recompute at freeze) |
-| Testing | `nexplayer-5.0.6-universal-vapt.apk` | Same code; also trusts user-installed CAs for HTTPS interception | `7d20f2bda0ff61d522b2778b9636c50af76421f668eb1d1f10c2b6ebfb4387cc` (14 Dec build, minSdk 24, v2+v3; recompute at freeze) |
+| Release | `nexplayer-5.0.21-universal-release.apk` | Exactly what users get: obfuscated, system CAs only | `7ba0f31802105f16c3686e64ba95c931118c81be500970db3ef477f4de8d509c` (14 Dec, 5.0.21 merge, minSdk 24, v2+v3; recompute at freeze) |
+| Testing | `nexplayer-5.0.21-universal-vapt.apk` | Same code; also trusts user-installed CAs for HTTPS interception | `4008c1fd243b89b3bd965c688d912d57435855e456cff8807663d522ebce2cb6` (14 Dec, 5.0.21 merge, minSdk 24, v2+v3; recompute at freeze) |
 
-- **Package and version:** `neel.nex.player`, 5.0.6 (versionCode 61).
+- **Package and version:** `neel.nex.player`, 5.0.21 (versionCode 76).
 - **Android support:** Android 7.0 (API 24) to Android 14 (API 34, the target). ARM devices only (arm64-v8a, armeabi-v7a).
 - **Format:** universal APKs, for direct install.
 
@@ -164,6 +192,7 @@ Most of what remains sits inside the bundled libraries (jcifs-ng, SMBJ, libVLC, 
 - **Updates:** a daily GitHub release check, download, signer-verified install.
 - **Subtitle Downloader module:** OpenSubtitles search and download with the user's own API key.
 - **Diagnostics:** save or share a debug log (redacted).
+- **Modules (5.0.21):** install, update and remove `.nx` modules from the Modules tab or by Open-with/Share. Official modules supplied: Private Vault (biometric, encrypted files), Themes, NexPlayer theme, SMB server (share local folders on the LAN). See A7.
 
 **Out of scope:** the GitHub and OpenSubtitles servers themselves, and the user's SMB server.
 
@@ -193,8 +222,9 @@ Most of what remains sits inside the bundled libraries (jcifs-ng, SMBJ, libVLC, 
 
 | Component | Exported | Guard |
 |---|---|---|
-| `MainActivity` | yes | launcher only |
+| `MainActivity` + launcher aliases `LauncherDefault`, `LauncherShuriken`, `LauncherCloud` | yes | launcher only; one alias enabled at a time |
 | `OpenWithActivity` | yes | accepts `ACTION_VIEW` `content`/`file` URIs with video/audio types only; forwards only the URI, type and read grant; strips all extras |
+| `NxInstallActivity` | yes | accepts `.nx` by VIEW (`content`/`file`, browsable) and SEND; verifies the signature before showing anything; installs only on a user tap and only when Modules is on |
 | everything else | no | n/a |
 
 FileProvider `neel.nex.player.fileprovider` isn't exported. Access is only through per-URI grants on intents the user starts.
@@ -219,10 +249,12 @@ Please don't report these as new findings unless you can show impact beyond what
 | R12 | minSdk 24 (Android 7), not 29 | Android 7 to 9 phones and TV boxes are still in use | Android 6 dropped and v1 signing off (14 Dec), so Janus no longer applies. MobSF's "use API 29" advice is accepted as residual |
 | R13 | Weak algorithms inside jcifs (MD4, RC4, HMAC-MD5, DES) | Required by NTLM/SMB; plain-text passwords are disabled; SMB2/3 by default | n/a |
 | R14 | Prebuilt native libs (libVLC, NDK libc++) lack a canary or FORTIFY in places | Upstream builds; not rebuilt by us | libVLC itself has canary, full RELRO, NX and PIE |
+| R15 | Vault unlock isn't cryptographically bound to biometrics (event-only `BiometricPrompt`, `BIOMETRIC_WEAK`) | Works on devices with only Class 2 biometrics | Vault data is still AES-GCM under a Keystore key; bypass needs a rooted/instrumented device. Fix candidate: Class 3 + `CryptoObject` with an auth-bound key |
+| R16 | Dynamic code loading of `.nx` modules, including community modules | The module system is a product feature | Signed packages, verified on every load, key pinned per module, private read-only storage, warning before any non-official install. Module permissions are advisory only |
 
 ### B7. Contacts and reporting
 
-- **Reporting:** map each finding to the exact build (versionCode 61, SHA-256 above). Stack traces from the obfuscated build are decoded with our private `mapping.txt`.
+- **Reporting:** map each finding to the exact build (versionCode 76, SHA-256 above). Stack traces from the obfuscated build are decoded with our private `mapping.txt`.
 - **Contacts:** *fill in*.
 
 ---

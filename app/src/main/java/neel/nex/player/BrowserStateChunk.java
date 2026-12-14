@@ -46,6 +46,10 @@ abstract class BrowserStateChunk extends ThemedActivity {
      *  whether it is a Move ("Move to…", "Move here"). */
     public static final String EXTRA_PICK_SUMMARY = "pick_summary";
     public static final String EXTRA_PICK_MOVE = "pick_move";
+    /** 5.0.14-test module folder picker: local/internal storage
+     *  only — no SMB/USB tabs, result is a plain local path in
+     *  ModuleHost.EXTRA_PICKED_FOLDER. */
+    public static final String EXTRA_PICK_LOCAL_ONLY = "pick_local_only";
     /** v2.4-phone: pick-mode root — the picker opens on the
      *  three-way root (Internal storage / Local Network / USB
      *  storage) instead of a folder. Pass as EXTRA_URI. */
@@ -94,6 +98,7 @@ abstract class BrowserStateChunk extends ThemedActivity {
      *  the one for the folder now shown. */
     protected String pickTab = "internal";
     protected boolean pickMove = false;
+    protected boolean pickLocalOnly = false;
     protected String pickSummary = null;
     protected int freeSpaceGen = 0;
     /** v2.4-phone: pick-mode root state — the three-way root

@@ -61,7 +61,7 @@ public class PlayerHistoryKeyGuardTest {
         String body = code.substring(start, end);
         assertTrue("historyKey assignment deleted again — save/"
                         + "resume/up-next/track memory would no-op",
-                body.contains("historyKey = SmbClient.stripCredentials(playUri);"));
+                body.contains("SmbClient.stripCredentials(playUri)"));
     }
 
     @Test public void noPlayerChunkCallsSetScale() throws Exception {

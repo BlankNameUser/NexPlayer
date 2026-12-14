@@ -99,4 +99,5 @@
 
     <color name="black">#000000</color>
     <color name="white">#FFFFFF</color>
+    <color name="launcher_alias_bg">#0D1017</color>
 </resources>

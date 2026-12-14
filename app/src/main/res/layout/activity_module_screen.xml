@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Module page: content full-height, bottom nav overlays it so
+     hiding the bar inside a module slides it away and reveals
+     content smoothly (no layout jump). -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="?attr/nexBg">
+    <FrameLayout android:id="@+id/moduleScreenContainer"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <include layout="@layout/view_bottom_nav"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="bottom"/>
+</FrameLayout>

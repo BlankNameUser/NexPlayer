@@ -100,6 +100,14 @@ final class ItemMenu {
         View ren = add(d, list, R.drawable.ic_edit, a.getString(R.string.menu_rename), false, () -> rename(item));
         View share = add(d, list, R.drawable.ic_share, a.getString(R.string.menu_share), false, () -> share(item));
         if (item.isSmb) disable(share, a.getString(R.string.menu_share_smb_note));
+        if (!item.isSmb && new Prefs(a).modulesTabShown()) {
+            neel.nex.player.ModuleLoader.Loaded mod =
+                    neel.nex.player.modules.host.ModuleRegistry.itemMenuModule(a);
+            if (mod != null)
+                add(d, list, R.drawable.ic_lock, mod.module.itemMenuLabel(), false,
+                        () -> mod.module.onItemMenu(a, new java.io.File(item.uri),
+                                item.isDirectory, item.name, () -> a.load()));
+        }
         add(d, list, R.drawable.ic_info, a.getString(R.string.menu_details), false, () -> details(item));
         View del = add(d, list, R.drawable.ic_delete, a.getString(R.string.menu_delete), true, () -> confirmDelete(item));
         if (busy) {

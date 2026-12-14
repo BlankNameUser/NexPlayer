@@ -117,6 +117,7 @@ abstract class PlayerLifecycleChunk extends PlayerReturnChunk {
     protected abstract void applyCutoutMode();
     @Override protected void onResume() {
         super.onResume();
+        ThemeEngine.tintPlayer(this);
         backgrounded = false;
         applySeekStep();
         // v8: re-assert the Settings orientation every time the player

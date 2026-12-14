@@ -71,10 +71,6 @@
         </LinearLayout>
         <ImageButton android:id="@+id/btnSubtitles" style="@style/NexPlayerIcon"
             android:src="@drawable/ic_audio_subtitles" android:contentDescription="@string/player_audio_subtitles"/>
-        <ImageButton android:id="@+id/btnDownloadSubtitles" style="@style/NexPlayerIcon"
-            android:layout_marginStart="6dp" android:src="@drawable/ic_download"
-            android:contentDescription="@string/module_download_subtitles"
-            android:visibility="gone"/>
         <ImageButton android:id="@+id/btnMore" style="@style/NexPlayerIcon"
             android:layout_marginStart="6dp"
             android:src="@drawable/ic_more" android:contentDescription="@string/player_more_options"/>
