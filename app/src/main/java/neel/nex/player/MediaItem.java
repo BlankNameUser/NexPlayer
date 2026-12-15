@@ -9,6 +9,8 @@ public class MediaItem {
     public final boolean isDirectory;
     public final boolean isSmb;
     public final long size;
+    /** 5.1: short badge from a NexModuleBrowser module, or null. */
+    public String moduleBadge;
 
     public MediaItem(String name, String uri, boolean isDirectory, boolean isSmb, long size) {
         this.name = name;

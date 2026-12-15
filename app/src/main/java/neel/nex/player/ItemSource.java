@@ -33,12 +33,28 @@ final class ItemSource {
                               boolean showingShares) {
         List<MediaItem> all = loadAll(mode, uri, user, pass, pickMode, pickRoot,
                 pickUsbList, showingShares);
+        // 5.1: switched-on NexModuleBrowser modules may hide entries
+        // or label them (privacy, metadata, duplicates). Share and
+        // server lists are host navigation, not folder content.
+        if (!showingShares) all = applyModules(all);
         // 4.1 Phase 4: the Copy/Move picker lists folders only
         // (design §4.13) — a file can't be a destination.
         if (!pickMode) return all;
         List<MediaItem> dirs = new ArrayList<>();
         for (MediaItem it : all) if (it.isDirectory) dirs.add(it);
         return dirs;
+    }
+
+    private List<MediaItem> applyModules(List<MediaItem> items) {
+        if (!new Prefs(activity).modulesTabShown()) return items;
+        List<BrowserModuleFilter.Entry> entries = new ArrayList<>();
+        for (ModuleLoader.Loaded l : ModuleLoader.installed(activity)) {
+            if (l.module instanceof neel.nex.player.modules.host.NexModuleBrowser)
+                entries.add(new BrowserModuleFilter.Entry(l.manifest.id,
+                        (neel.nex.player.modules.host.NexModuleBrowser) l.module));
+        }
+        return BrowserModuleFilter.apply(items, entries,
+                (moduleId, featureId) -> ModuleFeatureStore.enabled(activity, moduleId, featureId));
     }
 
     private List<MediaItem> loadAll(int mode, String currentUri, String smbUser,

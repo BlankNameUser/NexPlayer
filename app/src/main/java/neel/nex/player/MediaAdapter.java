@@ -456,6 +456,14 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
                 h.badge.setTextColor(cachedText2);
             }
         }
+        // 5.1: a module's badge (NexModuleBrowser) when the host has
+        // none of its own for this row.
+        if (h.badge.getVisibility() != View.VISIBLE && item.moduleBadge != null) {
+            h.badge.setVisibility(View.VISIBLE);
+            h.badge.setText(item.moduleBadge);
+            h.badge.setBackgroundResource(R.drawable.badge_bg_grey);
+            h.badge.setTextColor(cachedText2);
+        }
         // v1.0 FINAL: the click listeners live on the ViewHolder
         // (set once in its constructor) and read its current item —
         // before this, onBindViewHolder allocated a new OnClickListener

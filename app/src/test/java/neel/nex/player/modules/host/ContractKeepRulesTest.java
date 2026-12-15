@@ -29,6 +29,7 @@ public class ContractKeepRulesTest {
         assertKept(r, "ModuleHost");
         assertKept(r, "NexModule");
         assertKept(r, "NexModulePlayerControls");
+        assertKept(r, "NexModuleBrowser");
     }
 
     @Test public void nestedContractClassesAreKept() throws Exception {
