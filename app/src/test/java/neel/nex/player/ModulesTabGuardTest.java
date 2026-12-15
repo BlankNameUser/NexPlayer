@@ -1,5 +1,6 @@
 package neel.nex.player;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -94,8 +95,9 @@ public class ModulesTabGuardTest {
         // No Open pill: no pill opens the module.
         assertFalse(card.contains("\"Open\""));
         assertFalse(card.matches("(?s).*pill\\([^;]*actions\\.open.*"));
-        // 5.1: a Features pill, only for modules that declare features.
-        assertTrue(card.contains("if (!l.manifest.features.isEmpty())"));
+        // 5.1: one Features/Settings pill, only for modules that
+        // declare features or offer a settings page.
+        assertTrue(card.contains("String label = settingsPillLabel("));
         assertTrue(card.contains("v -> actions.features(l)"));
         // Trash Delete pill remains.
         assertTrue(card.contains("deletePill(ctx, d, v -> actions.delete(l))"));
@@ -188,5 +190,12 @@ public class ModulesTabGuardTest {
         assertTrue(screen.contains("BottomNav.hideBarAnimated(this)"));
         String modules = read("src/main/java/neel/nex/player/ModulesActivity.java");
         assertTrue(modules.contains("BottomNav.showBarAnimated(this)"));
+    }
+
+    @Test public void settingsPillLabel() {
+        assertEquals(null, ModuleCardView.settingsPillLabel(false, false));
+        assertEquals("Features", ModuleCardView.settingsPillLabel(true, false));
+        assertEquals("Settings", ModuleCardView.settingsPillLabel(false, true));
+        assertEquals("Settings", ModuleCardView.settingsPillLabel(true, true));
     }
 }

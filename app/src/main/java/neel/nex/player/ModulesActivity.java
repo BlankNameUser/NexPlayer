@@ -164,10 +164,27 @@ public class ModulesActivity extends ThemedActivity {
                     on -> ModuleFeatureStore.set(this, l, id, on));
             box.addView(row);
         }
+        // 5.1: the module's own settings page (NexModuleSettings),
+        // under the switches. A module that throws shows switches only.
+        boolean hasPage = false;
+        if (l.module instanceof neel.nex.player.modules.host.NexModuleSettings) {
+            try {
+                View page = ((neel.nex.player.modules.host.NexModuleSettings) l.module)
+                        .createSettings(this);
+                if (page != null) {
+                    if (page.getParent() instanceof android.view.ViewGroup)
+                        ((android.view.ViewGroup) page.getParent()).removeView(page);
+                    box.addView(page);
+                    hasPage = true;
+                }
+            } catch (Throwable t) {
+                android.util.Log.w("NexModules", "settings page failed in " + l.manifest.id, t);
+            }
+        }
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(box);
         new AlertDialog.Builder(this)
-                .setTitle(l.manifest.name + " features")
+                .setTitle(l.manifest.name + (hasPage ? " settings" : " features"))
                 .setView(scroll)
                 .setPositiveButton("Done", null)
                 .show();

@@ -160,11 +160,14 @@ final class ModuleCardView {
         spacer.setLayoutParams(new LinearLayout.LayoutParams(
                 0, 1, 1f));
         row.addView(spacer);
-        // 5.1: modules that declare switchable features get a
-        // Features pill; the switches themselves live in a sheet.
-        if (!l.manifest.features.isEmpty()) {
-            View features = pill(ctx, d, R.drawable.ic_tune, "Features",
-                    accent, "Module features", v -> actions.features(l));
+        // 5.1: modules that declare switchable features or offer a
+        // settings page get one pill; switches + page open in a sheet.
+        String label = settingsPillLabel(!l.manifest.features.isEmpty(),
+                l.module instanceof neel.nex.player.modules.host.NexModuleSettings);
+        if (label != null) {
+            View features = pill(ctx, d, R.drawable.ic_tune, label,
+                    accent, l.manifest.name + " " + label.toLowerCase(java.util.Locale.ROOT),
+                    v -> actions.features(l));
             LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -215,6 +218,12 @@ final class ModuleCardView {
             frame.addView(initial);
         }
         return frame;
+    }
+
+    /** 5.1: label of the card's settings pill, or null for none. */
+    static String settingsPillLabel(boolean hasFeatures, boolean hasSettings) {
+        if (hasSettings) return "Settings";
+        return hasFeatures ? "Features" : null;
     }
 
     private static View deletePill(Context ctx, float d,
