@@ -31,7 +31,7 @@ final class ThemeUserAssets {
             ThemeIcons.SLOT_HEADER, ThemeIcons.SLOT_REFRESH,
             ThemeIcons.SLOT_NAV_HOME, ThemeIcons.SLOT_NAV_VIDEOS,
             ThemeIcons.SLOT_NAV_NETWORK, ThemeIcons.SLOT_NAV_MODULES,
-            ThemeIcons.SLOT_NAV_SETTINGS, ModuleHost.SLOT_DRAWER};
+            ThemeIcons.SLOT_NAV_SETTINGS};
 
     private ThemeUserAssets() {}
 
@@ -48,7 +48,6 @@ final class ThemeUserAssets {
             case ThemeIcons.SLOT_NAV_NETWORK: return "Nav · Network icon";
             case ThemeIcons.SLOT_NAV_MODULES: return "Nav · Modules icon";
             case ThemeIcons.SLOT_NAV_SETTINGS: return "Nav · Settings icon";
-            case ModuleHost.SLOT_DRAWER: return "Drawer icon";
             default: return "Image (" + slot + ")";
         }
     }

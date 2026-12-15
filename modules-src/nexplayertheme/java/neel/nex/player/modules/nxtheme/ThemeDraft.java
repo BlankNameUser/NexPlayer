@@ -41,7 +41,6 @@ final class ThemeDraft {
     String mode = ModuleHost.ThemeSpec.MODE_BLUR;
     int blurIntensity = 50;
     String blurStyle = ModuleHost.ThemeSpec.BLUR_FROST;
-    String launcherAlias = ModuleHost.ThemeSpec.LAUNCHER_DEFAULT;
     boolean refreshInvert = false;
     int cornerRadius = 20;
     /** Fingerprint of the draft as last applied ("" = never). */
@@ -92,7 +91,6 @@ final class ThemeDraft {
         mode = ModuleHost.ThemeSpec.MODE_BLUR;
         blurIntensity = 50;
         blurStyle = ModuleHost.ThemeSpec.BLUR_FROST;
-        launcherAlias = ModuleHost.ThemeSpec.LAUNCHER_DEFAULT;
         refreshInvert = false;
         cornerRadius = 20;
     }
@@ -240,7 +238,6 @@ final class ThemeDraft {
         p.setProperty("mode", mode);
         p.setProperty("blurIntensity", String.valueOf(blurIntensity));
         p.setProperty("blurStyle", blurStyle);
-        p.setProperty("launcherAlias", launcherAlias);
         p.setProperty("refreshInvert", String.valueOf(refreshInvert));
         p.setProperty("cornerRadius", String.valueOf(cornerRadius));
         p.setProperty("appliedFingerprint", appliedFingerprint);
@@ -265,8 +262,6 @@ final class ThemeDraft {
                 0, 100);
         blurStyle = ModuleHost.ThemeSpec.normalizeBlurStyle(
                 p.getProperty("blurStyle", blurStyle));
-        launcherAlias = ModuleHost.ThemeSpec.normalizeLauncher(
-                p.getProperty("launcherAlias", launcherAlias));
         refreshInvert = Boolean.parseBoolean(
                 p.getProperty("refreshInvert", "false"));
         cornerRadius = clamp(parseInt(p.getProperty("cornerRadius"), 20),
@@ -328,7 +323,7 @@ final class ThemeDraft {
                 .append(border).append(',').append(accentSoft).append(',')
                 .append(onAccent).append(',').append(navColor).append(',')
                 .append(mode).append(',').append(blurIntensity).append(',')
-                .append(blurStyle).append(',').append(launcherAlias)
+                .append(blurStyle)
                 .append(',').append(refreshInvert).append(',')
                 .append(cornerRadius);
         for (String slot : SLOTS) {

@@ -222,7 +222,6 @@ final class ThemeScreen {
             if (norm != data) ThemeDraft.writeSlot(activity, slot, norm);
             assets.put(slot, norm);
         }
-        draft.launcherAlias = ModuleHost.ThemeSpec.LAUNCHER_DEFAULT;
         ModuleHost.ThemeSpec spec = new ModuleHost.ThemeSpec.Builder(
                 ThemeDraft.THEME_ID, ThemeDraft.THEME_NAME, draft.palette())
                 .wallpaper(assets.containsKey(ModuleHost.SLOT_WALLPAPER)
@@ -248,7 +247,6 @@ final class ThemeScreen {
                         ModuleHost.SLOT_NAV_SETTINGS) ? "user" : "")
                 .refreshInvert(draft.refreshInvert)
                 .navColor(draft.navColor)
-                .launcherAlias(draft.launcherAlias)
                 .build();
         String error;
         try {

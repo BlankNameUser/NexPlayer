@@ -8,12 +8,13 @@ import org.junit.Test;
 import neel.nex.player.modules.host.ModuleHost;
 
 /** Theme engine guards: contrast guard keeps text readable,
- *  Akatsuki palette passes untouched, unreadable palettes are
+ *  dark red palette passes untouched, unreadable palettes are
  *  corrected, text remap roles are sane, and the 5.0.16 generic
- *  spec (mode/blur/icon slots/launcher) normalises, glass alpha
+ *  spec (mode/blur/icon slots) normalises,
+ *  legacy launcher shim always defaults, glass alpha
  *  stays contrast-safe, blur math is sane. */
 public class ThemeEngineTest {
-    @Test public void akatsukiPalettePassesGuard() {
+    @Test public void darkPalettePassesGuard() {
         ModuleHost.Palette p = new ModuleHost.Palette(
                 0xFF0D1017, 0xFF1C1016, 0xFFF5E9DC, 0xFFD8B4AC,
                 0xFFC1272D, 0xFFFF5A5F, 0xFF6E2430, 0xFF3A1218, 0xFFFFF3E6);
@@ -55,7 +56,7 @@ public class ThemeEngineTest {
         assertEquals(p.text, ThemeDecor.remapText(0xFFFFFFFF, p));  // white
     }
 
-    private static ModuleHost.Palette akatsuki() {
+    private static ModuleHost.Palette darkPalette() {
         return new ModuleHost.Palette(
                 0xFF0D1017, 0xFF1C1016, 0xFFF5E9DC, 0xFFD8B4AC,
                 0xFFC1272D, 0xFFFF5A5F, 0xFF6E2430, 0xFF3A1218, 0xFFFFF3E6);
@@ -63,9 +64,9 @@ public class ThemeEngineTest {
 
     @Test public void specDefaultsAndNormalization() {
         // Pre-5.0.16 constructor: blur, mild intensity, host icons,
-        // default launcher — installed themes keep working.
+        // legacy launcher shim default — installed themes keep working.
         ModuleHost.ThemeSpec old = new ModuleHost.ThemeSpec(
-                "t", "T", akatsuki(), "wallpaper.jpg", "", 20);
+                "t", "T", darkPalette(), "wallpaper.jpg", "", 20);
         assertEquals(ModuleHost.ThemeSpec.MODE_BLUR, old.mode);
         assertEquals(35, old.blurIntensity);
         assertEquals("", old.refreshIconAsset);
@@ -73,33 +74,34 @@ public class ThemeEngineTest {
         assertEquals(ModuleHost.ThemeSpec.LAUNCHER_DEFAULT, old.launcherAlias);
 
         ModuleHost.ThemeSpec spec = new ModuleHost.ThemeSpec.Builder(
-                "t", "T", akatsuki())
+                "t", "T", darkPalette())
                 .mode(" SOLID ").blurIntensity(250)
-                .refreshIcon(" shuriken.png ").navHomeIcon("home.png")
-                .launcherAlias("Shuriken").build();
+                .refreshIcon(" refresh.png ").navHomeIcon("home.png")
+                .launcherAlias("anything").build();
         assertEquals(ModuleHost.ThemeSpec.MODE_SOLID, spec.mode);
         assertEquals(100, spec.blurIntensity);
-        assertEquals("shuriken.png", spec.refreshIconAsset);
+        assertEquals("refresh.png", spec.refreshIconAsset);
         assertEquals("home.png", spec.navHomeIconAsset);
         assertEquals("", spec.navVideosIconAsset);
         assertEquals(ModuleHost.ThemeSpec.LAUNCHER_DEFAULT, spec.launcherAlias);
 
         // Maker typos never reach the host unnormalised.
         ModuleHost.ThemeSpec typo = new ModuleHost.ThemeSpec.Builder(
-                "t", "T", akatsuki())
+                "t", "T", darkPalette())
                 .mode("glassy").blurIntensity(-5)
                 .launcherAlias("dragon").build();
         assertEquals(ModuleHost.ThemeSpec.MODE_BLUR, typo.mode);
         assertEquals(0, typo.blurIntensity);
         assertEquals(ModuleHost.ThemeSpec.LAUNCHER_DEFAULT, typo.launcherAlias);
-        assertEquals(".LauncherDefault",
-                ThemeLauncher.componentFor("shuriken"));
-        assertEquals(".LauncherDefault", ThemeLauncher.componentFor("cloud"));
-        assertEquals(".LauncherDefault", ThemeLauncher.componentFor("nope"));
+        // Legacy shim only: every value defaults, nothing applies.
+        assertEquals(ModuleHost.ThemeSpec.LAUNCHER_DEFAULT,
+                ModuleHost.ThemeSpec.normalizeLauncher("anything"));
+        assertEquals(ModuleHost.ThemeSpec.LAUNCHER_DEFAULT,
+                ModuleHost.ThemeSpec.normalizeLauncher(null));
     }
 
     @Test public void glassAlphaContrastSafe() {
-        ModuleHost.Palette p = ThemeEngine.guardPalette(akatsuki());
+        ModuleHost.Palette p = ThemeEngine.guardPalette(darkPalette());
         // Solid mode is always opaque.
         assertEquals(0xFF, ThemeEngine.glassAlpha(p, false, 100, 0xA6));
         // Blur mode: glassier as intensity rises, never unreadable.
@@ -166,7 +168,7 @@ public class ThemeEngineTest {
     }
 
     @Test public void remapTextIdempotent() {
-        ModuleHost.Palette p = akatsuki();
+        ModuleHost.Palette p = darkPalette();
         assertEquals(p.secondary, ThemeDecor.remapText(p.secondary, p));
         assertEquals(p.text, ThemeDecor.remapText(p.text, p));
         assertEquals(p.focus, ThemeDecor.remapText(p.focus, p));
@@ -176,7 +178,7 @@ public class ThemeEngineTest {
         // 5.0.18 neutral builder spec: blur style/header/invert/nav
         // normalise; defaults keep old themes unchanged.
         ModuleHost.ThemeSpec spec = new ModuleHost.ThemeSpec.Builder(
-                "user-theme", "My Theme", akatsuki())
+                "user-theme", "My Theme", darkPalette())
                 .wallpaper("user").headerIcon("user")
                 .blurStyle(" DEEP ").refreshInvert(true)
                 .navColor(0xFF202028).build();
@@ -185,7 +187,7 @@ public class ThemeEngineTest {
         assertTrue(spec.refreshInvert);
         assertEquals(0xFF202028, spec.navColor);
         ModuleHost.ThemeSpec typo = new ModuleHost.ThemeSpec.Builder(
-                "t", "T", akatsuki()).blurStyle("glassy").build();
+                "t", "T", darkPalette()).blurStyle("glassy").build();
         assertEquals(ModuleHost.ThemeSpec.BLUR_FROST, typo.blurStyle);
         assertEquals("", typo.headerIconAsset);
         assertTrue(ThemeEngine.blurStyleFactor("soft")
@@ -209,7 +211,7 @@ public class ThemeEngineTest {
 
         // Nav colour guard: 0 stays surface-default; a nav colour
         // that would hide focus/secondary labels is blended safe.
-        ModuleHost.Palette p = ThemeEngine.guardPalette(akatsuki());
+        ModuleHost.Palette p = ThemeEngine.guardPalette(darkPalette());
         assertEquals(0, ThemeEngine.guardNavColor(p, 0));
         int guarded = ThemeEngine.guardNavColor(p, p.focus);
         assertTrue(ThemeEngine.contrastRatio(p.focus, guarded) >= 3.0);
@@ -238,9 +240,8 @@ public class ThemeEngineTest {
         unknown.put("bogus", new byte[64]);
         assertTrue(ThemeUserAssets.normalize(unknown).error
                 .contains("bogus"));
-        assertEquals("Drawer icon",
-                ThemeUserAssets.slotLabel(ModuleHost.SLOT_DRAWER));
-        assertTrue(ThemeUserAssets.knownSlot(ModuleHost.SLOT_DRAWER));
+        // Drawer slot removed: unknown slots are refused by name.
+        assertTrue(!ThemeUserAssets.knownSlot("drawer"));
         assertEquals(null, ThemeUserAssets.normalize(
                 new java.util.HashMap<>()).error);
     }

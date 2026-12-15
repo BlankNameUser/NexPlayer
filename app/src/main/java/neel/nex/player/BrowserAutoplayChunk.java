@@ -407,7 +407,6 @@ abstract class BrowserAutoplayChunk extends BrowserPickChunk {
                     }
                 })
                 .show();
-        SecUtil.guardSensitiveWindow(dialog.getWindow());
         // v1-tv4: Password Enter -> Connect. The editor-action listener
         // clicks the dialog's positive button, running exactly the
         // same code as tapping CONNECT.

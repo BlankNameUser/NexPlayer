@@ -90,29 +90,24 @@ public interface ModuleHost {
     /** Current host theme palette for this activity. */
     Palette palette(Activity activity);
 
-    /** A module-supplied app theme (additive, v1; extended
-     *  5.0.16-test). The theme maker defines everything here:
-     *  palette colours, mode, blur intensity, wallpaper/accent
-     *  asset names inside the module's own signed .nx, optional
-     *  icon-slot asset names (refresh + bottom-nav tabs; any slot
-     *  left "" keeps the host icon), and a launcher-alias choice.
-     *  The host applies it app-wide — wallpaper replaces the solid
-     *  page, frosted glass cards/nav over it in blur mode (real
-     *  RenderEffect blur of the wallpaper layer on API 31+, a
-     *  precomputed blurred bitmap below that), opaque palette
-     *  cards in solid mode — with a contrast guard so text stays
-     *  readable. Removing the theme (or deleting the module)
-     *  restores the previous host theme AND the default launcher
-     *  icon. The pre-5.0.16 constructor keeps working unchanged
-     *  (blur mode, intensity 35, no icon slots, default launcher),
-     *  so already-installed theme modules need no rebuild.
-     *
-     *  Launcher limit, honestly: Android launcher icons must be
-     *  resources inside the APK, so a .nx can NEVER supply its
-     *  own launcher bitmap. The host predeclares generic alias
-     *  slots (default / shuriken / cloud, drawn as host vector +
-     *  PNG resources) and the theme only CHOICES among them.
-     *  A new launcher shape needs a host update adding a slot. */
+    /** A module-supplied app theme (additive, v1). The theme
+     *  maker defines everything here: palette colours, mode,
+     *  blur intensity/style, wallpaper/accent asset names inside
+     *  the module's own signed .nx, and optional in-app icon-slot
+     *  asset names (header, refresh, bottom-nav tabs; any slot
+     *  left "" keeps the host icon). The host applies it
+     *  app-wide — wallpaper replaces the solid page, frosted
+     *  glass cards/nav over it in blur mode (real RenderEffect
+     *  blur of the wallpaper layer on API 31+, a precomputed
+     *  blurred bitmap below that), opaque palette cards in solid
+     *  mode — with a contrast guard so text stays readable.
+     *  Removing the theme (or deleting the module) restores the
+     *  previous host theme. Themes never change the app drawer
+     *  icon. The launcherAlias field/builder/normaliser remain
+     *  only as a no-op compatibility shim for already-installed
+     *  theme modules built against earlier contract revisions;
+     *  every value normalises to LAUNCHER_DEFAULT and nothing
+     *  is applied. */
     final class ThemeSpec {
         public static final String MODE_BLUR = "blur";
         public static final String MODE_SOLID = "solid";
@@ -120,8 +115,6 @@ public interface ModuleHost {
         public static final String BLUR_SOFT = "soft";
         public static final String BLUR_DEEP = "deep";
         public static final String LAUNCHER_DEFAULT = "default";
-        public static final String LAUNCHER_SHURIKEN = "shuriken";
-        public static final String LAUNCHER_CLOUD = "cloud";
 
         public final String themeId, name;
         public final Palette palette;
@@ -139,7 +132,7 @@ public interface ModuleHost {
         public final String navHomeIconAsset, navVideosIconAsset;
         public final String navNetworkIconAsset, navModulesIconAsset;
         public final String navSettingsIconAsset;
-        /** LAUNCHER_* slot choice (normalised). */
+        /** Legacy compat shim; always LAUNCHER_DEFAULT. */
         public final String launcherAlias;
         /** BLUR_* style (5.0.18): frost = standard frosted
          *  glass, soft = gentler blur + lighter scrim, deep =
@@ -205,8 +198,8 @@ public interface ModuleHost {
         }
 
         public static String normalizeLauncher(String alias) {
-            // 5.0.21: drawer-icon feature removed entirely.
-            // Any stored/requested alias cleans up to default.
+            // Drawer-icon feature removed: any stored/requested
+            // alias cleans up to default and is never applied.
             return LAUNCHER_DEFAULT;
         }
 
@@ -279,11 +272,6 @@ public interface ModuleHost {
     String SLOT_NAV_NETWORK = "navNetwork";
     String SLOT_NAV_MODULES = "navModules";
     String SLOT_NAV_SETTINGS = "navSettings";
-    /** User-loaded drawer/home icon image (5.0.19). Android
-     *  cannot use it as the app drawer bitmap (alias resources
-     *  only); host stores it with the theme, module may offer a
-     *  pinned home-screen shortcut wearing it. */
-    String SLOT_DRAWER = "drawer";
 
     /** Apply a theme whose artwork the USER loaded at runtime
      *  (5.0.18, additive v1) instead of signed .nx assets: the
@@ -294,8 +282,8 @@ public interface ModuleHost {
      *  anything; invalid input refuses the whole theme. Spec
      *  asset-name fields only mark slot presence ("user" when
      *  filled, "" when empty). Removing the theme or deleting
-     *  the module restores the previous theme and the default
-     *  drawer icon, exactly like a signed theme. */
+     *  the module restores the previous theme, exactly like a
+     *  signed theme. */
     boolean applyUserTheme(Activity activity, ThemeSpec spec,
                            java.util.Map<String, byte[]> assets);
 
@@ -334,7 +322,7 @@ public interface ModuleHost {
     void pickFolder(Activity activity, int requestCode);
 
     // ---- network state (additive, v1) ----
-    /** Fresh Wi-Fi LAN state for LAN-only module servers. */
+    /** Fresh Wi-Fi LAN state for modules that need it. */
     NetworkState networkState(Context context);
 
     // ---- module foreground service (additive, v1) ----

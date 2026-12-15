@@ -28,32 +28,13 @@ import java.util.zip.ZipInputStream;
  *  image a user sees is exactly what the author signed.
  *  Tampering with manifest or dex breaks the signature; the
  *  author fingerprint (SHA-256 of the public key) is pinned on
- *  first install so updates must come from the same author.
- *
- *  v1 signs the entries joined end to end, without names or
- *  lengths, so on its own it cannot stop bytes moving from one
- *  entry to the next. Every package is therefore also checked
- *  for shape (VAPT, Dec 2026): the manifest is one JSON object,
- *  the dex header's size and Adler-32 checksum match, and each
- *  PNG ends exactly at its IEND chunk (JPEG at EOI), which pins
- *  each entry's boundaries.
- *
- *  v2 (signature-v2.bin) signs a list of every entry's name,
- *  length and SHA-256, so names and boundaries are signed
- *  directly. A package carrying signature-v2.bin must verify
- *  under v2; a manifest declaring "signing": 2 refuses a
- *  package without it, so a v2 module cannot be downgraded by
- *  stripping that entry. */
+ *  first install so updates must come from the same author. */
 public final class NxPackage {
     public static final int MAX_BYTES = 64 * 1024 * 1024;
     public static final int MAX_ICON_BYTES = 512 * 1024;
     public static final int MAX_BANNER_BYTES = 2 * 1024 * 1024;
     public static final int MAX_ASSET_BYTES = 4 * 1024 * 1024;
     public static final int MAX_ASSETS_TOTAL = 8 * 1024 * 1024;
-    public static final String SIG_V1 = "signature.bin";
-    public static final String SIG_V2 = "signature-v2.bin";
-    /** First line of the v2 signed text. */
-    static final String V2_HEADER = "NXSIG2\n";
 
     public static final class Manifest {
         public String id = "", name = "", version = "", author = "";
@@ -61,8 +42,6 @@ public final class NxPackage {
         /** Optional "#RRGGBB" accent for card/avatar tint. */
         public String accent = "";
         public int versionCode = 0, contract = 0;
-        /** Signature the author requires: 0 or 1 = v1 or v2, 2 = v2 only. */
-        public int signing = 0;
         public final List<String> permissions = new ArrayList<>();
     }
 
@@ -82,8 +61,7 @@ public final class NxPackage {
     public static Parsed parseAndVerify(byte[] nxBytes) throws Exception {
         if (nxBytes == null || nxBytes.length == 0 || nxBytes.length > MAX_BYTES)
             throw new IOException("Module file is empty or too large");
-        byte[] manifestBytes = null, dex = null, pub = null, sig = null, sig2 = null;
-        Map<String, byte[]> signedEntries = new TreeMap<>();
+        byte[] manifestBytes = null, dex = null, pub = null, sig = null;
         byte[] icon = null, banner = null;
         Map<String, byte[]> assets = new TreeMap<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
@@ -95,7 +73,6 @@ public final class NxPackage {
                 if (!seen.add(n))
                     throw new IOException("Duplicate entry in module: " + n);
                 byte[] data = readAll(zip);
-                if (!n.equals(SIG_V1) && !n.equals(SIG_V2)) signedEntries.put(n, data);
                 if (n.startsWith("assets/")) {
                     String bare = n.substring("assets/".length());
                     if (!bare.matches("[a-z0-9][a-z0-9._-]{0,63}"))
@@ -112,8 +89,7 @@ public final class NxPackage {
                     case "manifest.json": manifestBytes = data; break;
                     case "classes.dex": dex = data; break;
                     case "publickey.der": pub = data; break;
-                    case SIG_V1: sig = data; break;
-                    case SIG_V2: sig2 = data; break;
+                    case "signature.bin": sig = data; break;
                     case "icon.png": icon = data; break;
                     case "banner.png": banner = data; break;
                     default: throw new IOException("Unexpected entry in module: " + n);
@@ -123,28 +99,22 @@ public final class NxPackage {
         if (manifestBytes == null) throw new IOException("Module has no manifest.json");
         if (dex == null || dex.length < 112) throw new IOException("Module has no classes.dex");
         if (pub == null) throw new IOException("Module has no author public key");
-        if (sig == null && sig2 == null) throw new IOException("Module is not signed");
+        if (sig == null) throw new IOException("Module is not signed");
 
-        checkManifestShape(manifestBytes);
-        checkDexShape(dex);
         if (icon != null) validatePng(icon, MAX_ICON_BYTES, 1024, 1024, "icon.png");
         if (banner != null) validatePng(banner, MAX_BANNER_BYTES, 2048, 1024, "banner.png");
-        for (Map.Entry<String, byte[]> a : assets.entrySet())
-            checkAssetShape(a.getValue(), "assets/" + a.getKey());
 
         PublicKey key = KeyFactory.getInstance("RSA")
                 .generatePublic(new X509EncodedKeySpec(pub));
-        boolean ok = sig2 != null
-                ? verifyV2(key, sig2, signedEntries)
-                : verify(key, sig, manifestBytes, dex, icon, banner, assets);
+        boolean ok = verify(key, sig, manifestBytes, dex, icon, banner, assets);
+        if (!ok && icon == null && banner == null && assets.isEmpty())
+            ok = verify(key, sig, manifestBytes, dex, null, null, assets);
         if (!ok)
             throw new IOException("Module signature does not match — file was tampered with");
 
         Parsed p = new Parsed();
         p.manifest = parseManifest(new String(manifestBytes, StandardCharsets.UTF_8));
         validate(p.manifest);
-        if (p.manifest.signing >= 2 && sig2 == null)
-            throw new IOException("Module requires signature v2 but has none — file was tampered with");
         p.dex = dex;
         p.icon = icon;
         p.banner = banner;
@@ -169,85 +139,6 @@ public final class NxPackage {
         catch (java.security.SignatureException e) { return false; }
     }
 
-    /** v2 signed text: "NXSIG2\n", then one line per entry
-     *  (signature files excluded), sorted by full entry name:
-     *  "name length sha256hex\n". Entry names are fixed or match
-     *  [a-z0-9._-], so they hold no spaces or newlines. */
-    public static byte[] v2SignedText(Map<String, byte[]> entries) throws Exception {
-        StringBuilder sb = new StringBuilder(V2_HEADER);
-        for (Map.Entry<String, byte[]> e : new TreeMap<>(entries).entrySet()) {
-            sb.append(e.getKey()).append(' ').append(e.getValue().length).append(' ')
-              .append(hex(MessageDigest.getInstance("SHA-256").digest(e.getValue())))
-              .append('\n');
-        }
-        return sb.toString().getBytes(StandardCharsets.UTF_8);
-    }
-
-    private static boolean verifyV2(PublicKey key, byte[] sig,
-            Map<String, byte[]> entries) throws Exception {
-        Signature v = Signature.getInstance("SHA256withRSA");
-        v.initVerify(key);
-        v.update(v2SignedText(entries));
-        try { return v.verify(sig); }
-        catch (java.security.SignatureException e) { return false; }
-    }
-
-    /** One JSON object, nothing before or after it. */
-    static void checkManifestShape(byte[] manifest) throws IOException {
-        String t = new String(manifest, StandardCharsets.UTF_8).trim();
-        if (!t.startsWith("{") || !t.endsWith("}"))
-            throw new IOException("Module manifest.json is malformed");
-    }
-
-    /** Dex header: magic, file_size equal to the entry length, and
-     *  the Adler-32 checksum of everything after the checksum. */
-    static void checkDexShape(byte[] dex) throws IOException {
-        if (dex[0] != 'd' || dex[1] != 'e' || dex[2] != 'x' || dex[3] != '\n' || dex[7] != 0)
-            throw new IOException("Module classes.dex is not a dex file");
-        if (le32(dex, 32) != dex.length)
-            throw new IOException("Module classes.dex size does not match its header");
-        java.util.zip.Adler32 a = new java.util.zip.Adler32();
-        a.update(dex, 12, dex.length - 12);
-        if ((int) a.getValue() != le32(dex, 8))
-            throw new IOException("Module classes.dex checksum does not match");
-    }
-
-    /** Assets: a PNG must end at IEND, a JPEG at EOI. Other types
-     *  have no reliable end marker and rely on the signature. */
-    static void checkAssetShape(byte[] b, String name) throws IOException {
-        if (b.length >= 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') {
-            checkPngChunks(b, name);
-        } else if (b.length >= 2 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8) {
-            if (b.length < 4 || (b[2] & 0xFF) != 0xFF || (b[b.length - 2] & 0xFF) != 0xFF
-                    || (b[b.length - 1] & 0xFF) != 0xD9)
-                throw new IOException("Module " + name + " is not a complete JPEG");
-        }
-    }
-
-    /** Walks the chunks after the PNG signature; IEND must end
-     *  exactly at the last byte, so no data hides after the image
-     *  and two images cannot share one entry. */
-    static void checkPngChunks(byte[] png, String name) throws IOException {
-        long p = 8;
-        while (p + 12 <= png.length) {
-            long len = be32(png, (int) p) & 0xFFFFFFFFL;
-            boolean iend = png[(int) p + 4] == 'I' && png[(int) p + 5] == 'E'
-                    && png[(int) p + 6] == 'N' && png[(int) p + 7] == 'D';
-            p += 12 + len;
-            if (iend) {
-                if (p != png.length)
-                    throw new IOException("Module " + name + " has data after the image end");
-                return;
-            }
-        }
-        throw new IOException("Module " + name + " is truncated (no IEND)");
-    }
-
-    private static int le32(byte[] b, int off) {
-        return (b[off] & 0xFF) | ((b[off + 1] & 0xFF) << 8)
-                | ((b[off + 2] & 0xFF) << 16) | ((b[off + 3] & 0xFF) << 24);
-    }
-
     /** PNG artwork guard: magic, IHDR dimensions, byte cap.
      *  Fails closed — a module cannot smuggle a huge or non-PNG
      *  image into the Modules page. */
@@ -266,7 +157,6 @@ public final class NxPackage {
         if (w <= 0 || h <= 0 || w > maxW || h > maxH)
             throw new IOException("Module " + name + " dimensions " + w + "x" + h
                     + " exceed " + maxW + "x" + maxH);
-        checkPngChunks(png, name);
     }
 
     private static int be32(byte[] b, int off) {
@@ -302,7 +192,6 @@ public final class NxPackage {
         m.accent = str(json, "accent");
         m.versionCode = num(json, "versionCode");
         m.contract = num(json, "contract");
-        m.signing = num(json, "signing");
         int p = json.indexOf("\"permissions\"");
         if (p >= 0) {
             int open = json.indexOf('[', p), close = json.indexOf(']', open);

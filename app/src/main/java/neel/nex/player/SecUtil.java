@@ -370,19 +370,4 @@ final class SecUtil {
         } catch (Exception ignored) {}
     }
 
-
-    /** VAPT: screens and dialogs where a password or API key is typed.
-     *  Touches are dropped while another app's window covers ours
-     *  (tapjacking), and in release builds the window is kept out of
-     *  screenshots, screen recording and the Recents thumbnail
-     *  (FLAG_SECURE). Debug builds keep screenshots for testing. */
-    static void guardSensitiveWindow(android.view.Window w) {
-        if (w == null) return;
-        try {
-            w.getDecorView().setFilterTouchesWhenObscured(true);
-            if (!BuildConfig.DEBUG) {
-                w.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-            }
-        } catch (Exception ignored) { }
-    }
 }

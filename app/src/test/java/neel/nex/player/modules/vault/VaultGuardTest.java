@@ -21,7 +21,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 /** Vault guards: traversal-safe paths, conflict-safe restore,
  *  chunk math, OLD 1 MiB blob decrypt (5.0.7 format), new 4 MiB
- *  pipelined roundtrip, subtitle module gone, biometric-only,
+ *  pipelined roundtrip, biometric-only,
  *  and the module boundary (vault code imports no main-player
  *  classes except host R + modules.host contract). */
 public class VaultGuardTest {

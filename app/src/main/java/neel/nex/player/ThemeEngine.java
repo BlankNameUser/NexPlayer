@@ -39,7 +39,8 @@ public final class ThemeEngine {
         public final String mode;
         /** 0..100, blur mode only. */
         public final int blurIntensity;
-        /** ModuleHost.ThemeSpec.LAUNCHER_* slot. */
+        /** Legacy stored value; drawer-icon feature removed,
+         *  always normalised to default and never applied. */
         public final String launcherAlias;
         /** Icon slot (ThemeIcons.SLOT_*) -> stored asset file;
          *  only slots the maker filled are present. */
@@ -209,7 +210,6 @@ public final class ThemeEngine {
             }
             prefs.setTheme(Themes.MODULE);
             Themes.applyNightMode(Themes.MODULE);
-            ThemeLauncher.set(c, spec.launcherAlias);
             cacheLoaded = false; cached = null;
             bump(c);
             return true;
@@ -228,12 +228,7 @@ public final class ThemeEngine {
      *  theme in Settings). */
     public static synchronized boolean clear(Context c, String moduleId) {
         Active a = active(c);
-        if (a == null) {
-            // No theme, so the default launcher icon is correct;
-            // heal any orphaned alias state on the way out.
-            ThemeLauncher.set(c, ModuleHost.ThemeSpec.LAUNCHER_DEFAULT);
-            return false;
-        }
+        if (a == null) return false;
         if (moduleId != null && !moduleId.equals(a.moduleId)) return false;
         String prev = "white";
         try {
@@ -247,7 +242,6 @@ public final class ThemeEngine {
         if (files != null) for (File f : files) f.delete();
         new Prefs(c).setTheme(prev);
         Themes.applyNightMode(prev);
-        ThemeLauncher.set(c, ModuleHost.ThemeSpec.LAUNCHER_DEFAULT);
         cacheLoaded = false; cached = null;
         bump(c);
         return true;
@@ -261,10 +255,6 @@ public final class ThemeEngine {
     /** Decorate a themed activity with the active module theme
      *  (wallpaper + frosted recolor). No-op without one. */
     public static void decorate(Activity a) {
-        // 5.0.17: heal launcher-alias drift on every themed
-        // screen, not only app start — apply-then-update or a
-        // launcher that dropped the switch gets corrected.
-        ThemeLauncher.reconcile(a);
         Active act = active(a);
         if (act != null) ThemeDecor.decorate(a, act);
     }

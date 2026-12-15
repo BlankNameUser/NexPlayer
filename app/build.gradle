@@ -5,23 +5,18 @@ plugins {
 android {
     namespace 'neel.nex.player'
     compileSdk 34
-    // VAPT/size: an installed NDK lets the build strip debug symbols
-    // from bundled native libs (libc++_shared.so arm64 shipped unstripped).
-    ndkVersion '29.0.14206865'
 
     // v11: About/Home read the version dynamically from
     // BuildConfig.VERSION_NAME — needs BuildConfig generation on.
     buildFeatures {
         buildConfig true
     }
-    // Vault module sources live outside the APK (shipped as
-    // vault.nx); unit tests still compile them for guard tests.
+    // Module sources live outside the APK (shipped as .nx);
+    // unit tests still compile them for guard tests.
     sourceSets {
         test {
             java.srcDirs += ['src/test/java',
                              '../modules-src/vault/java',
-                             '../modules-src/smbserver/java',
-                             '../modules-src/themes/java',
                              '../modules-src/nexplayertheme/java']
         }
     }
@@ -33,10 +28,7 @@ android {
         // conventionally"), and Keystore AES-GCM keys (SecretStore,
         // saved-login encryption) need API 23+. No device Neel uses
         // is below 23.
-        // VAPT (14 Dec 2026): minSdk 23 -> 24. Drops Android 6, which
-        // gets no security updates (MobSF High), and lets the APK be
-        // signed v2+v3 only, which removes the Janus (v1) finding.
-        minSdk 24
+        minSdk 23
         targetSdk 34
         // v4.0.3 (10 Dec 2026): per-folder audio memory — audio now
         // carries forward across the whole folder like subtitles
@@ -47,8 +39,8 @@ android {
         // per-file pick > per-folder pick > global preferred-
         // language default; a stored name missing in the file falls
         // through to the next level.
-        versionCode 76
-        versionName '5.0.21'
+        versionCode 77
+        versionName '5.0.22'
         // libVLC AAR ships native libs for arm64-v8a, armeabi-v7a, x86, x86_64.
         // Ship only the two ARM ABIs to keep the APK lean on phones/TVs.
         ndk {
@@ -65,24 +57,14 @@ android {
     // unsigned rather than failing. Key: alias "nexplayer", RSA 4096,
     // self-signed, valid 2026-12-06 to 2054-04-23. Fingerprints are
     // recorded in PHONE_FINAL_BUILD.md (no passwords).
-    // Looked up in the project root first (git-ignored), then one level
-    // up. If storeFile is not found as written (e.g. a path from another
-    // machine), the keystore of the same name next to the properties
-    // file is used.
-    def signingPropsFile = file("${rootDir}/release-signing.properties")
-    if (!signingPropsFile.exists()) signingPropsFile = file("${rootDir}/../release-signing.properties")
+    def signingPropsFile = file("${rootDir}/../release-signing.properties")
     def signingProps = new Properties()
-    def signingStoreFile = null
     if (signingPropsFile.exists()) {
-        signingPropsFile.withInputStream { signingProps.load(it) }
-        signingStoreFile = file(signingProps['storeFile'])
-        if (!signingStoreFile.exists()) {
-            signingStoreFile = new File(signingPropsFile.parentFile, signingStoreFile.name)
-        }
+        signingProps.load(new FileInputStream(signingPropsFile))
     }
     signingConfigs {
-        // Test builds: pinned debug keystore so every test APK
-        // installs over the previous one (Neel rule 13 Dec).
+        // Debug builds: pinned debug keystore when present so
+        // debug APKs install over the previous one.
         debug {
             // Pinned debug keystore when present (install-over chain);
             // absent on a fresh clone, Gradle default debug key is used.
@@ -96,13 +78,7 @@ android {
         }
         release {
             if (signingPropsFile.exists()) {
-                storeFile signingStoreFile
-                // VAPT: v2 + v3 only (v3 allows future key rotation).
-                // v1 is off since minSdk 24: every supported device
-                // verifies v2, and no v1 block means no Janus finding.
-                enableV1Signing false
-                enableV2Signing true
-                enableV3Signing true
+                storeFile file(signingProps['storeFile'])
                 storePassword signingProps['storePassword']
                 keyAlias signingProps['keyAlias']
                 keyPassword signingProps['keyPassword']
@@ -112,28 +88,15 @@ android {
 
     buildTypes {
         release {
-            // VAPT hardening: app code shrunk + obfuscated, resources
-            // shrunk, Log.v/d/i stripped. Libraries (libVLC JNI, SMB
-            // stacks) are kept whole by proguard-rules.pro. Archive
-            // build/outputs/mapping/release/mapping.txt privately.
-            debuggable false
-            minifyEnabled true
-            shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            // Minify/shrinking deliberately OFF — the libvlc-all 3.6.5
+            // AAR ships NO consumer ProGuard rules, and R8 could strip
+            // JNI-bound libvlc Java methods; the size win would be tiny
+            // (the APK is mostly native .so).
+            minifyEnabled false
+            shrinkResources false
             if (signingPropsFile.exists()) {
                 signingConfig signingConfigs.release
             }
-        }
-        // VAPT testing build: identical to release (same code, same
-        // obfuscation, same package) except src/vapt/res/xml/
-        // network_security_config.xml also trusts user CAs, so
-        // testers can proxy HTTPS. Never ship it to users.
-        vapt {
-            initWith release
-            matchingFallbacks = ['release']
-            // Installable without the release key (debug key); with
-            // the key present it is signed like release.
-            signingConfig signingPropsFile.exists() ? signingConfigs.release : signingConfigs.debug
         }
         debug {
             // Keep the debug APK installable on low-end devices; no minify.
@@ -152,29 +115,6 @@ android {
     // decoding, All Videos sorting/filtering. Run: ./gradlew test
     testOptions {
         unitTests.returnDefaultValues = true
-    }
-
-    // Size: one APK per CPU type (each carries a single libVLC, about
-    // half the size) plus the universal APK, which installs anywhere
-    // and is the one handed to VAPT testers.
-    splits {
-        abi {
-            enable true
-            reset()
-            include 'arm64-v8a', 'armeabi-v7a'
-            universalApk true
-        }
-    }
-
-    packaging {
-        resources {
-            // BouncyCastle Picnic (post-quantum signature) tables, ~1.2 MB;
-            // nothing in the SMB stack uses Picnic.
-            excludes += 'org/bouncycastle/pqc/crypto/picnic/**'
-            // Build metadata only.
-            excludes += ['META-INF/versions/*/OSGI-INF/**', 'META-INF/*.kotlin_module',
-                         'kotlin/**/*.kotlin_builtins', 'DebugProbesKt.bin']
-        }
     }
 }
 

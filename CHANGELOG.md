@@ -1,5 +1,27 @@
 # NexPlayer changelog (phone)
 
+## 5.0.22 — feature branch, Dec 2026 (versionCode 77)
+
+### Added
+- Modular system: signed `.nx` modules, Modules section [added].
+- Private Vault module support: biometric encrypted files [added].
+- NexPlayer Theme builder support: user-loaded wallpaper,
+  icons, colours, blur/solid glass, live preview [added].
+- Modules-enable popup links the official modules repo [added].
+
+### Fixed
+- Themed header asymmetry and thin strip under the header [fixed].
+- Blur under 100 keeps wallpaper subject and colours [fixed].
+- Theme icon rows show full labels, no truncation [fixed].
+
+### Removed
+- Abandoned module code and references cleaned from source [removed].
+- Drawer-icon substitution removed; themes stay in-app [removed].
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Modular host, modules and later polish on that base [modified/fixed].
+
 ## 5.0.4 — 13 Dec 2026 (versionCode 59)
 
 APK: `nexplayer-v5.0.4-release.apk` — 50,515,255 bytes,

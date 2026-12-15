@@ -83,7 +83,7 @@ final class ThemeIcons {
                                          ThemeEngine.Active act) {
         boolean themed = apply(iv, act, SLOT_REFRESH);
         // Invert option: colour-invert whatever glyph is showing
-        // (themed bitmap or host icon) so a dark shuriken reads
+        // (themed bitmap or host icon) so a dark glyph reads
         // on dark wallpaper. Clean matrix, no artifacts.
         if (act != null && act.refreshInvert) {
             android.graphics.ColorMatrix invert =

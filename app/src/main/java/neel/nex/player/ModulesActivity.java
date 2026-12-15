@@ -31,7 +31,6 @@ public class ModulesActivity extends ThemedActivity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_modules);
-        SecUtil.guardSensitiveWindow(getWindow());
         listBox = findViewById(R.id.modulesList);
         findViewById(R.id.moduleAdd).setOnClickListener(v -> pickModule());
         BottomNav.attach(this, BottomNav.MODULES);

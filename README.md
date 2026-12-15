@@ -14,15 +14,24 @@ White, Dark, Dimm and System themes. It copies fast too: 63–66 MB/s stable bot
 on a Wi-Fi 5 link, with transfers that keep going in the background
 even with the screen off.
 
-Package: `neel.nex.player` · Current version: **5.0.4** (Dec 2026,
-versionCode 59) · Latest release: [v5.0.4](https://github.com/BlankNameUser/NexPlayer/releases/tag/v5.0.4).
+Package: `neel.nex.player` · Feature branch version: **5.0.22**
+(Dec 2026, versionCode 77) · Latest release:
+[v5.0.4](https://github.com/BlankNameUser/NexPlayer/releases/tag/v5.0.4).
+Pulling the feature branch and building produces the main APK
+with the latest features.
 
 The Google TV version lives in the separate [NexPlayerTV](https://github.com/BlankNameUser/NexPlayerTV) repo.
 
-## What's new in 5.0.4
+## What's new on the feature branch (5.0.22)
 
-- Paused seek no longer kills audio.
-- OpenSL ES is the default audio output.
+- Modular system: signed `.nx` modules load in a Modules
+  section; official modules live in
+  [NexPlayerModules](https://github.com/BlankNameUser/NexPlayerModules).
+- Private Vault module: biometric-only encrypted files.
+- NexPlayer Theme module: neutral theme builder, nothing
+  preloaded — wallpaper, icons, colours and glass blur are
+  loaded and tuned by the user, with live preview.
+- Themed header bars align symmetrically with list cards.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 
@@ -66,6 +75,12 @@ Full history: [CHANGELOG.md](CHANGELOG.md).
   and show videos in `.nomedia` folders.
 - **Seamless UI** — one merged surface in light and dark mode, matching
   status and navigation bars, with a subtle precalculated frosted header.
+- **Modules** — optional signed `.nx` modules (Private Vault,
+  NexPlayer Theme builder) install from file or the official
+  modules repo; the Modules tab toggle stays off until enabled,
+  and installed modules survive app updates. Module makers:
+  see `MODULE_BOUNDARY.md`, `docs/MODULE_THEMES.md` and the
+  [Module Development Kit](https://github.com/BlankNameUser/NexplayerModuleDevelopmentKit).
 
 SMB thumbnails are badges-only: VLC's proper thumbnail API is VLC 4-only
 and this engine is VLC 3.0.22.
@@ -89,7 +104,9 @@ Requirements: JDK 17, Android SDK with platform 34 + build-tools 34.0.0,
 Gradle 8.14.1.
 
 ```bash
-./restore-assets.sh   # decodes the binary assets (launcher icons, wrapper jar)
+./restore-assets.sh   # decodes the binary assets (icons, wrapper jar, module artwork)
+./gradlew assembleDebug
+# APK: app/build/outputs/apk/debug/app-debug.apk (main package, latest features)
 ./gradlew assembleRelease
 # APK: app/build/outputs/apk/release/app-release.apk
 ```
@@ -97,7 +114,7 @@ Gradle 8.14.1.
 `local.properties` (with `sdk.dir`) is not in the repo — create it or set
 `ANDROID_HOME`.
 
-Binary files (launcher PNGs, Gradle wrapper jar) are stored base64-encoded
+Binary files (launcher/module PNGs, Gradle wrapper jar) are stored base64-encoded
 under `binary-assets/` — the GitHub API only carries text — and
 `restore-assets.sh` decodes them back.
 
