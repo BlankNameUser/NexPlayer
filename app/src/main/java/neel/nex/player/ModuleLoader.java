@@ -105,7 +105,7 @@ public final class ModuleLoader {
             throw new IOException("Module entry does not implement the contract");
         NexModule module = (NexModule) instance;
         // Per-module bridge: service slot / picker scoped to this id.
-        module.onLoad(new HostBridge(p.manifest.id));
+        module.onLoad(new HostBridge(p.manifest.id, p.manifest.permissions));
         Loaded loaded = new Loaded(p.manifest, module, file, p.fingerprint, p.icon, p.banner, p.assets);
         LOADED.put(p.manifest.id, loaded);
         return loaded;
@@ -166,6 +166,7 @@ public final class ModuleLoader {
         ModuleForegroundService.forceStop(loaded.manifest.id, "delete");
         // 5.1: the module's feature switches go with it.
         if (c != null) ModuleFeatureStore.wipe(c, loaded.manifest.id);
+        PlayerEventHub.DEFAULT.register(loaded.manifest.id, null, null);
         LOADED.remove(loaded.manifest.id);
         loaded.file.setWritable(true);
         if (loaded.file.exists() && !loaded.file.delete())

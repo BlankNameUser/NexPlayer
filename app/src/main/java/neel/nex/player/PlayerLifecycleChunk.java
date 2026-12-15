@@ -305,6 +305,7 @@ abstract class PlayerLifecycleChunk extends PlayerReturnChunk {
         }
         handler.removeCallbacksAndMessages(null);
         sleepRunnable = null;
+        moduleEventsStop(false); // 5.1: before release, while time is readable
         if (player != null) {
             try { player.setEventListener(null); } catch (Exception ignored) {}
             try { player.stop(); } catch (Exception ignored) {}

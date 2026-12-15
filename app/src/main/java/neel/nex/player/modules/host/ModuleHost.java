@@ -399,4 +399,25 @@ public interface ModuleHost {
      *  tap shows the host's unlock button. */
     boolean playerSetInputLocked(Activity player, boolean locked);
     boolean playerInputLocked(Activity player);
+
+    /** Playback events. Needs "player-events" in the manifest's
+     *  permissions (shown on the install warning). URIs never carry a
+     *  login, query or fragment: an SMB file arrives as
+     *  smb://host/share/path. Called on the main thread; positions at
+     *  most once a second. */
+    interface PlayerEvents {
+        void onStart(String uri, String title, long durationMs);
+        void onPosition(long posMs);
+        /** completed = the file played to its end. */
+        void onStop(long posMs, boolean completed);
+    }
+    /** One listener per module; null unregisters. False when the
+     *  manifest lacks "player-events". */
+    boolean registerPlayerEvents(PlayerEvents events);
+    /** Seek the player, clamped to the file; false elsewhere. */
+    boolean playerSeek(Activity player, long posMs);
+    long playerPosition(Activity player);
+    /** Add a subtitle file the module wrote to its own private storage
+     *  (.srt .ass .ssa .vtt .sub, at most 5 MiB). */
+    boolean playerAddSubtitle(Activity player, java.io.File file, boolean select);
 }

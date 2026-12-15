@@ -60,7 +60,9 @@ public class SmbServerGuardTest {
         assertTrue(bridge.contains("public HostBridge(String moduleId)"));
         assertTrue(bridge.contains("EXTRA_PICK_LOCAL_ONLY"));
         String loader = read("src/main/java/neel/nex/player/ModuleLoader.java");
-        assertTrue(loader.contains("new HostBridge(p.manifest.id)"));
+        // Per-module bridge bound to the id (5.1 also passes the
+        // manifest permissions).
+        assertTrue(loader.contains("new HostBridge(p.manifest.id"));
         assertTrue(loader.contains("forceStop(loaded.manifest.id, \"delete\")"));
     }
 

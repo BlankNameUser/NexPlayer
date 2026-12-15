@@ -77,6 +77,15 @@ final class PlayerModuleSlots {
         return out;
     }
 
+    static final long MAX_SUBTITLE_BYTES = 5L * 1024 * 1024;
+
+    /** A module-supplied subtitle: a regular, non-empty file of at
+     *  most 5 MiB with a subtitle extension. */
+    static boolean acceptableSubtitle(String name, long length, boolean isFile) {
+        if (name == null || !isFile || length <= 0 || length > MAX_SUBTITLE_BYTES) return false;
+        return name.toLowerCase(java.util.Locale.ROOT).matches(".+\\.(srt|ass|ssa|vtt|sub)");
+    }
+
     private static void warn(Entry e, Throwable t) {
         try { android.util.Log.w("NexModules", "player slot failed in " + e.moduleId, t); }
         catch (Throwable ignored) { /* JVM unit tests: android.util.Log is a stub */ }

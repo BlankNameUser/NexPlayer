@@ -1,6 +1,7 @@
 package neel.nex.player;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -133,6 +134,18 @@ public class PlayerModuleSlotsTest {
         bad.throwing = true;
         assertTrue(PlayerModuleSlots.toolButtons(
                 Collections.singletonList(entry("bad", bad)), check).isEmpty());
+    }
+
+    @Test public void subtitleFilesAreCheckedBeforeLoading() {
+        assertTrue(PlayerModuleSlots.acceptableSubtitle("movie.en.srt", 40_000, true));
+        assertTrue(PlayerModuleSlots.acceptableSubtitle("MOVIE.ASS", 1, true));
+        assertTrue(PlayerModuleSlots.acceptableSubtitle("a.vtt", 5L * 1024 * 1024, true));
+        assertFalse(PlayerModuleSlots.acceptableSubtitle("a.exe", 100, true));
+        assertFalse(PlayerModuleSlots.acceptableSubtitle("a.srt.apk", 100, true));
+        assertFalse(PlayerModuleSlots.acceptableSubtitle("a.srt", 0, true));
+        assertFalse(PlayerModuleSlots.acceptableSubtitle("a.srt", 5L * 1024 * 1024 + 1, true));
+        assertFalse(PlayerModuleSlots.acceptableSubtitle("subs.srt", 100, false));
+        assertFalse(PlayerModuleSlots.acceptableSubtitle(null, 100, true));
     }
 
     @Test public void buttonCountIsCappedPerModule() {

@@ -116,6 +116,41 @@ import java.util.List;
 /** Chunk of PlayerActivity — split for size only; behavior identical to the
  *  original single file. See PlayerActivity for the assembled class. */
 abstract class PlayerStartChunk extends PlayerEngineChunk {
+    // ---- 5.1: module player events (PlayerEventHub) ----
+    private PlayerEventHub.Session moduleSession;
+    private String moduleSessionUri;
+    private boolean moduleSessionStopped;
+
+    /** Playing: start a session for a new file (or a replay after the
+     *  previous one ended); the hub ignores repeats. */
+    protected void moduleEventsPlaying() {
+        if (playUri == null) return;
+        if (moduleSession == null || moduleSessionStopped || !playUri.equals(moduleSessionUri)) {
+            if (moduleSession != null && !moduleSessionStopped) moduleSession.stop(moduleTime(), false);
+            moduleSession = PlayerEventHub.DEFAULT.newSession();
+            moduleSessionUri = playUri;
+            moduleSessionStopped = false;
+        }
+        long len = 0;
+        try { len = player != null ? player.getLength() : 0; } catch (Exception ignored) {}
+        moduleSession.start(playUri, title, len);
+    }
+
+    protected void moduleEventsPosition() {
+        if (moduleSession != null && !moduleSessionStopped)
+            moduleSession.position(moduleTime(), android.os.SystemClock.elapsedRealtime());
+    }
+
+    protected void moduleEventsStop(boolean completed) {
+        if (moduleSession == null || moduleSessionStopped) return;
+        moduleSession.stop(moduleTime(), completed);
+        moduleSessionStopped = true;
+    }
+
+    private long moduleTime() {
+        try { return player != null ? Math.max(0, player.getTime()) : 0; }
+        catch (Exception e) { return 0; }
+    }
     // Cross-chunk declarations (implemented in a later chunk).
     protected abstract boolean addTrackPreselectOptions(Media media);
     protected abstract void applyPreferredTracks();
@@ -205,6 +240,7 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
                         // 4.1: the paused-seek preview plays for 0.2 s —
                         // keep showing Play, and keep the seek target.
                         if (seekPreview) break;
+                        moduleEventsPlaying();
                         // Playback (re)started while backgrounded, or
                         // after a background pause without the user
                         // pressing Play (track-switch resume, repeat,
@@ -294,6 +330,7 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
                             setPlayIcon(false);
                             break;
                         }
+                        moduleEventsStop(true);
                         // Ended while backgrounded / background-paused
                         // / finishing: never finish, repeat or advance
                         // unseen. Stay paused at the end; Play is the
@@ -368,6 +405,7 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
                         // Keep the bar/labels honest between updater
                         // ticks (and right after a seek lands).
                         updateProgressUi();
+                        if (event.type == MediaPlayer.Event.TimeChanged) moduleEventsPosition();
                         break;
                 }
             }

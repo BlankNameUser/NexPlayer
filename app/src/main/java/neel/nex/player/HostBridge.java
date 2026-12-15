@@ -33,7 +33,14 @@ import neel.nex.player.modules.host.ModuleHost;
  *  one module can never stop another module's service. */
 public final class HostBridge implements ModuleHost {
     private final String moduleId;
-    public HostBridge(String moduleId) { this.moduleId = moduleId; }
+    /** Manifest permissions, for the calls that need one declared
+     *  (5.1: "player-events"). */
+    private final java.util.List<String> permissions;
+    public HostBridge(String moduleId) { this(moduleId, java.util.Collections.emptyList()); }
+    public HostBridge(String moduleId, java.util.List<String> permissions) {
+        this.moduleId = moduleId;
+        this.permissions = new java.util.ArrayList<>(permissions);
+    }
     String moduleId() { return moduleId; }
 
     @Override public Palette palette(Activity activity) {
@@ -360,5 +367,41 @@ public final class HostBridge implements ModuleHost {
     @Override public boolean playerInputLocked(Activity activity) {
         PlayerActivity p = playerOf(activity);
         return p != null && p.locked;
+    }
+
+    @Override public boolean registerPlayerEvents(PlayerEvents events) {
+        return PlayerEventHub.DEFAULT.register(moduleId, permissions, events);
+    }
+
+    @Override public boolean playerSeek(Activity activity, long posMs) {
+        PlayerActivity p = playerOf(activity);
+        if (p == null || p.player == null) return false;
+        long len = 0;
+        try { len = p.player.getLength(); } catch (Exception ignored) {}
+        long t = Math.max(0, posMs);
+        if (len > 0 && t > len) t = len;
+        boolean paused;
+        try { paused = !p.player.isPlaying(); } catch (Exception e) { paused = true; }
+        p.requestSeek(t, paused);
+        return true;
+    }
+
+    @Override public long playerPosition(Activity activity) {
+        PlayerActivity p = playerOf(activity);
+        if (p == null || p.player == null) return -1;
+        try { return p.player.getTime(); } catch (Exception e) { return -1; }
+    }
+
+    @Override public boolean playerAddSubtitle(Activity activity, java.io.File file, boolean select) {
+        PlayerActivity p = playerOf(activity);
+        if (p == null || p.player == null || file == null) return false;
+        if (!PlayerModuleSlots.acceptableSubtitle(file.getName(), file.length(), file.isFile()))
+            return false;
+        try {
+            return p.player.addSlave(org.videolan.libvlc.interfaces.IMedia.Slave.Type.Subtitle,
+                    android.net.Uri.fromFile(file), select);
+        } catch (Exception e) {
+            return false;
+        }
     }
 }
