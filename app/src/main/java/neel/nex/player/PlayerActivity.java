@@ -38,6 +38,17 @@ import java.io.File;
  * the lock icon.
  */
 public class PlayerActivity extends PlayerLifecycleChunk {
+    /** 5.1: module tool buttons and swipes (brightness/volume…). */
+    private PlayerModuleControls moduleControls;
+    /** 5.1: rebuild module tool buttons on every return, so a feature
+     *  switched on or off on the Modules page applies at once. */
+    @Override protected void onResume() {
+        super.onResume();
+        if (moduleControls != null)
+            moduleControls.refreshToolButtons(
+                    (android.widget.LinearLayout) findViewById(R.id.btnLockTool).getParent());
+    }
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         // Dimm keeps the black player surface, but its chrome accents
         // (seek, selected track, dialogs) use coral instead of blue.
@@ -169,6 +180,7 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         findViewById(R.id.btnRewind10).setOnClickListener(v -> { seekBy(-seekStepMs); pokeControls(); });
         findViewById(R.id.btnForward10).setOnClickListener(v -> { seekBy(seekStepMs); pokeControls(); });
         findViewById(R.id.btnLockTool).setOnClickListener(v -> lock());
+        moduleControls = new PlayerModuleControls(this);
         btnSpeed.setOnClickListener(v -> { showSpeedDialog(); pokeControls(); });
         btnSleep.setOnClickListener(v -> { showSleepTimerDialog(); pokeControls(); });
         findViewById(R.id.btnRotate).setOnClickListener(v -> { toggleRotation(); pokeControls(); });
@@ -331,6 +343,10 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         // NOT hand the gesture to the remaining finger.
         tapOverlay.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent event) {
+                // 5.1: module swipes see the stream first; they never
+                // consume it (the drag guard below stops taps/seeks).
+                if (moduleControls != null)
+                    moduleControls.onTouch(event, v, locked, pinch.isInProgress());
                 switch (event.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
                         touchDown[0] = event.getX();

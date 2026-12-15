@@ -380,4 +380,23 @@ public interface ModuleHost {
     boolean featureEnabled(Context context, String featureId);
     /** One listener per module; null unregisters. */
     void registerFeatureEvents(FeatureEvents events);
+
+    // ---- video player (5.1, additive; declare "minHost") ----
+    // These act only on the player screen (the Activity passed to
+    // NexModulePlayerControls callbacks) and return false/-1
+    // anywhere else.
+    /** Brightness of the player window only, 0..1; a negative value
+     *  goes back to the system brightness. The system setting is
+     *  never changed, and closing the player ends it. */
+    boolean playerSetBrightness(Activity player, float level);
+    /** Current player-window brightness 0..1 (the system level when
+     *  the window follows it), or -1 if unknown. */
+    float playerBrightness(Activity player);
+    /** Short message in the player's centre chip ("☀ 62 %"). */
+    boolean playerShowChip(Activity player, String text);
+    /** Lock or unlock the player's controls: while locked, taps,
+     *  pinches, double-tap seeks and module swipes do nothing, and a
+     *  tap shows the host's unlock button. */
+    boolean playerSetInputLocked(Activity player, boolean locked);
+    boolean playerInputLocked(Activity player);
 }

@@ -311,4 +311,54 @@ public final class HostBridge implements ModuleHost {
     @Override public void registerFeatureEvents(FeatureEvents events) {
         ModuleFeatureStore.register(moduleId, events);
     }
+
+    // ---- video player (5.1) ----
+    private static PlayerActivity playerOf(Activity a) {
+        return a instanceof PlayerActivity && !a.isFinishing() ? (PlayerActivity) a : null;
+    }
+
+    @Override public boolean playerSetBrightness(Activity activity, float level) {
+        PlayerActivity p = playerOf(activity);
+        if (p == null || Float.isNaN(level)) return false;
+        android.view.WindowManager.LayoutParams lp = p.getWindow().getAttributes();
+        // Floor at 1 %: a 0 window brightness can turn some panels off.
+        lp.screenBrightness = level < 0f ? -1f : Math.max(0.01f, Math.min(1f, level));
+        p.getWindow().setAttributes(lp);
+        return true;
+    }
+
+    @Override public float playerBrightness(Activity activity) {
+        PlayerActivity p = playerOf(activity);
+        if (p == null) return -1f;
+        float w = p.getWindow().getAttributes().screenBrightness;
+        if (w >= 0f) return w;
+        try {
+            int sys = android.provider.Settings.System.getInt(p.getContentResolver(),
+                    android.provider.Settings.System.SCREEN_BRIGHTNESS);
+            return Math.max(0f, Math.min(1f, sys / 255f));
+        } catch (Exception e) {
+            return -1f;
+        }
+    }
+
+    @Override public boolean playerShowChip(Activity activity, String text) {
+        PlayerActivity p = playerOf(activity);
+        if (p == null || text == null) return false;
+        String t = text.length() > 40 ? text.substring(0, 40) : text;
+        p.showCenterChip(t, 0, 1200);
+        return true;
+    }
+
+    @Override public boolean playerSetInputLocked(Activity activity, boolean locked) {
+        PlayerActivity p = playerOf(activity);
+        if (p == null) return false;
+        if (locked && !p.locked) p.lock();
+        else if (!locked && p.locked) p.unlock();
+        return true;
+    }
+
+    @Override public boolean playerInputLocked(Activity activity) {
+        PlayerActivity p = playerOf(activity);
+        return p != null && p.locked;
+    }
 }

@@ -56,6 +56,9 @@
 -keep public class neel.nex.player.modules.host.ModuleHost$* { *; }
 -keep public interface neel.nex.player.modules.host.ModuleHost$* { *; }
 -keep public interface neel.nex.player.modules.host.NexModule { *; }
+# 5.1: optional player-controls interface + its ToolButton class.
+-keep public interface neel.nex.player.modules.host.NexModulePlayerControls { *; }
+-keep public class neel.nex.player.modules.host.NexModulePlayerControls$* { *; }
 # Host-side implementations are called only from module code, which R8
 # can't see: keep their public methods explicitly.
 -keepclassmembers class * implements neel.nex.player.modules.host.ModuleHost { public *; }
