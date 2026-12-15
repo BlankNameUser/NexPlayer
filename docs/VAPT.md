@@ -98,6 +98,14 @@ Dependencies to check for CVEs:
 | `androidx.security:security-crypto` | 1.1.0-alpha06 | alpha; read-only legacy import |
 | `androidx.appcompat` 1.7.0, `core` 1.13.0, `media` 1.7.0, `recyclerview` 1.3.2 | n/a | n/a |
 
+**CVE check (done 15 Dec 2026).** All 68 resolved packages of `releaseRuntimeClasspath` (direct and transitive) were queried against [OSV](https://osv.dev) (which includes the GitHub Advisory Database). One package had advisories:
+
+| Package | Pulled by | Advisories | Action |
+|---|---|---|---|
+| `org.bouncycastle:bcprov-jdk18on` 1.79 | smbj 0.14.0 (1.79), jcifs-ng 2.1.10 (1.76) | CVE-2025-14813 (critical, GOST CTR keystream reuse), CVE-2026-8763 (critical, name-constraints bypass), CVE-2026-13506 (high, ASN.1 nesting-depth reset), CVE-2026-5598 (high, timing channel), CVE-2026-0636 (moderate, LDAP injection) | **Fixed:** `app/build.gradle` pins 1.87 with a dependency constraint (all five fixed in 1.85+). The SMB stacks use BC for NTLM/MD4/AES-CMAC, not GOST, LDAP or X.509 path checks, so none was reachable, but scanners flag the version |
+
+No advisories for libVLC 3.6.5, jcifs-ng 2.1.10, smbj 0.14.0, security-crypto, tink-android 1.8.0, gson 2.8.9 or the AndroidX libraries at the time of the check. libVLC's native codecs are not covered by Maven advisories: VideoLAN security bulletins for VLC 3.0.x still need checking by hand before the freeze.
+
 ### A5. Builds
 
 ```
@@ -259,7 +267,7 @@ Please don't report these as new findings unless you can show impact beyond what
 | R14 | Prebuilt native libs (libVLC, NDK libc++) lack a canary or FORTIFY in places | Upstream builds; not rebuilt by us | libVLC itself has canary, full RELRO, NX and PIE |
 | R15 | Vault unlock isn't cryptographically bound to biometrics (event-only `BiometricPrompt`, `BIOMETRIC_WEAK`) | Works on devices with only Class 2 biometrics | Vault data is still AES-GCM under a Keystore key; bypass needs a rooted/instrumented device. Fix candidate: Class 3 + `CryptoObject` with an auth-bound key |
 | R16 | Dynamic code loading of `.nx` modules, including community modules | The module system is a product feature | Signed packages, verified on every load, key pinned per module, private read-only storage, warning before any non-official install. Module permissions are advisory only: modules run in the app's process, which the kit docs now state |
-| R17 | Official modules are still v1-signed | 5.0.21 hosts refuse the new `signature-v2.bin` entry, and the official signing key is held outside this repo | Shape checks pin every entry's byte boundaries; the remaining v1 gap is relabelling a whole signed image (icon to an empty banner slot, or an order-preserving asset rename): cosmetic. Fix: re-pack official modules with `NX_SIGN_V2=1` and `"signing": 2` once the v2-capable host ships |
+| R17 | Official modules are still v1-signed | 5.0.21 hosts refuse the new `signature-v2.bin` entry, and the official signing key is held outside this repo | Shape checks pin every entry's byte boundaries; the remaining v1 gap is relabelling a whole signed image (icon to an empty banner slot, or an order-preserving asset rename): cosmetic. Fix: re-pack official modules with `NX_SIGN_V2=1` and `"signing": 2` once the v2-capable host ships. **15 Dec:** the signing key is back on the build machine. Vault 1.0.4 and NexPlayer Theme 1.0.4 have been re-signed (published 1.0.3 bytes unchanged, manifest adds `"signing": 2`) and are staged in `../nx-v2-staging/`. The host verifier accepts both and refuses them with `signature-v2.bin` stripped. Not published yet, because 5.0.21 hosts in the field would refuse them. SMB Server and Akatsuki can't be re-signed here: neither their artwork nor a built package is on this machine |
 
 ### B7. Contacts and reporting
 

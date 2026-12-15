@@ -208,6 +208,15 @@ dependencies {
     // stay on jcifs / libVLC. Any SMBJ failure falls back to
     // the jcifs copy engine, so this can only cost speed.
     implementation 'com.hierynomus:smbj:0.14.0'
+    // VAPT (Dec 2026): smbj 0.14.0 and jcifs-ng 2.1.10 pull
+    // Bouncy Castle 1.79/1.76, which has 5 published advisories
+    // (CVE-2025-14813, CVE-2026-8763, CVE-2026-0636, CVE-2026-5598,
+    // CVE-2026-13506), all fixed by 1.85. Pin the patched release.
+    constraints {
+        implementation('org.bouncycastle:bcprov-jdk18on:1.87') {
+            because 'BC 1.79 advisories; fixed in 1.85+'
+        }
+    }
     // Read-only: used once to import saved logins from the
     // 3.4-3.5.5 EncryptedSharedPreferences store into the SecretStore
     // JSON store (see Prefs.migrateServersOnce). Nothing is written
