@@ -37,7 +37,9 @@ final class PlayerModuleControls {
                 ModuleFeatureStore.enabled(player, moduleId, featureId);
         if (TvUtil.isTelevision(player) || !new Prefs(player).modulesTabShown()) return;
         for (ModuleLoader.Loaded l : ModuleLoader.installed(player)) {
-            if (l.module instanceof NexModulePlayerControls)
+            // Needs the "player-controls" disclosure on the manifest.
+            if (l.module instanceof NexModulePlayerControls
+                    && l.manifest.permissions.contains("player-controls"))
                 entries.add(new PlayerModuleSlots.Entry(l.manifest.id,
                         (NexModulePlayerControls) l.module));
         }

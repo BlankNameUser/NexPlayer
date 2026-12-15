@@ -49,7 +49,9 @@ final class ItemSource {
         if (!new Prefs(activity).modulesTabShown()) return items;
         List<BrowserModuleFilter.Entry> entries = new ArrayList<>();
         for (ModuleLoader.Loaded l : ModuleLoader.installed(activity)) {
-            if (l.module instanceof neel.nex.player.modules.host.NexModuleBrowser)
+            // Needs the "listing" disclosure: it sees every file name.
+            if (l.module instanceof neel.nex.player.modules.host.NexModuleBrowser
+                    && l.manifest.permissions.contains("listing"))
                 entries.add(new BrowserModuleFilter.Entry(l.manifest.id,
                         (neel.nex.player.modules.host.NexModuleBrowser) l.module));
         }

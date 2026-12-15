@@ -181,3 +181,42 @@ wallpaper subject/colours. Module: icon rows stack Pick/Clear
 under full-width labels (no truncation at phone widths),
 preview mirrors host mapping. No contract change; installed
 modules/themes/data survive the host update.
+
+5.1.0 host (versionCode 77): module contract additions, still
+contract v1 (NxPackage refuses any other number, so a bump would
+lock out every installed module). Modules using them declare
+"minHost": 77; older hosts refuse such a module at install/load
+with "needs a newer NexPlayer" (NxPackage.checkHost). The Kit's
+nxpack fails a package whose dex uses 5.1 types/calls without it.
+- Feature switches: manifest "features" (<=16 {id,name,default}).
+  The features array is cut out before the flat field reader runs,
+  so a feature's id/name can't replace the module's. Host-owned
+  state (prefs "module_features", ModuleFeatures/
+  ModuleFeatureStore), undeclared ids always off, wiped on delete.
+  Modules page: one pill (Features, or Settings when the module has
+  a page) opens accessible switch rows + the module's page.
+  ModuleHost.featureEnabled / registerFeatureEvents.
+- Player controls (NexModulePlayerControls, permission
+  "player-controls" required): one-finger vertical swipes per half
+  (VerticalSwipe: >48 dp from edges, more vertical than
+  horizontal, off while locked/pinching, TV skipped) and up to 3
+  tool-row buttons per module, each gated by a feature
+  (PlayerModuleSlots; a throwing module is skipped). Host calls:
+  playerSetBrightness (player window only, never the system
+  setting), playerBrightness, playerShowChip,
+  playerSetInputLocked/playerInputLocked. The host's own lock
+  button stays until the player-controls module ships.
+- Player events (permission "player-events" required, else
+  registerPlayerEvents returns false): onStart/onPosition
+  (<=1/s)/onStop via PlayerEventHub. URIs are sanitized (SMB play
+  URIs carry the login as userinfo; query/fragment can carry
+  tokens). playerSeek, playerPosition, playerAddSubtitle (regular
+  .srt/.ass/.ssa/.vtt/.sub file <= 5 MiB).
+- Folder listings (NexModuleBrowser, permission "listing"
+  required): hide or badge entries of folder listings (not share/
+  server lists), login-free URIs, can't add entries, badges <= 12
+  chars, host badges win (BrowserModuleFilter).
+- Settings page (NexModuleSettings): createSettings view under the
+  feature switches.
+- R8: every module-facing interface has a -keep rule;
+  ContractKeepRulesTest fails the suite if one is missing.

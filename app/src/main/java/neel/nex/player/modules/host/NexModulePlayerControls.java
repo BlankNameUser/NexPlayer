@@ -6,7 +6,9 @@ import java.util.List;
 
 /** 5.1 (contract v1, additive; declare "minHost"): optional interface
  *  for a module's entry class that adds controls to the video player.
- *  Existing modules don't implement it and are unaffected.
+ *  Existing modules don't implement it and are unaffected. The
+ *  manifest must declare the "player-controls" permission, or the
+ *  host ignores the interface.
  *
  *  Every slot is tied to one of the module's manifest "features": the
  *  host calls a slot only while the user has that feature switched on,

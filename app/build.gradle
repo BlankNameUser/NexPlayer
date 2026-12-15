@@ -47,8 +47,12 @@ android {
         // per-file pick > per-folder pick > global preferred-
         // language default; a stored name missing in the file falls
         // through to the next level.
-        versionCode 76
-        versionName '5.0.21'
+        // 5.1.0: module contract additions (minHost, feature switches,
+        // player controls/events, listing hook, settings page) and the
+        // signature-v2 verifier. Modules using them declare
+        // "minHost": 77, so 5.0.x refuses them with a clear message.
+        versionCode 77
+        versionName '5.1.0'
         // libVLC AAR ships native libs for arm64-v8a, armeabi-v7a, x86, x86_64.
         // Ship only the two ARM ABIs to keep the APK lean on phones/TVs.
         ndk {

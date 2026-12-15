@@ -7,7 +7,8 @@ import java.util.Set;
 /** 5.1 (contract v1, additive; declare "minHost"): optional interface
  *  for a module's entry class that adjusts folder listings in the
  *  browser (local, USB and SMB). Used by privacy, metadata and
- *  duplicate-finder modules.
+ *  duplicate-finder modules. The manifest must declare the "listing"
+ *  permission (it sees every file name), or the host ignores it.
  *
  *  Called on a background thread once per listing, with the entries'
  *  URIs (file paths, or smb://host/share/path with no login). Keep it
