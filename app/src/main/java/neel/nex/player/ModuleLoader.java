@@ -92,6 +92,7 @@ public final class ModuleLoader {
     private static Loaded load(Context c, File file) throws Exception {
         NxPackage.Parsed p = NxPackage.parseAndVerify(readFile(file));
         NxPackage.checkContract(p.manifest);
+        NxPackage.checkHost(p.manifest, BuildConfig.VERSION_CODE);
         file.setReadOnly(); // Android 14+ dynamic-code rule
         File opt = new File(c.getCodeCacheDir(), "modules-opt");
         if (!opt.exists()) opt.mkdirs();
@@ -114,6 +115,7 @@ public final class ModuleLoader {
     public static NxPackage.Parsed inspect(byte[] bytes) throws Exception {
         NxPackage.Parsed p = NxPackage.parseAndVerify(bytes);
         NxPackage.checkContract(p.manifest);
+        NxPackage.checkHost(p.manifest, BuildConfig.VERSION_CODE);
         return p;
     }
 
@@ -162,6 +164,8 @@ public final class ModuleLoader {
         // server/socket outlives its module (delete flow already
         // ran onRemove; this is the host-side belt and braces).
         ModuleForegroundService.forceStop(loaded.manifest.id, "delete");
+        // 5.1: the module's feature switches go with it.
+        if (c != null) ModuleFeatureStore.wipe(c, loaded.manifest.id);
         LOADED.remove(loaded.manifest.id);
         loaded.file.setWritable(true);
         if (loaded.file.exists() && !loaded.file.delete())

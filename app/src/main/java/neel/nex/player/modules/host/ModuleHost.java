@@ -365,4 +365,19 @@ public interface ModuleHost {
     /** Show the biometric prompt; callback on the main thread. */
     void authenticateBiometric(Activity activity, String title, String subtitle,
                                BiometricCallback callback);
+
+    // ---- feature switches (5.1, additive; declare "minHost") ----
+    /** Told when the user flips one of the module's feature
+     *  switches. Called on the main thread. */
+    interface FeatureEvents {
+        void onFeatureToggled(String featureId, boolean enabled);
+    }
+    /** Whether the user has this feature on. The manifest's
+     *  "features" list gives the ids and defaults; an id the manifest
+     *  doesn't declare is always off. The host shows the switches
+     *  (Modules page, Features pill) and stores the state; it is
+     *  wiped when the module is deleted. */
+    boolean featureEnabled(Context context, String featureId);
+    /** One listener per module; null unregisters. */
+    void registerFeatureEvents(FeatureEvents events);
 }

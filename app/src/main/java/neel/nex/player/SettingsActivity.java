@@ -251,9 +251,17 @@ public class SettingsActivity extends SettingsAdvancedChunk {
 
     /** Turn an item_setting_row into a switch row. */
     static void switchRow(final View row, int label, int note, boolean on, final Toggle toggle) {
+        setNote(row, note);
+        switchRow(row, row.getContext().getString(label), on, toggle);
+    }
+
+    /** Switch row with a plain-text label (5.1: module feature names
+     *  come from the module's manifest, not from resources). The
+     *  note, if any, must be set before calling this. */
+    static void switchRow(final View row, CharSequence label, boolean on, final Toggle toggle) {
         TextView labelView = row.findViewById(R.id.rowLabel);
         labelView.setText(label);
-        setNote(row, note);
+        final boolean hasNote = row.findViewById(R.id.rowNote).getVisibility() == View.VISIBLE;
         row.findViewById(R.id.rowValue).setVisibility(View.GONE);
         row.findViewById(R.id.rowChevron).setVisibility(View.GONE);
         final SwitchCompat sw = row.findViewById(R.id.rowSwitch);
@@ -280,7 +288,7 @@ public class SettingsActivity extends SettingsAdvancedChunk {
         // the child texts step aside so nothing is read twice.
         String description = labelView.getText().toString();
         TextView noteView = row.findViewById(R.id.rowNote);
-        if (note != 0 && noteView.getText().length() > 0) {
+        if (hasNote && noteView.getText().length() > 0) {
             description = description + ". " + noteView.getText();
         }
         row.setContentDescription(description);

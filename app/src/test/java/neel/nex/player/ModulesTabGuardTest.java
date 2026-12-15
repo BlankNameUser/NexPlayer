@@ -91,8 +91,13 @@ public class ModulesTabGuardTest {
         assertTrue(card.contains("root.setOnClickListener(v -> actions.open(l))"));
         assertTrue(card.contains("setContentDescription(\"Open \""));
         assertFalse(card.contains("\u25b6"));
-        assertFalse(card.contains("pill(ctx"));
-        // Only trash Delete pill remains.
+        // No Open pill: no pill opens the module.
+        assertFalse(card.contains("\"Open\""));
+        assertFalse(card.matches("(?s).*pill\\([^;]*actions\\.open.*"));
+        // 5.1: a Features pill, only for modules that declare features.
+        assertTrue(card.contains("if (!l.manifest.features.isEmpty())"));
+        assertTrue(card.contains("v -> actions.features(l)"));
+        // Trash Delete pill remains.
         assertTrue(card.contains("deletePill(ctx, d, v -> actions.delete(l))"));
         assertTrue(card.contains("R.drawable.ic_delete"));
     }

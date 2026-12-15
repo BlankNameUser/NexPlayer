@@ -63,8 +63,30 @@ public final class NxPackage {
         public int versionCode = 0, contract = 0;
         /** Signature the author requires: 0 or 1 = v1 or v2, 2 = v2 only. */
         public int signing = 0;
+        /** Oldest NexPlayer versionCode the module needs; 0 = any. */
+        public int minHost = 0;
         public final List<String> permissions = new ArrayList<>();
+        /** Switchable features, shown by the host as one switch each. */
+        public final List<Feature> features = new ArrayList<>();
     }
+
+    /** One entry of the manifest's "features" list. */
+    public static final class Feature {
+        public final String id, name;
+        public final boolean enabledByDefault;
+        public Feature(String id, String name, boolean enabledByDefault) {
+            this.id = id; this.name = name; this.enabledByDefault = enabledByDefault;
+        }
+    }
+
+    /** Refuses a module that declares a newer "minHost" than this app. */
+    public static void checkHost(Manifest m, int hostVersionCode) throws IOException {
+        if (m.minHost > hostVersionCode)
+            throw new IOException("This module needs a newer NexPlayer (version code "
+                    + m.minHost + " or later). Update NexPlayer, then install it again.");
+    }
+
+    static final int MAX_FEATURES = 16;
 
     public static final class Parsed {
         public Manifest manifest;
@@ -142,7 +164,7 @@ public final class NxPackage {
 
         Parsed p = new Parsed();
         p.manifest = parseManifest(new String(manifestBytes, StandardCharsets.UTF_8));
-        validate(p.manifest);
+        validateManifest(p.manifest);
         if (p.manifest.signing >= 2 && sig2 == null)
             throw new IOException("Module requires signature v2 but has none — file was tampered with");
         p.dex = dex;
@@ -280,7 +302,7 @@ public final class NxPackage {
                     + ", this NexPlayer speaks v" + ModuleHost.CONTRACT_VERSION);
     }
 
-    private static void validate(Manifest m) throws IOException {
+    static void validateManifest(Manifest m) throws IOException {
         if (!m.id.matches("[a-z0-9][a-z0-9._-]{1,63}"))
             throw new IOException("Module id is invalid: " + m.id);
         if (m.name.isEmpty() || m.version.isEmpty() || m.author.isEmpty())
@@ -289,6 +311,62 @@ public final class NxPackage {
             throw new IOException("Module entry class is invalid: " + m.entry);
         if (!m.accent.isEmpty() && !m.accent.matches("#[0-9A-Fa-f]{6}"))
             throw new IOException("Module accent colour is invalid: " + m.accent);
+        if (m.features.size() > MAX_FEATURES)
+            throw new IOException("Module declares more than " + MAX_FEATURES + " features");
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (Feature f : m.features) {
+            if (!f.id.matches("[a-z0-9][a-z0-9_-]{0,31}"))
+                throw new IOException("Module feature id is invalid: " + f.id);
+            if (f.name.trim().isEmpty() || f.name.length() > 64)
+                throw new IOException("Module feature needs a name: " + f.id);
+            if (!ids.add(f.id))
+                throw new IOException("Module feature id is repeated: " + f.id);
+        }
+    }
+
+    /** Cuts the top-level "features" array out of the manifest so the
+     *  flat field reader can't pick up a feature's "id" or "name", and
+     *  parses its objects. Fails closed on an unterminated array. */
+    private static String takeFeatures(String json, List<Feature> out) throws IOException {
+        java.util.regex.Matcher k = java.util.regex.Pattern
+                .compile("\"features\"\\s*:\\s*\\[").matcher(json);
+        if (!k.find()) return json;
+        int open = k.end() - 1;
+        int close = matching(json, open, '[', ']');
+        String body = json.substring(open + 1, close);
+        int i = 0;
+        while (true) {
+            int start = body.indexOf('{', i);
+            if (start < 0) break;
+            int end = matching(body, start, '{', '}');
+            String obj = body.substring(start, end + 1);
+            out.add(new Feature(str(obj, "id"), str(obj, "name"), bool(obj, "default", true)));
+            i = end + 1;
+        }
+        return json.substring(0, k.start()) + json.substring(close + 1);
+    }
+
+    /** Index of the bracket closing the one at {@code open}, skipping
+     *  quoted strings. */
+    private static int matching(String s, int open, char o, char c) throws IOException {
+        int depth = 0;
+        boolean inStr = false;
+        for (int i = open; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (inStr) {
+                if (ch == '\\') i++;
+                else if (ch == '"') inStr = false;
+            } else if (ch == '"') inStr = true;
+            else if (ch == o) depth++;
+            else if (ch == c && --depth == 0) return i;
+        }
+        throw new IOException("Module manifest.json is malformed");
+    }
+
+    private static boolean bool(String json, String key, boolean dflt) {
+        java.util.regex.Matcher v = java.util.regex.Pattern
+                .compile("\"" + key + "\"\\s*:\\s*(true|false)").matcher(json);
+        return v.find() ? Boolean.parseBoolean(v.group(1)) : dflt;
     }
 
     // Minimal manifest reader: flat string/int fields + one string
@@ -296,6 +374,8 @@ public final class NxPackage {
     // unit-testable, and a malformed manifest fails closed.
     static Manifest parseManifest(String json) throws IOException {
         Manifest m = new Manifest();
+        json = takeFeatures(json, m.features);
+        m.minHost = num(json, "minHost");
         m.id = str(json, "id"); m.name = str(json, "name");
         m.version = str(json, "version"); m.author = str(json, "author");
         m.entry = str(json, "entry"); m.description = str(json, "description");

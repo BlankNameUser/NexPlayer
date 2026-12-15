@@ -30,6 +30,8 @@ final class ModuleCardView {
     interface Actions {
         void open(ModuleLoader.Loaded l);
         void delete(ModuleLoader.Loaded l);
+        /** 5.1: open the module's feature switches. */
+        void features(ModuleLoader.Loaded l);
     }
 
     private ModuleCardView() {}
@@ -158,6 +160,18 @@ final class ModuleCardView {
         spacer.setLayoutParams(new LinearLayout.LayoutParams(
                 0, 1, 1f));
         row.addView(spacer);
+        // 5.1: modules that declare switchable features get a
+        // Features pill; the switches themselves live in a sheet.
+        if (!l.manifest.features.isEmpty()) {
+            View features = pill(ctx, d, R.drawable.ic_tune, "Features",
+                    accent, "Module features", v -> actions.features(l));
+            LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            fp.rightMargin = (int) (8 * d);
+            features.setLayoutParams(fp);
+            row.addView(features);
+        }
         row.addView(deletePill(ctx, d, v -> actions.delete(l)));
         body.addView(row);
         return root;
@@ -205,31 +219,37 @@ final class ModuleCardView {
 
     private static View deletePill(Context ctx, float d,
             View.OnClickListener click) {
+        return pill(ctx, d, R.drawable.ic_delete, "Delete", 0xFFBD6868,
+                "Delete module", click);
+    }
+
+    private static View pill(Context ctx, float d, int iconRes, String text,
+            int color, String description, View.OnClickListener click) {
         LinearLayout pill = new LinearLayout(ctx);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER);
         pill.setPadding((int) (16 * d), (int) (9 * d), (int) (18 * d), (int) (9 * d));
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(999 * d);
-        g.setColor(0x26BD6868);
+        g.setColor(withAlpha(color, 0x26));
         pill.setBackground(g);
         pill.setClickable(true);
         pill.setFocusable(true);
-        pill.setContentDescription("Delete module");
+        pill.setContentDescription(description);
         pill.setOnClickListener(click);
         ImageView trash = new ImageView(ctx);
-        trash.setImageResource(R.drawable.ic_delete);
-        trash.setColorFilter(0xFFBD6868);
+        trash.setImageResource(iconRes);
+        trash.setColorFilter(color);
         int s = (int) (18 * d);
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(s, s);
         ip.rightMargin = (int) (7 * d);
         trash.setLayoutParams(ip);
         pill.addView(trash);
         TextView label = new TextView(ctx);
-        label.setText("Delete");
+        label.setText(text);
         label.setTextSize(14);
         label.setTypeface(Typeface.DEFAULT_BOLD);
-        label.setTextColor(0xFFBD6868);
+        label.setTextColor(color);
         pill.addView(label);
         return pill;
     }

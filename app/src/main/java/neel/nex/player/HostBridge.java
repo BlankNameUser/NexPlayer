@@ -301,4 +301,14 @@ public final class HostBridge implements ModuleHost {
                 .setNegativeButtonText("Cancel")
                 .build());
     }
+
+    // ---- feature switches (5.1) ----
+    @Override public boolean featureEnabled(Context context, String featureId) {
+        return context != null && featureId != null
+                && ModuleFeatureStore.enabled(context, moduleId, featureId);
+    }
+
+    @Override public void registerFeatureEvents(FeatureEvents events) {
+        ModuleFeatureStore.register(moduleId, events);
+    }
 }

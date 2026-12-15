@@ -68,6 +68,9 @@ public class ModulesActivity extends ThemedActivity {
                         @Override public void delete(ModuleLoader.Loaded m) {
                             confirmDelete(m);
                         }
+                        @Override public void features(ModuleLoader.Loaded m) {
+                            showFeatures(m);
+                        }
                     }));
         }
     }
@@ -143,6 +146,31 @@ public class ModulesActivity extends ThemedActivity {
                 runOnUiThread(() -> toast("Install failed: " + e.getMessage()));
             }
         }, "nex-module-install").start();
+    }
+
+    // ------------------------------------------------ features (5.1)
+    /** One switch per feature the module's manifest declares. The
+     *  host stores the state (ModuleFeatureStore); the module reads
+     *  it through ModuleHost.featureEnabled and hears changes. */
+    private void showFeatures(ModuleLoader.Loaded l) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, (int) dp(8), 0, 0);
+        for (NxPackage.Feature f : l.manifest.features) {
+            View row = getLayoutInflater().inflate(R.layout.item_setting_row, box, false);
+            final String id = f.id;
+            SettingsActivity.switchRow(row, f.name,
+                    ModuleFeatureStore.enabled(this, l.manifest.id, id),
+                    on -> ModuleFeatureStore.set(this, l, id, on));
+            box.addView(row);
+        }
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle(l.manifest.name + " features")
+                .setView(scroll)
+                .setPositiveButton("Done", null)
+                .show();
     }
 
     // ------------------------------------------------ delete
