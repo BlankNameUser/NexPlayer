@@ -159,4 +159,63 @@ public class PlayerModuleSlotsTest {
         assertEquals(PlayerModuleSlots.MAX_BUTTONS_PER_MODULE,
                 PlayerModuleSlots.toolButtons(Arrays.asList(entry("pc", pc)), check).size());
     }
+
+    private static final java.util.Set<String> HOST_TOOLS = new java.util.LinkedHashSet<>(
+            Arrays.asList("lock", "aspect", "speed", "sleep", "rotate"));
+
+    @Test public void replacingButtonTakesHostSlotOthersGoAfter() {
+        Fake pc = new Fake();
+        pc.buttons = Arrays.asList(
+                new ToolButton("mylock", "Lock", null, "lock", NexModulePlayerControls.TOOL_LOCK),
+                new ToolButton("seek", "Seek", "seek.png", "lock"));
+        on.add("pc/lock");
+        PlayerModuleSlots.ToolLayout l = PlayerModuleSlots.arrange(
+                PlayerModuleSlots.toolButtons(Arrays.asList(entry("pc", pc)), check), HOST_TOOLS);
+        assertEquals(1, l.replacements.size());
+        assertEquals("mylock", l.replacements.get("lock").button.id);
+        assertEquals(1, l.extras.size());
+        assertEquals("seek", l.extras.get(0).button.id);
+    }
+
+    @Test public void firstModuleWinsHostSlotUnknownSlotDropped() {
+        Fake a = new Fake(), b = new Fake();
+        a.buttons = Arrays.asList(new ToolButton("l", "Lock", null, "f", "lock"));
+        b.buttons = Arrays.asList(
+                new ToolButton("l", "Lock", null, "f", "lock"),
+                new ToolButton("x", "X", "x.png", "f", "volume"));
+        on.add("a/f"); on.add("b/f");
+        PlayerModuleSlots.ToolLayout l = PlayerModuleSlots.arrange(
+                PlayerModuleSlots.toolButtons(Arrays.asList(entry("a", a), entry("b", b)), check),
+                HOST_TOOLS);
+        assertEquals("a", l.replacements.get("lock").entry.moduleId);
+        assertEquals(1, l.replacements.size());
+        assertTrue(l.extras.isEmpty());
+    }
+
+    @Test public void switchedOffReplacementLeavesHostButton() {
+        Fake pc = new Fake();
+        pc.buttons = Arrays.asList(new ToolButton("l", "Lock", null, "lock", "lock"));
+        PlayerModuleSlots.ToolLayout l = PlayerModuleSlots.arrange(
+                PlayerModuleSlots.toolButtons(Arrays.asList(entry("pc", pc)), check), HOST_TOOLS);
+        assertTrue(l.replacements.isEmpty());
+    }
+
+    @Test public void extraButtonWithoutIconIsDropped() {
+        Fake pc = new Fake();
+        pc.buttons = Arrays.asList(new ToolButton("x", "X", null, "f"));
+        on.add("pc/f");
+        PlayerModuleSlots.ToolLayout l = PlayerModuleSlots.arrange(
+                PlayerModuleSlots.toolButtons(Arrays.asList(entry("pc", pc)), check), HOST_TOOLS);
+        assertTrue(l.extras.isEmpty());
+    }
+
+    @Test public void levelKindsAndClamp() {
+        assertTrue(PlayerModuleSlots.levelKind("brightness"));
+        assertTrue(PlayerModuleSlots.levelKind("volume"));
+        assertFalse(PlayerModuleSlots.levelKind("bass"));
+        assertFalse(PlayerModuleSlots.levelKind(null));
+        assertEquals(0f, PlayerModuleSlots.clampLevel(-3f), 0f);
+        assertEquals(1f, PlayerModuleSlots.clampLevel(7f), 0f);
+        assertEquals(-1f, PlayerModuleSlots.clampLevel(Float.NaN), 0f);
+    }
 }

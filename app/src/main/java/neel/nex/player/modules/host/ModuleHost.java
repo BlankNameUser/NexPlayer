@@ -394,6 +394,13 @@ public interface ModuleHost {
     float playerBrightness(Activity player);
     /** Short message in the player's centre chip ("☀ 62 %"). */
     boolean playerShowChip(Activity player, String text);
+    /** Level kinds for playerShowLevel. */
+    String LEVEL_BRIGHTNESS = "brightness", LEVEL_VOLUME = "volume";
+    /** Small level bar that fills from the bottom, with the kind's
+     *  icon and a percentage: brightness on the left edge, volume on
+     *  the right. Hides itself shortly after the last call. level is
+     *  0..1. False for an unknown kind or off the player screen. */
+    boolean playerShowLevel(Activity player, String kind, float level);
     /** Lock or unlock the player's controls: while locked, taps,
      *  pinches, double-tap seeks and module swipes do nothing, and a
      *  tap shows the host's unlock button. */

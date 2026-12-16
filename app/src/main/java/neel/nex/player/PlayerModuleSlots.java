@@ -77,6 +77,43 @@ final class PlayerModuleSlots {
         return out;
     }
 
+    /** Where module buttons go on the tool row: each replacing button
+     *  in the place of the player button it names, the rest after the
+     *  player's own buttons. */
+    static final class ToolLayout {
+        final java.util.Map<String, Button> replacements = new java.util.LinkedHashMap<>();
+        final List<Button> extras = new ArrayList<>();
+    }
+
+    /** Sorts switched-on buttons into host-slot replacements and
+     *  extras. The first module to claim a player button gets it; a
+     *  button naming an unknown or taken player button is dropped, and
+     *  so is an extra with no icon (a text button would crowd the row). */
+    static ToolLayout arrange(List<Button> buttons, java.util.Set<String> hostTools) {
+        ToolLayout l = new ToolLayout();
+        for (Button b : buttons) {
+            String slot = b.button.replaces;
+            if (slot != null) {
+                if (hostTools.contains(slot) && !l.replacements.containsKey(slot))
+                    l.replacements.put(slot, b);
+            } else if (b.button.iconAsset != null) {
+                l.extras.add(b);
+            }
+        }
+        return l;
+    }
+
+    /** Kinds playerShowLevel draws. */
+    static boolean levelKind(String kind) {
+        return "brightness".equals(kind) || "volume".equals(kind);
+    }
+
+    /** 0..1, or -1 for NaN (refused). */
+    static float clampLevel(float level) {
+        if (Float.isNaN(level)) return -1f;
+        return Math.max(0f, Math.min(1f, level));
+    }
+
     static final long MAX_SUBTITLE_BYTES = 5L * 1024 * 1024;
 
     /** A module-supplied subtitle: a regular, non-empty file of at

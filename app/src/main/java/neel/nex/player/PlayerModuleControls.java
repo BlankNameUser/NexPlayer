@@ -45,43 +45,163 @@ final class PlayerModuleControls {
         }
     }
 
-    /** (Re)builds the module buttons at the start of the tool row;
-     *  call again on resume so a switch flipped meanwhile applies. */
-    void refreshToolButtons(LinearLayout row) {
+    /** (Re)builds the module buttons; call again on resume so a switch
+     *  flipped meanwhile applies. A button that replaces a player
+     *  button takes its exact place (and its icon unless it brings its
+     *  own) while the player button is hidden; other module buttons go
+     *  right after the player's own. {@code hostTools}: TOOL_* id to
+     *  the player's button, in row order. */
+    void refreshToolButtons(LinearLayout row, java.util.Map<String, TextView> hostTools) {
         for (View v : addedButtons) row.removeView(v);
         addedButtons.clear();
+        for (TextView hv : hostTools.values()) hv.setVisibility(View.VISIBLE);
         if (entries.isEmpty()) return;
         float d = player.getResources().getDisplayMetrics().density;
-        int index = 0;
-        for (PlayerModuleSlots.Button b : PlayerModuleSlots.toolButtons(entries, check)) {
-            TextView t = new TextView(player, null, 0, R.style.NexPlayerTool);
+        PlayerModuleSlots.ToolLayout layout = PlayerModuleSlots.arrange(
+                PlayerModuleSlots.toolButtons(entries, check), hostTools.keySet());
+
+        for (java.util.Map.Entry<String, PlayerModuleSlots.Button> r : layout.replacements.entrySet()) {
+            TextView hv = hostTools.get(r.getKey());
+            Drawable own = icon(r.getValue(), (int) (24 * d));
+            Drawable[] hd = hv.getCompoundDrawablesRelative();
+            Drawable ic = own != null ? own
+                    : hd[0] == null || hd[0].getConstantState() == null ? null
+                    : hd[0].getConstantState().newDrawable(player.getResources()).mutate();
+            if (ic != null && own == null) ic.setBounds(hd[0].getBounds());
+            TextView t = button(r.getValue(), ic,
+                    new LinearLayout.LayoutParams((LinearLayout.LayoutParams) hv.getLayoutParams()), d);
+            row.addView(t, row.indexOfChild(hv));
+            hv.setVisibility(View.GONE);
+            addedButtons.add(t);
+        }
+
+        // Extras after the last player tool (before the row's spacer).
+        View last = null;
+        for (TextView hv : hostTools.values()) last = hv;
+        int index = last == null ? row.getChildCount() : row.indexOfChild(last) + 1;
+        for (PlayerModuleSlots.Button b : layout.extras) {
+            Drawable ic = icon(b, (int) (24 * d));
+            if (ic == null) continue; // icon missing from the .nx
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, (int) (40 * d));
-            if (index > 0) lp.setMarginStart((int) (4 * d));
-            t.setLayoutParams(lp);
-            t.setMinWidth((int) (40 * d));
-            Drawable icon = icon(b, (int) (24 * d));
-            if (icon != null) {
-                t.setCompoundDrawablesRelative(icon, null, null, null);
-                TextViewCompat.setCompoundDrawableTintList(t,
-                        ColorStateList.valueOf(0xFFFFFFFF));
-            } else {
-                t.setText(b.button.label);
-            }
-            t.setContentDescription(b.button.label);
-            if (android.os.Build.VERSION.SDK_INT >= 26) t.setTooltipText(b.button.label);
-            t.setOnClickListener(v -> {
-                PlayerModuleSlots.dispatchButton(b, player);
-                player.pokeControls();
-            });
+            lp.setMarginStart((int) (4 * d));
+            TextView t = button(b, ic, lp, d);
             row.addView(t, index++);
             addedButtons.add(t);
         }
-        // Keep the host's own first tool spaced from the module buttons.
-        if (index > 0 && row.getChildCount() > index) {
-            View next = row.getChildAt(index);
-            if (next.getLayoutParams() instanceof LinearLayout.LayoutParams)
-                ((LinearLayout.LayoutParams) next.getLayoutParams()).setMarginStart((int) (4 * d));
+    }
+
+    private TextView button(PlayerModuleSlots.Button b, Drawable icon,
+                            LinearLayout.LayoutParams lp, float d) {
+        TextView t = new TextView(player, null, 0, R.style.NexPlayerTool);
+        t.setLayoutParams(lp);
+        t.setMinWidth((int) (40 * d));
+        t.setSingleLine(true);
+        if (icon != null) {
+            t.setCompoundDrawablesRelative(icon, null, null, null);
+            TextViewCompat.setCompoundDrawableTintList(t, ColorStateList.valueOf(0xFFFFFFFF));
+        } else {
+            t.setText(b.button.label);
+        }
+        t.setContentDescription(b.button.label);
+        if (android.os.Build.VERSION.SDK_INT >= 26) t.setTooltipText(b.button.label);
+        t.setOnClickListener(v -> {
+            PlayerModuleSlots.dispatchButton(b, player);
+            player.pokeControls();
+        });
+        return t;
+    }
+
+    // ---- level bars (playerShowLevel) ----
+    private LevelBar leftBar, rightBar;
+
+    /** Shows the brightness (left edge) or volume (right edge) bar. */
+    boolean showLevel(String kind, float level) {
+        if (!PlayerModuleSlots.levelKind(kind)) return false;
+        float v = PlayerModuleSlots.clampLevel(level);
+        if (v < 0) return false;
+        boolean brightness = "brightness".equals(kind);
+        LevelBar bar = brightness ? leftBar : rightBar;
+        if (bar == null) {
+            android.view.ViewGroup root = player.findViewById(R.id.playerRoot);
+            if (root == null) return false;
+            bar = new LevelBar(player, brightness ? R.drawable.ic_brightness : R.drawable.ic_volume);
+            float d = player.getResources().getDisplayMetrics().density;
+            android.widget.RelativeLayout.LayoutParams lp = new android.widget.RelativeLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.addRule(android.widget.RelativeLayout.CENTER_VERTICAL);
+            lp.addRule(brightness ? android.widget.RelativeLayout.ALIGN_PARENT_START
+                    : android.widget.RelativeLayout.ALIGN_PARENT_END);
+            lp.setMarginStart((int) (56 * d));
+            lp.setMarginEnd((int) (56 * d));
+            root.addView(bar, lp);
+            if (brightness) leftBar = bar; else rightBar = bar;
+        }
+        bar.show(v);
+        return true;
+    }
+
+    /** MX-style level indicator: icon, a thin bar filling from the
+     *  bottom, and the percentage, on a dark pill. */
+    static final class LevelBar extends LinearLayout {
+        private final Fill fill;
+        private final TextView pct;
+        private final Runnable hide = () -> setVisibility(View.GONE);
+
+        LevelBar(android.content.Context c, int iconRes) {
+            super(c);
+            float d = c.getResources().getDisplayMetrics().density;
+            setOrientation(VERTICAL);
+            setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            setPadding((int) (8 * d), (int) (10 * d), (int) (8 * d), (int) (10 * d));
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0x99000000);
+            bg.setCornerRadius(18 * d);
+            setBackground(bg);
+            android.widget.ImageView icon = new android.widget.ImageView(c);
+            icon.setImageResource(iconRes);
+            icon.setColorFilter(0xFFFFFFFF);
+            addView(icon, new LayoutParams((int) (20 * d), (int) (20 * d)));
+            fill = new Fill(c);
+            LayoutParams flp = new LayoutParams((int) (6 * d), (int) (110 * d));
+            flp.topMargin = (int) (8 * d);
+            flp.bottomMargin = (int) (8 * d);
+            addView(fill, flp);
+            pct = new TextView(c);
+            pct.setTextColor(0xFFFFFFFF);
+            pct.setTextSize(12);
+            pct.setGravity(android.view.Gravity.CENTER);
+            pct.setMinEms(2);
+            addView(pct, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            setVisibility(View.GONE);
+        }
+
+        void show(float level) {
+            fill.level = level;
+            fill.invalidate();
+            pct.setText(String.valueOf(Math.round(level * 100)));
+            setVisibility(View.VISIBLE);
+            removeCallbacks(hide);
+            postDelayed(hide, 900);
+        }
+    }
+
+    /** The bar itself: rounded track, white fill from the bottom. */
+    static final class Fill extends View {
+        float level;
+        private final android.graphics.Paint paint =
+                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF r = new android.graphics.RectF();
+        Fill(android.content.Context c) { super(c); }
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            float w = getWidth(), h = getHeight(), rad = w / 2f;
+            r.set(0, 0, w, h);
+            paint.setColor(0x55FFFFFF);
+            canvas.drawRoundRect(r, rad, rad, paint);
+            r.set(0, h - h * level, w, h);
+            paint.setColor(0xFFFFFFFF);
+            canvas.drawRoundRect(r, rad, rad, paint);
         }
     }
 

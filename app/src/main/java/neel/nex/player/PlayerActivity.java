@@ -46,7 +46,25 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         super.onResume();
         if (moduleControls != null)
             moduleControls.refreshToolButtons(
-                    (android.widget.LinearLayout) findViewById(R.id.btnLockTool).getParent());
+                    (android.widget.LinearLayout) findViewById(R.id.btnLockTool).getParent(),
+                    hostTools());
+    }
+
+    /** The player's own tool-row buttons a module may replace, in row
+     *  order (NexModulePlayerControls.TOOL_*). */
+    private java.util.Map<String, android.widget.TextView> hostTools() {
+        java.util.Map<String, android.widget.TextView> m = new java.util.LinkedHashMap<>();
+        m.put("lock", findViewById(R.id.btnLockTool));
+        m.put("aspect", findViewById(R.id.btnAspect));
+        m.put("speed", findViewById(R.id.btnSpeed));
+        m.put("sleep", findViewById(R.id.btnSleep));
+        m.put("rotate", findViewById(R.id.btnRotate));
+        return m;
+    }
+
+    /** 5.1: playerShowLevel from a module. */
+    boolean showModuleLevel(String kind, float level) {
+        return moduleControls != null && moduleControls.showLevel(kind, level);
     }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -316,7 +334,7 @@ public class PlayerActivity extends PlayerLifecycleChunk {
                     @Override public boolean onSingleTapConfirmed(MotionEvent e) {
                         if (System.currentTimeMillis() - pinchEndedAt[0] < 350) return true;
                         if (System.currentTimeMillis() - dragEndedAt[0] < 400) return true;
-                        if (locked) showLockTemporarily();
+                        if (locked) toggleLockIcon();
                         else toggleControls();
                         return true;
                     }

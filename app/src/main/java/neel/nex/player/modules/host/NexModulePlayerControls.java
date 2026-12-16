@@ -28,17 +28,35 @@ public interface NexModulePlayerControls extends NexModule {
      *  edges and never while the player is locked. */
     void onPlayerDrag(Activity player, int side, int phase, float fraction);
 
+    /** The player's own tool-row buttons a module button may take
+     *  the place of (see {@link ToolButton#replaces}). */
+    String TOOL_LOCK = "lock", TOOL_ASPECT = "aspect", TOOL_SPEED = "speed",
+           TOOL_SLEEP = "sleep", TOOL_ROTATE = "rotate";
+
     /** One button on the player's tool row. */
     final class ToolButton {
         public final String id, label, iconAsset, featureId;
+        /** One of the TOOL_* ids, or null. A replacing button sits in
+         *  that player button's exact place and hides it while the
+         *  feature is on; with no iconAsset it wears the player's own
+         *  icon. One module per player button (the first wins); a
+         *  button naming an unknown or taken one is not shown. A button
+         *  that replaces nothing goes after the player's own buttons. */
+        public final String replaces;
         /** @param id        [a-z0-9_-]{1,32}, unique in the module
          *  @param label     shown to TalkBack and as a tooltip
          *  @param iconAsset a signed assets/ PNG in the .nx (white
          *                   glyph; the host tints it like its own)
          *  @param featureId manifest feature that switches it on/off */
         public ToolButton(String id, String label, String iconAsset, String featureId) {
+            this(id, label, iconAsset, featureId, null);
+        }
+        /** @param replaces  a TOOL_* id; iconAsset may then be null */
+        public ToolButton(String id, String label, String iconAsset, String featureId,
+                          String replaces) {
             this.id = id; this.label = label;
             this.iconAsset = iconAsset; this.featureId = featureId;
+            this.replaces = replaces;
         }
     }
 

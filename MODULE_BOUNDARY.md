@@ -201,11 +201,18 @@ nxpack fails a package whose dex uses 5.1 types/calls without it.
   (VerticalSwipe: >48 dp from edges, more vertical than
   horizontal, off while locked/pinching, TV skipped) and up to 3
   tool-row buttons per module, each gated by a feature
-  (PlayerModuleSlots; a throwing module is skipped). Host calls:
-  playerSetBrightness (player window only, never the system
-  setting), playerBrightness, playerShowChip,
-  playerSetInputLocked/playerInputLocked. The host's own lock
-  button stays until the player-controls module ships.
+  (PlayerModuleSlots; a throwing module is skipped). A button with
+  ToolButton.replaces (TOOL_LOCK/ASPECT/SPEED/SLEEP/ROTATE) takes
+  that host button's exact place and, without its own icon, the
+  host icon; the host button is hidden while the feature is on.
+  First module per host button wins; unknown/taken slots are
+  dropped. Other module buttons go after the host's own and need an
+  icon. Host calls: playerSetBrightness (player window only, never
+  the system setting), playerBrightness, playerShowChip,
+  playerShowLevel (brightness/volume fill bar, left/right edge),
+  playerSetInputLocked/playerInputLocked. While locked, a tap
+  shows the unlock icon and a second tap hides it. The host's own
+  lock button stays until the player-controls module ships.
 - Player events (permission "player-events" required, else
   registerPlayerEvents returns false): onStart/onPosition
   (<=1/s)/onStop via PlayerEventHub. URIs are sanitized (SMB play

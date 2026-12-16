@@ -330,6 +330,19 @@ abstract class PlayerDialogsChunk extends PlayerControlsChunk {
         handler.postDelayed(hideLockRunnable, 2500);
     }
 
+    /** A tap on the video while locked: shows the unlock icon, or
+     *  hides it again if it is already showing (tap to show, tap to
+     *  hide, like the controls when unlocked). */
+    protected void toggleLockIcon() {
+        if (btnLock == null) return;
+        if (btnLock.getVisibility() == View.VISIBLE) {
+            handler.removeCallbacks(hideLockRunnable);
+            btnLock.setVisibility(View.GONE);
+        } else {
+            showLockTemporarily();
+        }
+    }
+
     protected void unlock() {
         locked = false;
         handler.removeCallbacks(hideLockRunnable);

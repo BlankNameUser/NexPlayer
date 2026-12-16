@@ -356,6 +356,11 @@ public final class HostBridge implements ModuleHost {
         return true;
     }
 
+    @Override public boolean playerShowLevel(Activity activity, String kind, float level) {
+        PlayerActivity p = playerOf(activity);
+        return p != null && p.showModuleLevel(kind, level);
+    }
+
     @Override public boolean playerSetInputLocked(Activity activity, boolean locked) {
         PlayerActivity p = playerOf(activity);
         if (p == null) return false;
