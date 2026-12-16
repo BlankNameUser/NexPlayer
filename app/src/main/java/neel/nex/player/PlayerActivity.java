@@ -62,6 +62,10 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         return m;
     }
 
+    @Override protected void applyModuleToolPadding(int padPx) {
+        if (moduleControls != null) moduleControls.applyToolPadding(padPx);
+    }
+
     /** 5.1: playerShowLevel from a module. */
     boolean showModuleLevel(String kind, float level) {
         return moduleControls != null && moduleControls.showLevel(kind, level);

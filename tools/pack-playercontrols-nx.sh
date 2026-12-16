@@ -51,7 +51,7 @@ cat > "$P/manifest.json" << 'JSON'
   "minHost": 77,
   "signing": 2,
   "entry": "neel.nex.player.modules.playercontrols.PlayerControlsModule",
-  "author": "Neel",
+  "author": "NexPlayer",
   "description": "Brightness and volume swipes on the player, and the lock button. Each can be switched off on its own.",
   "accent": "#3F8FD2",
   "permissions": ["player-controls"],

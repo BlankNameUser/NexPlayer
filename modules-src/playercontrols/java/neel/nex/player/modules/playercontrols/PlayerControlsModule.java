@@ -50,8 +50,10 @@ public final class PlayerControlsModule implements NexModulePlayerControls {
             if (phase == PHASE_START) startVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC);
             int vol = ControlsMath.volume(startVolume, max, fraction);
             am.setStreamVolume(AudioManager.STREAM_MUSIC, vol, 0);
+            // Show what was applied: some devices clamp or ignore the change.
+            int applied = am.getStreamVolume(AudioManager.STREAM_MUSIC);
             host.playerShowLevel(player, ModuleHost.LEVEL_VOLUME,
-                    ControlsMath.volumeLevel(vol, max));
+                    ControlsMath.volumeLevel(applied, max));
         }
     }
 

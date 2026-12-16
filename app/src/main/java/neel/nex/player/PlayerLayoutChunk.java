@@ -120,6 +120,8 @@ import org.videolan.libvlc.util.VLCVideoLayout;
 abstract class PlayerLayoutChunk extends PlayerStartChunk {
     // Cross-chunk declarations (implemented in a later chunk).
     protected abstract void showCenterChip(String text, int iconRes, long millis);
+    /** Pads module-added tool buttons like the player's own. */
+    protected abstract void applyModuleToolPadding(int padPx);
     protected void layoutForScreen() {
         if (topBar == null || controlsBar == null) return;
         boolean portrait = getResources().getConfiguration().orientation
@@ -142,6 +144,7 @@ abstract class PlayerLayoutChunk extends PlayerStartChunk {
             View tool = findViewById(id);
             if (tool != null) tool.setPadding(toolPad, tool.getPaddingTop(), toolPad, tool.getPaddingBottom());
         }
+        applyModuleToolPadding(toolPad);
         TextView next = findViewById(R.id.btnNextEpisode);
         if (next != null) {
             next.setText(portrait ? "" : getString(R.string.player_next_episode));

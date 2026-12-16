@@ -26,6 +26,7 @@ final class PlayerModuleControls {
     private final PlayerActivity player;
     private final List<PlayerModuleSlots.Entry> entries = new ArrayList<>();
     private final List<View> addedButtons = new ArrayList<>();
+    private int toolPadPx = -1;
     private final PlayerModuleSlots.FeatureCheck check;
     private final boolean tv;
     private VerticalSwipe swipe;
@@ -45,6 +46,18 @@ final class PlayerModuleControls {
                 entries.add(new PlayerModuleSlots.Entry(l.manifest.id,
                         (NexModulePlayerControls) l.module));
         }
+    }
+
+    /** Gives every module button the player's horizontal tool padding
+     *  (also those built later). */
+    void applyToolPadding(int padPx) {
+        toolPadPx = padPx;
+        for (View v : addedButtons) padTool(v);
+    }
+
+    private void padTool(View v) {
+        if (toolPadPx >= 0)
+            v.setPadding(toolPadPx, v.getPaddingTop(), toolPadPx, v.getPaddingBottom());
     }
 
     /** (Re)builds the module buttons; call again on resume so a switch
@@ -78,6 +91,7 @@ final class PlayerModuleControls {
             row.addView(t, row.indexOfChild(hv));
             hv.setVisibility(View.GONE);
             addedButtons.add(t);
+            padTool(t);
         }
 
         // Extras after the last player tool (before the row's spacer).
@@ -93,6 +107,7 @@ final class PlayerModuleControls {
             TextView t = button(b, ic, lp, d);
             row.addView(t, index++);
             addedButtons.add(t);
+            padTool(t);
         }
     }
 
