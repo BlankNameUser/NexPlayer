@@ -211,8 +211,9 @@ nxpack fails a package whose dex uses 5.1 types/calls without it.
   the system setting), playerBrightness, playerShowChip,
   playerShowLevel (brightness/volume fill bar, left/right edge),
   playerSetInputLocked/playerInputLocked. While locked, a tap
-  shows the unlock icon and a second tap hides it. The host's own
-  lock button stays until the player-controls module ships.
+  shows the unlock icon and a second tap hides it. Phones: the host
+  lock button is hidden unless a module replaces it (player-controls
+  module); TV keeps it.
 - Player events (permission "player-events" required, else
   registerPlayerEvents returns false): onStart/onPosition
   (<=1/s)/onStop via PlayerEventHub. URIs are sanitized (SMB play

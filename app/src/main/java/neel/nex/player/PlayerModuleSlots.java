@@ -103,6 +103,14 @@ final class PlayerModuleSlots {
         return l;
     }
 
+    /** Whether the player's own tool button shows. A replaced one never
+     *  does (the module button sits in its place); the lock is a module's
+     *  job on phones, TV keeps it. */
+    static boolean hostToolShown(String tool, boolean tv, boolean replaced) {
+        if (replaced) return false;
+        return tv || !"lock".equals(tool);
+    }
+
     /** Kinds playerShowLevel draws. */
     static boolean levelKind(String kind) {
         return "brightness".equals(kind) || "volume".equals(kind);

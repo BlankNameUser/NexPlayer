@@ -27,15 +27,17 @@ final class PlayerModuleControls {
     private final List<PlayerModuleSlots.Entry> entries = new ArrayList<>();
     private final List<View> addedButtons = new ArrayList<>();
     private final PlayerModuleSlots.FeatureCheck check;
+    private final boolean tv;
     private VerticalSwipe swipe;
     private PlayerModuleSlots.Entry dragging;
     private int dragSide;
 
     PlayerModuleControls(PlayerActivity player) {
         this.player = player;
+        this.tv = TvUtil.isTelevision(player);
         this.check = (moduleId, featureId) ->
                 ModuleFeatureStore.enabled(player, moduleId, featureId);
-        if (TvUtil.isTelevision(player) || !new Prefs(player).modulesTabShown()) return;
+        if (tv || !new Prefs(player).modulesTabShown()) return;
         for (ModuleLoader.Loaded l : ModuleLoader.installed(player)) {
             // Needs the "player-controls" disclosure on the manifest.
             if (l.module instanceof NexModulePlayerControls
@@ -54,7 +56,10 @@ final class PlayerModuleControls {
     void refreshToolButtons(LinearLayout row, java.util.Map<String, TextView> hostTools) {
         for (View v : addedButtons) row.removeView(v);
         addedButtons.clear();
-        for (TextView hv : hostTools.values()) hv.setVisibility(View.VISIBLE);
+        // Also with no module entries: a phone shows no lock of its own.
+        for (java.util.Map.Entry<String, TextView> h : hostTools.entrySet())
+            h.getValue().setVisibility(PlayerModuleSlots.hostToolShown(h.getKey(), tv, false)
+                    ? View.VISIBLE : View.GONE);
         if (entries.isEmpty()) return;
         float d = player.getResources().getDisplayMetrics().density;
         PlayerModuleSlots.ToolLayout layout = PlayerModuleSlots.arrange(

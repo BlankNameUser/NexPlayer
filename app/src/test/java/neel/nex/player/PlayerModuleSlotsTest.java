@@ -27,6 +27,14 @@ import neel.nex.player.modules.host.NexModulePlayerControls.ToolButton;
 /** Routing of player slots to modules (MODULES_PLAN 2.5/2.6): only
  *  switched-on features get calls; a broken module is skipped. */
 public class PlayerModuleSlotsTest {
+    @Test public void phoneLockHiddenUnlessReplaced() {
+        assertFalse(PlayerModuleSlots.hostToolShown("lock", false, false));
+        assertFalse(PlayerModuleSlots.hostToolShown("lock", false, true)); // module button shows instead
+        assertTrue(PlayerModuleSlots.hostToolShown("lock", true, false));  // TV keeps it
+        assertTrue(PlayerModuleSlots.hostToolShown("aspect", false, false));
+        assertFalse(PlayerModuleSlots.hostToolShown("aspect", false, true));
+    }
+
 
     /** Minimal module: left/right drag features + tool buttons. */
     private static class Fake implements NexModulePlayerControls {
