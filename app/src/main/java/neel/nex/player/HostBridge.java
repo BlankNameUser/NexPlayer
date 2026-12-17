@@ -400,6 +400,8 @@ public final class HostBridge implements ModuleHost {
     @Override public boolean playerAddSubtitle(Activity activity, java.io.File file, boolean select) {
         PlayerActivity p = playerOf(activity);
         if (p == null || p.player == null || file == null) return false;
+        // Only files the app (so a module) wrote to its private storage.
+        if (!PlayerModuleSlots.insideDir(file, p.getFilesDir())) return false;
         if (!PlayerModuleSlots.acceptableSubtitle(file.getName(), file.length(), file.isFile()))
             return false;
         try {

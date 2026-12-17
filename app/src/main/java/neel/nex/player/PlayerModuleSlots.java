@@ -131,6 +131,18 @@ final class PlayerModuleSlots {
         return name.toLowerCase(java.util.Locale.ROOT).matches(".+\\.(srt|ass|ssa|vtt|sub)");
     }
 
+    /** True when {@code file} lies inside {@code dir} (canonical paths,
+     *  so "..", links and look-alike sibling folders don't pass). */
+    static boolean insideDir(java.io.File file, java.io.File dir) {
+        if (file == null || dir == null) return false;
+        try {
+            String d = dir.getCanonicalPath() + java.io.File.separator;
+            return file.getCanonicalPath().startsWith(d);
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
     private static void warn(Entry e, Throwable t) {
         try { android.util.Log.w("NexModules", "player slot failed in " + e.moduleId, t); }
         catch (Throwable ignored) { /* JVM unit tests: android.util.Log is a stub */ }

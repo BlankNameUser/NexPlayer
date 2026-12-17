@@ -10,7 +10,9 @@ import android.app.Activity;
 import android.content.Intent;
 import android.view.View;
 
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -27,6 +29,20 @@ import neel.nex.player.modules.host.NexModulePlayerControls.ToolButton;
 /** Routing of player slots to modules (MODULES_PLAN 2.5/2.6): only
  *  switched-on features get calls; a broken module is skipped. */
 public class PlayerModuleSlotsTest {
+    @Rule public TemporaryFolder tmp = new TemporaryFolder();
+
+    @Test public void subtitleMustLiveInAppFiles() throws Exception {
+        File dir = tmp.newFolder("files");
+        assertTrue(PlayerModuleSlots.insideDir(new File(dir, "subtitles/a.srt"), dir));
+        assertFalse(PlayerModuleSlots.insideDir(new File(dir, "../outside.srt"), dir));
+        assertFalse(PlayerModuleSlots.insideDir(new File(dir.getParentFile(), "x.srt"), dir));
+        // A sibling whose name starts with the folder's name is outside.
+        assertFalse(PlayerModuleSlots.insideDir(new File(dir.getPath() + "-evil", "x.srt"), dir));
+        assertFalse(PlayerModuleSlots.insideDir(dir, dir));
+        assertFalse(PlayerModuleSlots.insideDir(null, dir));
+        assertFalse(PlayerModuleSlots.insideDir(new File(dir, "a.srt"), null));
+    }
+
     @Test public void phoneLockHiddenUnlessReplaced() {
         assertFalse(PlayerModuleSlots.hostToolShown("lock", false, false));
         assertFalse(PlayerModuleSlots.hostToolShown("lock", false, true)); // module button shows instead

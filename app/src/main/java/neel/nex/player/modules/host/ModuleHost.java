@@ -425,6 +425,7 @@ public interface ModuleHost {
     boolean playerSeek(Activity player, long posMs);
     long playerPosition(Activity player);
     /** Add a subtitle file the module wrote to its own private storage
-     *  (.srt .ass .ssa .vtt .sub, at most 5 MiB). */
+     *  (.srt .ass .ssa .vtt .sub, at most 5 MiB). Files outside the
+     *  app's private files folder (Context.getFilesDir) are refused. */
     boolean playerAddSubtitle(Activity player, java.io.File file, boolean select);
 }
