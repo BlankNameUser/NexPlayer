@@ -70,6 +70,11 @@ final class PlayerEventHub {
         private long lastPositionAt = Long.MIN_VALUE;
 
         void start(String uri, String title, long durationMs) {
+            start(null, uri, title, durationMs);
+        }
+
+        /** {@code player} null: no PlayerScreenEvents calls. */
+        void start(android.app.Activity player, String uri, String title, long durationMs) {
             if (started) return;
             started = true;
             String clean = sanitize(uri);
@@ -77,6 +82,14 @@ final class PlayerEventHub {
             for (Map.Entry<String, ModuleHost.PlayerEvents> e : snapshot()) {
                 try { e.getValue().onStart(clean, t, durationMs); }
                 catch (Throwable x) { warn(e.getKey(), x); }
+            }
+            if (player == null) return;
+            for (Map.Entry<String, ModuleHost.PlayerEvents> e : snapshot()) {
+                if (!(e.getValue() instanceof ModuleHost.PlayerScreenEvents)) continue;
+                try {
+                    ((ModuleHost.PlayerScreenEvents) e.getValue())
+                            .onPlayerScreenStart(player, clean, t);
+                } catch (Throwable x) { warn(e.getKey(), x); }
             }
         }
 

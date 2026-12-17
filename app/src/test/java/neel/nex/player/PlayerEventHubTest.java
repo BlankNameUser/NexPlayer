@@ -117,4 +117,49 @@ public class PlayerEventHubTest {
         hub.newSession().start("/a.mkv", "A", 1);
         assertTrue(r.log.isEmpty());
     }
+
+    /** Also records the player-screen callback (5.1 PlayerScreenEvents). */
+    private static class ScreenRec extends Rec implements ModuleHost.PlayerScreenEvents {
+        android.app.Activity player;
+        boolean screenThrowing;
+        @Override public void onPlayerScreenStart(android.app.Activity p, String uri, String title) {
+            player = p;
+            log.add("screen " + uri + " " + title);
+            if (screenThrowing) throw new IllegalStateException("boom");
+        }
+    }
+
+    @Test public void screenStartGetsActivityAfterOnStart() {
+        ScreenRec r = new ScreenRec();
+        hub.register("m", PERM, r);
+        android.app.Activity a = new android.app.Activity();
+        hub.newSession().start(a, "smb://u:p@host/share/a.mkv?x#y", "A", 0);
+        assertEquals(Arrays.asList("start smb://host/share/a.mkv A 0",
+                "screen smb://host/share/a.mkv A"), r.log);
+        assertTrue(r.player == a);
+    }
+
+    @Test public void screenStartSkippedWithoutActivity() {
+        ScreenRec r = new ScreenRec();
+        hub.register("m", PERM, r);
+        hub.newSession().start(null, "/a.mkv", "A", 0);
+        assertEquals(Collections.singletonList("start /a.mkv A 0"), r.log);
+    }
+
+    @Test public void plainPlayerEventsListenerStillWorks() {
+        Rec r = new Rec();
+        hub.register("m", PERM, r);
+        hub.newSession().start(new android.app.Activity(), "/a.mkv", "A", 0);
+        assertEquals(Collections.singletonList("start /a.mkv A 0"), r.log);
+    }
+
+    @Test public void screenStartListenerThatThrowsIsSkipped() {
+        ScreenRec bad = new ScreenRec();
+        bad.screenThrowing = true;
+        ScreenRec good = new ScreenRec();
+        hub.register("a", PERM, bad);
+        hub.register("b", PERM, good);
+        hub.newSession().start(new android.app.Activity(), "/a.mkv", "A", 0);
+        assertTrue(good.log.contains("screen /a.mkv A"));
+    }
 }

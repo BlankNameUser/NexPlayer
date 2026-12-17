@@ -218,8 +218,11 @@ nxpack fails a package whose dex uses 5.1 types/calls without it.
   registerPlayerEvents returns false): onStart/onPosition
   (<=1/s)/onStop via PlayerEventHub. URIs are sanitized (SMB play
   URIs carry the login as userinfo; query/fragment can carry
-  tokens). playerSeek, playerPosition, playerAddSubtitle (regular
-  .srt/.ass/.ssa/.vtt/.sub file <= 5 MiB).
+  tokens). A listener that also implements PlayerScreenEvents gets
+  onPlayerScreenStart(player activity, uri, title) right after
+  onStart (e.g. to re-attach a saved subtitle). playerSeek,
+  playerPosition, playerAddSubtitle (regular .srt/.ass/.ssa/.vtt/.sub
+  file <= 5 MiB, inside the app's private files folder).
 - Folder listings (NexModuleBrowser, permission "listing"
   required): hide or badge entries of folder listings (not share/
   server lists), login-free URIs, can't add entries, badges <= 12

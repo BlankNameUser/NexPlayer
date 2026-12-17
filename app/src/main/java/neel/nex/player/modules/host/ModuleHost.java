@@ -418,6 +418,13 @@ public interface ModuleHost {
         /** completed = the file played to its end. */
         void onStop(long posMs, boolean completed);
     }
+    /** Optional: the PlayerEvents object a module registers may also
+     *  implement this to get the player screen when a file starts, e.g.
+     *  to attach a subtitle it saved for that file. Same permission,
+     *  thread and sanitized URI as onStart; called right after it. */
+    interface PlayerScreenEvents {
+        void onPlayerScreenStart(Activity player, String uri, String title);
+    }
     /** One listener per module; null unregisters. False when the
      *  manifest lacks "player-events". */
     boolean registerPlayerEvents(PlayerEvents events);
