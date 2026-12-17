@@ -82,4 +82,21 @@ public class SubtitlesGuardTest {
             assertFalse(f, src(f).contains("http://"));
         }
     }
+
+    @Test public void moduleDataExcludedFromBackupAndTransfer() throws Exception {
+        String b = null, d = null;
+        for (String root : new String[]{"src/main/res/xml/", "app/src/main/res/xml/"}) {
+            File f = new File(root + "backup_rules.xml");
+            if (f.isFile()) {
+                b = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+                d = new String(Files.readAllBytes(new File(root + "data_extraction_rules.xml").toPath()),
+                        StandardCharsets.UTF_8);
+            }
+        }
+        assertTrue(b != null);
+        assertTrue(b.contains("path=\"nexplayer_subtitles.xml\""));
+        assertTrue(b.contains("<exclude domain=\"file\" path=\"subtitles/\" />"));
+        org.junit.Assert.assertEquals(2, d.split("path=\"nexplayer_subtitles.xml\"", -1).length - 1);
+        org.junit.Assert.assertEquals(2, d.split("path=\"subtitles/\"", -1).length - 1);
+    }
 }

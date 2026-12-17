@@ -10,11 +10,13 @@
     <exclude domain="sharedpref" path="nexplayer_secure.xml" />
     <exclude domain="sharedpref" path="nexplayer_logins.xml" />
     <exclude domain="sharedpref" path="subtitle_module.xml" />
+    <exclude domain="sharedpref" path="nexplayer_subtitles.xml" />
     <exclude domain="sharedpref" path="nexplayer.xml" />
     <exclude domain="root" path="app_keystore/" />
     <exclude domain="file" path="diagnostics/" />
     <exclude domain="file" path="vault/" />
     <exclude domain="file" path="smbserver/" />
+    <exclude domain="file" path="subtitles/" />
     <exclude domain="file" path="module-theme/" />
     <exclude domain="file" path="nexplayer-theme/" />
     <exclude domain="external" path="Download/apk-install/" />
