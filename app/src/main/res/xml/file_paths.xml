@@ -3,6 +3,9 @@
      - cache/apk-install: APK staging (ApkInstaller.stagingDir, first choice)
      - external-files Download/apk-install: APK staging fallback / download
      - cache/shared-log: About > Share debug log (a copy made on tap)
+     - files/updates: 5.1 Updates module download, handed to the
+       installer ONLY by HostBridge.installAppUpdate (same package +
+       same signer as this app, verified first)
      - external storage root + /storage: Share of a file/folder the
        user picked, on internal storage (external-path) or a USB/SD
        volume (root-path storage/ — volume names are not known ahead
@@ -16,6 +19,7 @@
     <cache-path name="apk-install" path="apk-install/" />
     <external-files-path name="apk-downloads" path="Download/apk-install/" />
     <cache-path name="shared-log" path="shared-log/" />
+    <files-path name="updates" path="updates/" />
     <external-path name="shared-media" path="." />
     <root-path name="shared-volumes" path="storage/" />
 </paths>

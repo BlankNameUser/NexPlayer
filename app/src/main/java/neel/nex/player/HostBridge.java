@@ -374,6 +374,35 @@ public final class HostBridge implements ModuleHost {
         return p != null && p.locked;
     }
 
+    @Override public String installAppUpdate(Activity activity, java.io.File apk) {
+        if (activity == null) return "The update could not be opened.";
+        try {
+            String refusal = UpdateInstallGate.check(permissions, apk,
+                    new java.io.File(activity.getFilesDir(), "updates"));
+            if (refusal != null) return refusal;
+            refusal = SecUtil.verifyUpdateApk(activity, apk);
+            if (refusal != null) return refusal;
+            if (android.os.Build.VERSION.SDK_INT >= 26
+                    && !activity.getPackageManager().canRequestPackageInstalls()) {
+                activity.startActivity(new Intent(
+                        android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        android.net.Uri.parse("package:" + activity.getPackageName())));
+                return "Allow NexPlayer to install updates, then tap Install again.";
+            }
+            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
+                    activity, ApkInstaller.PROVIDER_AUTHORITY, apk);
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(uri, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(install);
+            return null;
+        } catch (Exception e) {
+            NexLog.survived("module installAppUpdate", e);
+            return "The update could not be opened.";
+        }
+    }
+
     @Override public boolean setAttention(Context context, boolean on) {
         if (context == null) return false;
         ModuleAttention.prefs(context).set(moduleId, on);

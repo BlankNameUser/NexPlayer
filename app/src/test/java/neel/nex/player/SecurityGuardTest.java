@@ -47,6 +47,17 @@ public class SecurityGuardTest {
         assertTrue(tramp.contains("\"content\".equals(scheme)"));
     }
 
+    @Test public void installAppUpdateVerifiesSigner() throws Exception {
+        String bridge = read("src/main/java/neel/nex/player/HostBridge.java");
+        int at = bridge.indexOf("public String installAppUpdate(");
+        assertTrue(at >= 0);
+        String body = bridge.substring(at);
+        int gate = body.indexOf("UpdateInstallGate.check");
+        int verify = body.indexOf("SecUtil.verifyUpdateApk");
+        int view = body.indexOf("ACTION_VIEW");
+        assertTrue(gate >= 0 && verify > gate && view > verify);
+    }
+
     @Test public void m1UpdateVerifiesPackageAndSignature() throws Exception {
         String dialog = read("src/main/java/neel/nex/player/UpdateDialog.java");
         assertTrue(dialog.contains("verifiedFile()"));

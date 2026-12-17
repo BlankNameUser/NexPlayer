@@ -438,6 +438,14 @@ public interface ModuleHost {
      *  Scoped to this module; cleared when it is deleted. False when
      *  context is null. */
     boolean setAttention(android.content.Context context, boolean on);
+    /** 5.1: hand an update of NexPlayer ITSELF to Android's installer.
+     *  Needs "app-update" in the manifest's permissions. The file must
+     *  be inside new File(activity.getFilesDir(), "updates") and must be
+     *  this app's package signed with this app's key; any other APK is
+     *  refused. Returns null once the system installer opens, else a
+     *  plain-words reason (also when "Install unknown apps" still has
+     *  to be allowed: Settings opens, tap Install again after). */
+    String installAppUpdate(Activity activity, java.io.File apk);
     /** One listener per module; null unregisters. False when the
      *  manifest lacks "player-events". */
     boolean registerPlayerEvents(PlayerEvents events);
