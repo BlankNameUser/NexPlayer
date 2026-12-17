@@ -18,9 +18,11 @@ code today.
   5.0.7 start-up wipe of old `subtitle_module` data.
 - Module `subtitles-1.0.0.nx`, id `neel.nex.subtitles`, official key,
   signature v2, `minHost` 77:
-  - Player tool-row button **Subtitles** (feature `download`, on by
-    default; own icon, replaces nothing).
-  - Tap: dialog with this video's past downloads on top (tap one to
+  - **Download subtitles** row at the bottom of the subtitle column
+    in the player's Audio & Subtitles panel (feature `download`, on by
+    default). No tool-row button (user's call, 17 Dec: module controls
+    sit where the player's own controls for that job already are).
+  - Tap: the panel closes and a dialog opens with this video's past downloads on top (tap one to
     attach), then language, query (prefilled from the cleaned title),
     results. Local files search by moviehash + query; SMB by query.
   - Pick a result: download into the module's private folder, attach
@@ -32,6 +34,10 @@ code today.
     username/password, default language, downloaded-files list with
     Delete selected / Clean all, total size.
 - Host additions (5.1 is unpublished, additive):
+  - New optional interface `NexModuleTrackActions`: a module adds
+    rows to the subtitle column of the Audio & Subtitles panel. Same
+    rules as tool buttons: "player-controls" permission, one manifest
+    feature per row, a module that throws is skipped, phones only.
   - One small hook so a module learns which player screen started
     playing which video (needed for auto re-attach). Gated by the
     "player-events" permission, main thread, a module that throws is
@@ -75,4 +81,4 @@ code today.
 - Exact name/shape of the new host hook.
 - Module storage layout and index format (old Store's path-keyed index
   is a fine start).
-- Icon art (white glyph PNG, like Player Controls).
+- Package art (icon and banner); the row itself has no icon.

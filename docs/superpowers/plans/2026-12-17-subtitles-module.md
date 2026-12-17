@@ -4,7 +4,7 @@
 
 **Goal:** Remove the dead OpenSubtitles classes from the APK and ship subtitle downloads as the `neel.nex.subtitles` module, with auto re-attach on replay.
 
-**Architecture:** App side: delete three dead classes, harden `playerAddSubtitle` to app-private files, and add one optional player-screen start callback to the 5.1 contract. Module side: pure-Java core (API client, index, query/hash helpers; unit-tested on the JVM), an Android Keystore secret box, and an entry class implementing `NexModulePlayerControls`, `NexModuleSettings`, `ModuleHost.PlayerEvents` and the new `ModuleHost.PlayerScreenEvents`.
+**Architecture:** App side: delete three dead classes, harden `playerAddSubtitle` to app-private files, and add two optional pieces to the 5.1 contract: a player-screen start callback and module rows in the subtitle panel. Module side: pure-Java core (API client, index, query/hash helpers; unit-tested on the JVM), an Android Keystore secret box, and an entry class implementing `NexModuleTrackActions`, `NexModuleSettings`, `ModuleHost.PlayerEvents` and the new `ModuleHost.PlayerScreenEvents`.
 
 **Tech Stack:** Java 17 source, Android SDK 34, JUnit 4, libVLC (host side), nxpack (Kit) for signing.
 
@@ -96,6 +96,42 @@
 - [ ] **Step 4:** Same command → PASS; full suite unchanged otherwise.
 - [ ] **Step 5:** Add one line to `MODULE_BOUNDARY.md` under player events; commit `Modules 5.1: PlayerScreenEvents (player screen on file start)`.
 
+### Task 3b: Subtitle-panel rows for modules (`NexModuleTrackActions`)
+
+**Files:**
+- Create: `app/src/main/java/neel/nex/player/modules/host/NexModuleTrackActions.java`, `app/src/main/java/neel/nex/player/TrackActionSlots.java`
+- Modify: `PlayerModuleControls.java` (collect entries, add rows), `PlayerPanelChunk.java` (call the hook after the "Off" row), `PlayerActivity.java` (implement the hook), `app/proguard-rules.pro`, `MODULE_BOUNDARY.md`
+- Test: `app/src/test/java/neel/nex/player/TrackActionSlotsTest.java`, `modules/host/ContractKeepRulesTest.java`
+
+**Interfaces:**
+- Produces, contract (5.1, additive, declare "minHost"):
+  ```java
+  public interface NexModuleTrackActions extends NexModule {
+      final class TrackAction {
+          public final String id, label, featureId;   // id [a-z0-9_-]{1,32}
+          public TrackAction(String id, String label, String featureId) { ... }
+      }
+      /** Rows under the subtitle column of Audio & Subtitles. */
+      List<TrackAction> subtitleActions();
+      /** Called after the panel closed. Main thread. */
+      void onTrackAction(Activity player, String actionId);
+  }
+  ```
+  Needs "player-controls" on the manifest; phones only (TV loads no modules).
+- `TrackActionSlots.Entry(String moduleId, NexModuleTrackActions m)`; `TrackActionSlots.Row(Entry entry, TrackAction action)`; `static List<Row> rows(List<Entry> entries, PlayerModuleSlots.FeatureCheck check)`: module order, skips null/blank label, bad id, feature off, and the whole module if `subtitleActions()` throws; label trimmed to 40 chars. `static void run(Row r, Activity player)`: try/catch, logs and swallows.
+- `PlayerPanelChunk`: `protected abstract void addModuleSubtitleRows(LinearLayout col, Runnable closePanel);` called right after the "Off" row; `PlayerActivity` implements it as `moduleControls.addSubtitleRows(col, closePanel)`, which adds each row with `addTrackRow(col, "⬇ " + label, false, ...)`, then on tap `closePanel.run()` and `TrackActionSlots.run(row, player)`.
+
+- [ ] **Step 1: Failing tests** `TrackActionSlotsTest`:
+  - two fake modules, A with rows `dl` (feature `download` on) and `x` (feature off) -> `rows` returns only A/`dl`
+  - a module whose `subtitleActions()` throws is skipped, the next one still listed
+  - id `"Bad Id!"` or blank label -> skipped; 50-char label -> 40 chars
+  - `run` with a module that throws in `onTrackAction` -> no exception escapes
+  - `ContractKeepRulesTest`: `assertKept(r, "NexModuleTrackActions")`
+- [ ] **Step 2:** `./gradlew :app:testDebugUnitTest --tests "*TrackActionSlotsTest*" --tests "*ContractKeepRulesTest*"` -> FAIL.
+- [ ] **Step 3:** Implement; keep rules `-keep public interface neel.nex.player.modules.host.NexModuleTrackActions { *; }` and `-keep public class neel.nex.player.modules.host.NexModuleTrackActions$* { *; }`; `PlayerModuleControls` collects `NexModuleTrackActions` modules with the same filter it uses for `NexModulePlayerControls` (not TV, Modules on, "player-controls").
+- [ ] **Step 4:** Same command -> PASS; `./gradlew :app:assembleDebug` builds.
+- [ ] **Step 5:** MODULE_BOUNDARY.md line; commit `Modules 5.1: module rows in the subtitle panel (NexModuleTrackActions)`.
+
 ### Task 4: Module core — API client, index, helpers (pure Java)
 
 **Files:**
@@ -143,12 +179,11 @@
 - Test: extend `SubtitlesGuardTest`
 
 **Interfaces:**
-- Consumes: Tasks 3–5; `ModuleHost.featureEnabled`, `registerPlayerEvents`, `playerAddSubtitle`, `palette`.
-- `SubtitlesModule implements NexModulePlayerControls, NexModuleSettings, ModuleHost.PlayerEvents, ModuleHost.PlayerScreenEvents`:
+- Consumes: Tasks 3, 3b, 4, 5; `ModuleHost.featureEnabled`, `registerPlayerEvents`, `playerAddSubtitle`, `palette`.
+- `SubtitlesModule implements NexModuleTrackActions, NexModuleSettings, ModuleHost.PlayerEvents, ModuleHost.PlayerScreenEvents`:
   - `onLoad`: keep host, `host.registerPlayerEvents(this)`.
-  - `playerDragFeature` → null both sides; `onPlayerDrag` no-op.
-  - `playerToolButtons` → one `ToolButton("subtitles", "Download subtitles", "assets/subtitles.png", "download")` (no `replaces`).
-  - `onToolButton` → `SubtitleDialog.show(player, host, settings, index, currentUri, currentTitle)`.
+  - `subtitleActions` → one `TrackAction("download", "Download subtitles", "download")`.
+  - `onTrackAction` → `SubtitleDialog.show(player, host, settings, index, currentUri, currentTitle)`.
   - `onStart(uri, title, len)` stores `currentUri/currentTitle`; `onPlayerScreenStart(player, uri, title)`: if `host.featureEnabled(player, "auto-attach")` and `index.chosen(videoKey(uri))` exists → `host.playerAddSubtitle(player, file, true)`. Network never touched here.
   - `createSettings` → `SubtitleSettingsView.create(activity, host, settings, index)`; `createScreen` → same view (module card tap).
   - `removalPrompt` → "Your API key, login and every downloaded subtitle will be deleted."; `onRemove` → `settings.wipe()`, `{1,0}`.
@@ -164,11 +199,11 @@
 ### Task 7: Pack, docs, device test
 
 **Files:**
-- Create: `tools/pack-subtitles-nx.sh` (copy of `pack-playercontrols-nx.sh`: MOD `modules-src/subtitles`, output `../nx-test-kit/5-subtitles/subtitles-1.0.0.nx`, manifest per Global Constraints, name "Subtitles", description "Search and download subtitles from OpenSubtitles in the player, with your own free API key.", accent `#E07A5F`; add `[ -n "${ANDROID_HOME:-}" ] || { echo "ERROR: set ANDROID_HOME" >&2; exit 1; }`), `modules-src/subtitles/make_art.py` (icon.png 192, banner.png 960x360, `assets/subtitles.png` 96x96 white speech-bubble glyph on transparent)
+- Create: `tools/pack-subtitles-nx.sh` (copy of `pack-playercontrols-nx.sh`: MOD `modules-src/subtitles`, output `../nx-test-kit/5-subtitles/subtitles-1.0.0.nx`, manifest per Global Constraints, name "Subtitles", description "Search and download subtitles from OpenSubtitles in the player, with your own free API key.", accent `#E07A5F`; add `[ -n "${ANDROID_HOME:-}" ] || { echo "ERROR: set ANDROID_HOME" >&2; exit 1; }`), `modules-src/subtitles/make_art.py` (icon.png 192, banner.png 960x360)
 - Modify: `app/src/main/res/xml/backup_rules.xml` and `data_extraction_rules.xml` (exclude `sharedpref nexplayer_subtitles.xml` and `file subtitles/`), `docs/VAPT.md` (module line: endpoint, data stored, permissions; note the APK no longer has an API client), `MODULES_PLAN.md` (3.1 status), `MODULE_BOUNDARY.md` (playerAddSubtitle rule)
 
 - [ ] **Step 1:** Run `JAVAC="/c/Program Files/Java/jdk-17/bin/javac" bash tools/pack-subtitles-nx.sh` → ends with `nxpack validate` OK and a sha256 line.
 - [ ] **Step 2:** `./gradlew :app:assembleDebug`, `adb install -r` the arm64 debug APK, push the .nx to `/sdcard/Download/NexModules/5-subtitles/`, media-scan it.
-- [ ] **Step 3: Device checks** (user, with logcat capture running): install module → Subtitles button in the tool row; no key → dialog asks for key in Settings; with key → search a local video (hash match) and an SMB video (query); download → subtitle shows; close and replay same video → attached automatically; turn `auto-attach` off → not attached; Settings Delete/Clean all; delete module → `files/subtitles` and prefs gone (`adb shell run-as neel.nex.player ls files shared_prefs`).
+- [ ] **Step 3: Device checks** (user, with logcat capture running): install module → "⬇ Download subtitles" row at the bottom of the subtitle column in Audio & Subtitles; feature `download` off → row gone; no key → dialog asks for key in Settings; with key → search a local video (hash match) and an SMB video (query); download → subtitle shows; close and replay same video → attached automatically; turn `auto-attach` off → not attached; Settings Delete/Clean all; delete module → `files/subtitles` and prefs gone (`adb shell run-as neel.nex.player ls files shared_prefs`).
 - [ ] **Step 4:** Commit `Subtitles module: pack script (official key, signature v2), docs, backup rules`.
 - [ ] **Step 5:** After the user confirms the device test: copy the .nx to `../NexPlayerModules` with a README line and commit there (push only when the user says).
