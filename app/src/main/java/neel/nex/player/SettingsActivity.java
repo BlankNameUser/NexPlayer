@@ -330,35 +330,6 @@ public class SettingsActivity extends SettingsAdvancedChunk {
         setValue(R.id.rowSetup, "");
         setValue(R.id.rowAdvanced, "");
         setValue(R.id.rowAbout, BuildConfig.VERSION_NAME);
-        // 4.5.6: update red dot on the About row too (tab dot
-        // already existed), same source of truth, clears when
-        // current. Dot itself is not a TalkBack stop; the row
-        // description carries "Update available" once.
-        boolean updateWaiting = UpdateChecker.updateWaiting(this);
-        View aboutRow = findViewById(R.id.rowAbout);
-        if (aboutRow != null) {
-            View dot = aboutRow.findViewById(R.id.rowUpdateDot);
-            if (dot != null) dot.setVisibility(
-                    updateWaiting ? View.VISIBLE : View.GONE);
-            View label = aboutRow.findViewById(R.id.rowLabel);
-            View value = aboutRow.findViewById(R.id.rowValue);
-            if (updateWaiting) {
-                aboutRow.setContentDescription(
-                        getString(R.string.settings_about_row) + ", "
-                        + BuildConfig.VERSION_NAME + ", "
-                        + getString(R.string.nav_update_available));
-                if (label != null) label.setImportantForAccessibility(
-                        View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                if (value != null) value.setImportantForAccessibility(
-                        View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            } else {
-                aboutRow.setContentDescription(null);
-                if (label != null) label.setImportantForAccessibility(
-                        View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-                if (value != null) value.setImportantForAccessibility(
-                        View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
-            }
-        }
         setValue(R.id.rowClearCache, cacheBytes < 0
                 ? "\u2026" : MediaItem.formatSize(cacheBytes));
         measureCache();

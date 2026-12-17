@@ -59,9 +59,9 @@ public class SecurityGuardTest {
     }
 
     @Test public void m1UpdateVerifiesPackageAndSignature() throws Exception {
-        String dialog = read("src/main/java/neel/nex/player/UpdateDialog.java");
-        assertTrue(dialog.contains("verifiedFile()"));
-        assertTrue(dialog.contains("SecUtil.verifyUpdateApk"));
+        // 5.1: the update dialog is the Updates module now; the host's
+        // installAppUpdate is the only install path for it (see
+        // installAppUpdateVerifiesSigner).
         String sec = read("src/main/java/neel/nex/player/SecUtil.java");
         assertTrue(sec.contains("getPackageArchiveInfo"));
         assertTrue(sec.contains("ctx.getPackageName().equals(archive.packageName)"));

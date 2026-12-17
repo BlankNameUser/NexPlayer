@@ -403,26 +403,9 @@
     <string name="about_version_unknown">unknown</string>
     <string name="about_log_subject">NexPlayer debug log</string>
     <string name="about_log_share_failed">Couldn\'t share the log</string>
-    <string name="about_update_checking">Checking…</string>
-    <string name="about_update_up_to_date">Up to date (%1$s)</string>
-    <string name="about_update_available">%1$s available</string>
-    <string name="about_update_available_msg">NexPlayer %1$s is available (installed: %2$s). Download the new APK and install it from here, or open the release page.</string>
-    <string name="about_update_open_release">Release Page</string>
-    <string name="about_update_failed">Check failed — tap to retry</string>
-    <string name="about_update_failed_msg">Couldn\'t check for updates. Check your internet connection and try again.</string>
-    <string name="about_update_download">Download now</string>
-    <string name="about_update_size">%1$s · %2$s</string>
-    <string name="about_update_no_changelog">No changelog was published for this release.</string>
-    <string name="about_update_downloading">Downloading %1$s to Downloads…</string>
-    <string name="about_update_download_failed">Download could not start. Check the connection and try again.</string>
-    <string name="about_update_install">Install now</string>
-    <string name="about_update_downloading_progress">Downloading… %1$d%% (%2$s of %3$s)</string>
-    <string name="about_update_download_complete">Download complete — ready to install</string>
-    <string name="about_update_install_permission">Allow NexPlayer to install apps, then tap Install now again</string>
-    <string name="about_update_install_failed">Install could not start. Open the APK from Downloads to install it.</string>
-    <string name="nav_update_available">Update available</string>
+    <string name="about_update_github">Check on GitHub</string>
+    <string name="about_update_no_browser">No browser on this device. To check for updates, open %1$s on another device.</string>
     <string name="nav_needs_attention">needs attention</string>
-    <string name="about_update_no_apk">No APK is attached to this release. Open the release page instead.</string>
     <string name="audio_back">Back</string>
     <string name="audio_album_art">Album art</string>
     <string name="audio_previous_track">Previous track</string>
@@ -491,6 +474,5 @@
     </plurals>
     <string name="open_with_unsupported">That file type can’t be opened here.</string>
     <string name="update_apk_refused">%1$s</string>
-    <string name="update_apk_delete_redownload">Delete and download again</string>
     <string name="smb_pass_saved_hint">Saved password — leave blank to keep it</string>
 </resources>

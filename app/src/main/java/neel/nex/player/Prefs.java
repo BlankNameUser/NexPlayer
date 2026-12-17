@@ -152,35 +152,4 @@ public class Prefs  extends PrefsMigrationChunk {
         if (share != null && !share.isEmpty()) kept.add(host + "|" + share);
         sp.edit().putStringSet(KEY_SAVED_SHARES, kept).apply();
     }
-
-    // ------------------------------------------------------ 4.5.3 updates
-    // Daily update check state: last successful check day (local
-    // yyyy-MM-dd), the waiting update (tag/changelog/APK asset) for
-    // the red dot + dialog, and the DownloadManager id so progress
-    // and Install now survive dialog dismissal and app restarts.
-    public String updateCheckDay() { return safeString(sp, "update_check_day", ""); }
-    public void setUpdateCheckDay(String v) { sp.edit().putString("update_check_day", v == null ? "" : v).apply(); }
-    public String updateTag() { return safeString(sp, "update_tag", ""); }
-    public String updateReleaseUrl() { return safeString(sp, "update_release_url", ""); }
-    public String updateChangelog() { return safeString(sp, "update_changelog", ""); }
-    public String updateApkName() { return safeString(sp, "update_apk_name", ""); }
-    public String updateApkUrl() { return safeString(sp, "update_apk_url", ""); }
-    public long updateApkSize() { return safeLong(sp, "update_apk_size", 0); }
-    public long updateDownloadId() { return safeLong(sp, "update_download_id", -1); }
-    public void setUpdateDownloadId(long id) { sp.edit().putLong("update_download_id", id).apply(); }
-    public void saveUpdateAvailable(String tag, String releaseUrl, String changelog,
-                                    String apkName, String apkUrl, long apkSize) {
-        sp.edit().putString("update_tag", tag == null ? "" : tag)
-                .putString("update_release_url", releaseUrl == null ? "" : releaseUrl)
-                .putString("update_changelog", changelog == null ? "" : changelog)
-                .putString("update_apk_name", apkName == null ? "" : apkName)
-                .putString("update_apk_url", apkUrl == null ? "" : apkUrl)
-                .putLong("update_apk_size", apkSize).apply();
-    }
-    public void clearUpdateAvailable() {
-        sp.edit().remove("update_tag").remove("update_release_url")
-                .remove("update_changelog").remove("update_apk_name")
-                .remove("update_apk_url").remove("update_apk_size")
-                .remove("update_download_id").apply();
-    }
 }
