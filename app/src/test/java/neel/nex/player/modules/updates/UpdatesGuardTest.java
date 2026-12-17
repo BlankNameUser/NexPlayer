@@ -30,6 +30,37 @@ public class UpdatesGuardTest {
         return "";
     }
 
+    static String file(String rel) throws Exception {
+        for (String c : new String[]{rel, "../" + rel, "app/" + rel}) {
+            File f = new File(c);
+            if (f.isFile()) return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+        }
+        fail("cannot locate " + rel);
+        return "";
+    }
+
+    @Test public void packScriptManifest() throws Exception {
+        String s = file("tools/pack-updates-nx.sh");
+        assertTrue(s.contains("\"id\": \"neel.nex.updates\""));
+        assertTrue(s.contains("\"minHost\": 77"));
+        assertTrue(s.contains("\"permissions\": [\"app-update\"]"));
+        assertTrue(s.contains("\"id\": \"daily-check\""));
+        assertTrue(s.contains("\"id\": \"install\""));
+        assertTrue(s.contains("\"entry\": \"neel.nex.player.modules.updates.UpdatesModule\""));
+        assertTrue(s.contains("nx-test-kit/7-updates"));
+        assertTrue(s.contains("updates-1.0.0.nx"));
+        assertTrue(s.contains("--v2"));
+    }
+
+    @Test public void backupExcludesUpdates() throws Exception {
+        for (String rel : new String[]{"src/main/res/xml/backup_rules.xml",
+                "src/main/res/xml/data_extraction_rules.xml"}) {
+            String x = file(rel);
+            assertTrue(rel, x.contains("path=\"nexplayer_updates.xml\""));
+            assertTrue(rel, x.contains("path=\"updates/\""));
+        }
+    }
+
     @Test public void onlyHttpsAndOfficialRepo() throws Exception {
         for (String f : FILES) assertFalse(f, src(f).contains("http://"));
         assertTrue(src("UpdateCheck.java").contains(

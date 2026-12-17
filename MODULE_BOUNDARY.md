@@ -228,6 +228,18 @@ nxpack fails a package whose dex uses 5.1 types/calls without it.
   onStart (e.g. to re-attach a saved subtitle). playerSeek,
   playerPosition, playerAddSubtitle (regular .srt/.ass/.ssa/.vtt/.sub
   file <= 5 MiB, inside the app's private files folder).
+- App start (ModuleHost.AppEvents, no permission): the module
+  object gets onAppStart(app context) once per process when Home or
+  the launcher opens, only while Modules are on; main thread, each
+  module in its own try/catch.
+- Attention dot: setAttention(context, on) puts a red dot on the
+  Modules tab and the module's card; per module id, only counted
+  while that module is loaded, cleared on delete.
+- Self-update (permission "app-update" required): installAppUpdate(
+  activity, file) hands the file to Android's installer only if it
+  is inside files/updates/ (canonical path) AND is this app's
+  package signed with this app's key (SecUtil.verifyUpdateApk). No
+  other APK can be installed through the contract.
 - Folder listings (NexModuleBrowser, permission "listing"
   required): hide or badge entries of folder listings (not share/
   server lists), login-free URIs, can't add entries, badges <= 12
