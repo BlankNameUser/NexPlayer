@@ -57,8 +57,9 @@ and the update dialog (about 660 lines) from the app.
    `ModuleHost.AppEvents { void onAppStart(Context app); }`.
    - Home and Main call `ModuleAppEvents.appStarted(activity)` where they
      call `UpdateChecker.maybeDailyCheck` today.
-   - It runs only when Modules are on (`Prefs.modulesTabShown()`), at most
-     once per process.
+   - It runs only when Modules are on (`Prefs.modulesTabShown()`), every time
+     Home or the launcher is created (review fix 18 Dec: was once per process).
+     The module keeps its own once-a-day and in-flight guards.
    - It calls each loaded module that implements `AppEvents`, each wrapped
      in its own try/catch.
    - It's called on the main thread. Modules must do network work on their
@@ -211,7 +212,7 @@ and the update dialog (about 660 lines) from the app.
     (guard-style checks where Android APIs block a real call);
   - the attention store: set, clear, cleared on delete, and not counted when
     the module isn't loaded;
-  - `AppEvents` dispatch only when Modules are on, at most once per process,
+  - `AppEvents` dispatch only when Modules are on, on every app open,
     with one thrower not stopping others;
   - the keep rules and nxpack.
 - **Phone test (Chitrarth, 18 Dec: test up to the installer).** The newest

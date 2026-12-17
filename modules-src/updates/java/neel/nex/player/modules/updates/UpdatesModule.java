@@ -45,7 +45,8 @@ public final class UpdatesModule implements NexModuleSettings, ModuleHost.AppEve
             try {
                 UpdateState s = new UpdateState(UpdateState.prefs(app));
                 String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-                Boolean attention = DailyCheck.run(s, today, installedVersion(app), UpdateCheck::fetch);
+                Boolean attention = DailyCheck.run(s, today, installedVersion(app), UpdateCheck::fetch,
+                        () -> UpdateDownloader.clearIfIdle(app));
                 if (attention != null) host.setAttention(app, attention);
             } catch (Throwable ignored) {
                 // A failed background check is retried on a later launch.

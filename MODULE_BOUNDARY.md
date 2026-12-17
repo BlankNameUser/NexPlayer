@@ -229,9 +229,9 @@ nxpack fails a package whose dex uses 5.1 types/calls without it.
   playerPosition, playerAddSubtitle (regular .srt/.ass/.ssa/.vtt/.sub
   file <= 5 MiB, inside the app's private files folder).
 - App start (ModuleHost.AppEvents, no permission): the module
-  object gets onAppStart(app context) once per process when Home or
-  the launcher opens, only while Modules are on; main thread, each
-  module in its own try/catch.
+  object gets onAppStart(app context) each time Home or the launcher
+  is created, only while Modules are on (modules dedupe themselves);
+  main thread, each module in its own try/catch.
 - Attention dot: setAttention(context, on) puts a red dot on the
   Modules tab and the module's card; per module id, only counted
   while that module is loaded, cleared on delete.

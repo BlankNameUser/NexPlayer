@@ -384,9 +384,15 @@ public final class HostBridge implements ModuleHost {
             if (refusal != null) return refusal;
             if (android.os.Build.VERSION.SDK_INT >= 26
                     && !activity.getPackageManager().canRequestPackageInstalls()) {
-                activity.startActivity(new Intent(
-                        android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        android.net.Uri.parse("package:" + activity.getPackageName())));
+                try {
+                    activity.startActivity(new Intent(
+                            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            android.net.Uri.parse("package:" + activity.getPackageName())));
+                } catch (android.content.ActivityNotFoundException e) {
+                    // Some TV builds have no such screen.
+                    return "Allow NexPlayer to \"Install unknown apps\" in this device's "
+                            + "Settings (Security or Apps), then tap Install again.";
+                }
                 return "Allow NexPlayer to install updates, then tap Install again.";
             }
             android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(
@@ -395,7 +401,11 @@ public final class HostBridge implements ModuleHost {
             install.setDataAndType(uri, "application/vnd.android.package-archive");
             install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_ACTIVITY_NEW_TASK);
-            activity.startActivity(install);
+            try {
+                activity.startActivity(install);
+            } catch (android.content.ActivityNotFoundException e) {
+                return "This device has no app installer to open the update.";
+            }
             return null;
         } catch (Exception e) {
             NexLog.survived("module installAppUpdate", e);

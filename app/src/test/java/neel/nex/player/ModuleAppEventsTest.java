@@ -23,12 +23,15 @@ public class ModuleAppEventsTest {
         assertEquals(1, r.calls);
     }
 
-    @Test public void secondStartDoesNothing() {
+    /** Review fix: every app open dispatches again (a failed check
+     *  must retry, and a process kept alive across days must check the
+     *  next day); the module's own day + in-flight guards dedupe. */
+    @Test public void everyOpenDispatchesAgain() {
         Rec r = new Rec();
         ModuleAppEvents ev = new ModuleAppEvents();
         assertTrue(ev.start(true, Arrays.asList(r), null));
-        assertFalse(ev.start(true, Arrays.asList(r), null));
-        assertEquals(1, r.calls);
+        assertTrue(ev.start(true, Arrays.asList(r), null));
+        assertEquals(2, r.calls);
     }
 
     @Test public void modulesOffDispatchesNothing() {

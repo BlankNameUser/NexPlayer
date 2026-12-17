@@ -51,6 +51,11 @@ final class UpdateDownloader {
         return f.isFile() && sizeOk(f.length(), size) ? f : null;
     }
 
+    /** Delete the downloaded update unless a download is running. */
+    static void clearIfIdle(Context c) {
+        if (!STATE.running) clear(c);
+    }
+
     static void clear(Context c) {
         File[] old = dir(c).listFiles();
         if (old != null) for (File o : old) { try { o.delete(); } catch (Exception ignored) {} }

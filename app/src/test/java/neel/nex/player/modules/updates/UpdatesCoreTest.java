@@ -79,9 +79,13 @@ public class UpdatesCoreTest {
         UpdateState s = new UpdateState(new MapStore());
         s.setCheckDay("2026-12-18");
         s.saveRelease(result(true, "5.1.0"));
-        Boolean out = DailyCheck.run(s, "2026-12-18", "5.1.0", v -> { fail("no fetch"); return null; });
+        final int[] cleaned = {0};
+        Boolean out = DailyCheck.run(s, "2026-12-18", "5.1.0", v -> { fail("no fetch"); return null; },
+                () -> cleaned[0]++);
         assertEquals(Boolean.FALSE, out);
         assertEquals("", s.tag());
+        // Review fix: the installed update's APK file goes too.
+        assertEquals(1, cleaned[0]);
     }
 
     @Test public void dailyCheckNewerSetsAttention() {

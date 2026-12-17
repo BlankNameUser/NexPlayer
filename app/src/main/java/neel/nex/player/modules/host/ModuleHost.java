@@ -426,8 +426,9 @@ public interface ModuleHost {
         void onPlayerScreenStart(Activity player, String uri, String title);
     }
     /** 5.1: the module object itself may implement this to hear that
-     *  the app opened (Home/launcher), at most once per app process and
-     *  only while Modules are on. Called on the main thread: do network
+     *  the app opened (each time Home or the launcher is created), only
+     *  while Modules are on; may come several times a day, so keep
+     *  your own once-a-day / in-flight guard. Called on the main thread: do network
      *  or disk work on your own thread. Carries no data, so it needs no
      *  permission. */
     interface AppEvents {

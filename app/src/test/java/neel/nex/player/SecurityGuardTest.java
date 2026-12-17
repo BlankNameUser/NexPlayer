@@ -47,6 +47,16 @@ public class SecurityGuardTest {
         assertTrue(tramp.contains("\"content\".equals(scheme)"));
     }
 
+    /** Review fix: TVs without the "Install unknown apps" screen get
+     *  a reason that says what to do, not a generic failure. */
+    @Test public void installAppUpdateExplainsMissingSettingsScreen() throws Exception {
+        String bridge = read("src/main/java/neel/nex/player/HostBridge.java");
+        String body = bridge.substring(bridge.indexOf("public String installAppUpdate("));
+        body = body.substring(0, body.indexOf("\n    @Override"));
+        assertTrue(body.contains("ActivityNotFoundException"));
+        assertTrue(body.contains("Install unknown apps"));
+    }
+
     @Test public void installAppUpdateVerifiesSigner() throws Exception {
         String bridge = read("src/main/java/neel/nex/player/HostBridge.java");
         int at = bridge.indexOf("public String installAppUpdate(");

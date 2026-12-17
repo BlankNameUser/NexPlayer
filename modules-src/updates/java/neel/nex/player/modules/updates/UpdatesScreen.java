@@ -54,6 +54,7 @@ final class UpdatesScreen {
         // Installed caught up with the stored release: forget it.
         if (!s.tag().isEmpty() && !s.waiting(installed)) {
             s.clearRelease();
+            UpdateDownloader.clearIfIdle(a);
             if (host != null) host.setAttention(a, false);
         }
         final boolean waiting = s.waiting(installed);

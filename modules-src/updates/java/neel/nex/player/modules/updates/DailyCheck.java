@@ -8,10 +8,20 @@ final class DailyCheck {
     interface Fetcher { UpdateCheck.Result fetch(String installed); }
 
     static Boolean run(UpdateState s, String today, String installed, Fetcher f) {
-        // The installed app caught up (user updated): the stored release
-        // and the dot go, even on a day already checked.
+        return run(s, today, installed, f, null);
+    }
+
+    /** onCaughtUp runs when the installed app caught up with the stored
+     *  release, so the module can delete the downloaded APK. */
+    static Boolean run(UpdateState s, String today, String installed, Fetcher f,
+                       Runnable onCaughtUp) {
+        // The installed app caught up (user updated): the stored release,
+        // the dot and the downloaded file go, even on a day already checked.
         boolean caughtUp = !s.tag().isEmpty() && !s.waiting(installed);
-        if (caughtUp) s.clearRelease();
+        if (caughtUp) {
+            s.clearRelease();
+            if (onCaughtUp != null) onCaughtUp.run();
+        }
         if (today.equals(s.checkDay())) return caughtUp ? Boolean.FALSE : null;
         UpdateCheck.Result r;
         try { r = f.fetch(installed); } catch (RuntimeException e) { r = null; }
