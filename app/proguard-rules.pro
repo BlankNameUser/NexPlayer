@@ -63,6 +63,9 @@
 -keep public interface neel.nex.player.modules.host.NexModuleBrowser { *; }
 # 5.1: optional settings-page interface.
 -keep public interface neel.nex.player.modules.host.NexModuleSettings { *; }
+# 5.1: optional subtitle-panel rows + its TrackAction class.
+-keep public interface neel.nex.player.modules.host.NexModuleTrackActions { *; }
+-keep public class neel.nex.player.modules.host.NexModuleTrackActions$* { *; }
 # Host-side implementations are called only from module code, which R8
 # can't see: keep their public methods explicitly.
 -keepclassmembers class * implements neel.nex.player.modules.host.ModuleHost { public *; }

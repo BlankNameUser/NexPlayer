@@ -26,6 +26,7 @@ final class PlayerModuleControls {
     private final PlayerActivity player;
     private final List<PlayerModuleSlots.Entry> entries = new ArrayList<>();
     private final List<View> addedButtons = new ArrayList<>();
+    private final List<TrackActionSlots.Entry> trackEntries = new ArrayList<>();
     private int toolPadPx = -1;
     private final PlayerModuleSlots.FeatureCheck check;
     private final boolean tv;
@@ -41,10 +42,24 @@ final class PlayerModuleControls {
         if (tv || !new Prefs(player).modulesTabShown()) return;
         for (ModuleLoader.Loaded l : ModuleLoader.installed(player)) {
             // Needs the "player-controls" disclosure on the manifest.
-            if (l.module instanceof NexModulePlayerControls
-                    && l.manifest.permissions.contains("player-controls"))
+            if (!l.manifest.permissions.contains("player-controls")) continue;
+            if (l.module instanceof NexModulePlayerControls)
                 entries.add(new PlayerModuleSlots.Entry(l.manifest.id,
                         (NexModulePlayerControls) l.module));
+            if (l.module instanceof neel.nex.player.modules.host.NexModuleTrackActions)
+                trackEntries.add(new TrackActionSlots.Entry(l.manifest.id,
+                        (neel.nex.player.modules.host.NexModuleTrackActions) l.module));
+        }
+    }
+
+    /** Adds module rows (NexModuleTrackActions) to the subtitle column
+     *  of the Audio & Subtitles panel; a tap closes it, then runs. */
+    void addSubtitleRows(LinearLayout col, Runnable closePanel) {
+        for (TrackActionSlots.Row r : TrackActionSlots.rows(trackEntries, check)) {
+            player.addTrackRow(col, "\u2b07 " + r.action.label, false, () -> {
+                closePanel.run();
+                TrackActionSlots.run(r, player);
+            });
         }
     }
 

@@ -66,6 +66,11 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         if (moduleControls != null) moduleControls.applyToolPadding(padPx);
     }
 
+    @Override protected void addModuleSubtitleRows(android.widget.LinearLayout col,
+                                                   Runnable closePanel) {
+        if (moduleControls != null) moduleControls.addSubtitleRows(col, closePanel);
+    }
+
     /** 5.1: playerShowLevel from a module. */
     boolean showModuleLevel(String kind, float level) {
         return moduleControls != null && moduleControls.showLevel(kind, level);

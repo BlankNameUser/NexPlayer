@@ -214,6 +214,11 @@ nxpack fails a package whose dex uses 5.1 types/calls without it.
   shows the unlock icon and a second tap hides it. Phones: the host
   lock button is hidden unless a module replaces it (player-controls
   module); TV keeps it.
+- Subtitle panel rows (NexModuleTrackActions, permission
+  "player-controls"): rows under the subtitle tracks of Audio &
+  Subtitles, one manifest feature each, label <= 40 chars, id
+  [a-z0-9_-]{1,32}; a tap closes the panel, then onTrackAction runs.
+  A module that throws is skipped. Phones only.
 - Player events (permission "player-events" required, else
   registerPlayerEvents returns false): onStart/onPosition
   (<=1/s)/onStop via PlayerEventHub. URIs are sanitized (SMB play

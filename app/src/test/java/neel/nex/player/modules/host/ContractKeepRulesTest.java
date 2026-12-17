@@ -31,11 +31,13 @@ public class ContractKeepRulesTest {
         assertKept(r, "NexModulePlayerControls");
         assertKept(r, "NexModuleBrowser");
         assertKept(r, "NexModuleSettings");
+        assertKept(r, "NexModuleTrackActions");
     }
 
     @Test public void nestedContractClassesAreKept() throws Exception {
         String r = rules();
         assertTrue(r.contains("-keep public class neel.nex.player.modules.host.ModuleHost$* { *; }"));
         assertTrue(r.contains("-keep public class neel.nex.player.modules.host.NexModulePlayerControls$* { *; }"));
+        assertTrue(r.contains("-keep public class neel.nex.player.modules.host.NexModuleTrackActions$* { *; }"));
     }
 }

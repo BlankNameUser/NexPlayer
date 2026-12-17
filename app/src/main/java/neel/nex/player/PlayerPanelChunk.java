@@ -120,6 +120,9 @@ abstract class PlayerPanelChunk extends PlayerDialogsChunk {
     // Cross-chunk declarations (implemented in a later chunk).
     protected abstract void hideSystemUi();
     protected abstract void pokeControls();
+    /** 5.1: module rows (NexModuleTrackActions) under the subtitle
+     *  tracks; a tap closes the panel first. */
+    protected abstract void addModuleSubtitleRows(LinearLayout col, Runnable closePanel);
     protected void showAudioSubtitlesPanel() {
         if (player == null) return;
         try {
@@ -180,6 +183,7 @@ abstract class PlayerPanelChunk extends PlayerDialogsChunk {
                 pickSub(-1);
                 dialog.dismiss();
             });
+            addModuleSubtitleRows(subCol, dialog::dismiss);
             dialog.setOnShowListener(d -> hideSystemUi());
             dialog.show();
         } catch (Exception e) {
