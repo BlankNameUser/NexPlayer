@@ -62,6 +62,12 @@ final class PlayerEventHub {
         return Math.min(i, j);
     }
 
+    /** The player activity for PlayerScreenEvents, or null while the
+     *  user has Modules switched off (no module effects then). */
+    static android.app.Activity screenFor(android.app.Activity player, boolean modulesOn) {
+        return modulesOn ? player : null;
+    }
+
     Session newSession() { return new Session(); }
 
     /** One playback of one file. */

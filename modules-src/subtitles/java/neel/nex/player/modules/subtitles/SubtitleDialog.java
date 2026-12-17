@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import neel.nex.player.modules.host.ModuleHost;
 
@@ -28,7 +29,17 @@ final class SubtitleDialog {
     static final String[] LANG_NAMES = {"English", "Bangla", "Hindi", "Japanese", "Spanish",
             "French", "German", "Arabic", "Portuguese", "Russian"};
 
+    /** What the player is playing now (sanitized URI, "" when nothing). */
+    interface NowPlaying { String uri(); }
+
     private SubtitleDialog() {}
+
+    /** A finished download is attached only while its dialog is open
+     *  and the player still plays the video it was searched for. */
+    static boolean shouldAttach(boolean dialogClosed, String dialogUri, String nowUri) {
+        return !dialogClosed && dialogUri != null && !dialogUri.isEmpty()
+                && dialogUri.equals(nowUri);
+    }
 
     static int dp(Activity a, int v) {
         return Math.round(v * a.getResources().getDisplayMetrics().density);
@@ -59,7 +70,13 @@ final class SubtitleDialog {
     }
 
     static void show(Activity a, ModuleHost host, SubtitleSettings settings, SubtitleIndex index,
-                     String uri, String title) {
+                     String uri, String title, NowPlaying now) {
+        if (uri == null || uri.isEmpty()) {
+            new AlertDialog.Builder(a).setTitle("Download subtitles")
+                    .setMessage("Start playing the video first, then try again.")
+                    .setPositiveButton("OK", null).show();
+            return;
+        }
         LinearLayout root = new LinearLayout(a);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(a, 20), dp(a, 8), dp(a, 20), dp(a, 8));
@@ -73,7 +90,7 @@ final class SubtitleDialog {
                     .setPositiveButton("Save key", (d, w) -> {
                         if (settings.save(key.getText().toString(), settings.username(),
                                 settings.password(), settings.language()) && settings.hasKey())
-                            show(a, host, settings, index, uri, title);
+                            show(a, host, settings, index, uri, title, now);
                         else
                             new AlertDialog.Builder(a).setMessage("The key could not be saved securely.")
                                     .setPositiveButton("OK", null).show();
@@ -123,11 +140,15 @@ final class SubtitleDialog {
                 android.R.layout.simple_list_item_1, new ArrayList<>());
         results.setAdapter(adapter);
         ExecutorService worker = Executors.newSingleThreadExecutor();
+        AtomicBoolean closed = new AtomicBoolean(false);
         OpenSubtitlesClient client = new OpenSubtitlesClient(settings);
 
         AlertDialog dialog = new AlertDialog.Builder(a).setTitle("Download subtitles")
                 .setView(root).setNegativeButton("Close", null).create();
-        dialog.setOnDismissListener(d -> worker.shutdownNow());
+        dialog.setOnDismissListener(d -> {
+            closed.set(true);
+            worker.shutdownNow();
+        });
         dialog.show();
 
         search.setOnClickListener(v -> {
@@ -140,6 +161,7 @@ final class SubtitleDialog {
                     String hash = localPath == null ? "" : SubtitleText.movieHash(new File(localPath));
                     List<OpenSubtitlesClient.Result> r = client.search(q, code, hash);
                     a.runOnUiThread(() -> {
+                        if (closed.get()) return;
                         found.clear();
                         found.addAll(r);
                         adapter.clear();
@@ -150,7 +172,10 @@ final class SubtitleDialog {
                                 : r.size() + " results. Tap one to download it.");
                     });
                 } catch (OpenSubtitlesClient.ApiException e) {
-                    a.runOnUiThread(() -> status.setText("Search failed: " + e.getMessage()));
+                    ui(a, closed, () -> status.setText("Search failed: " + e.getMessage()));
+                } catch (RuntimeException e) {
+                    // Never let a module thread take the player down.
+                    ui(a, closed, () -> status.setText("Search failed. Try again."));
                 }
             });
         });
@@ -168,16 +193,26 @@ final class SubtitleDialog {
                     e.language = r.language; e.release = r.release;
                     index.add(e);
                     a.runOnUiThread(() -> {
+                        // Closed, or the player moved on: keep the download
+                        // (it is saved for its own video), attach nothing.
+                        if (!shouldAttach(closed.get(), uri, now.uri())) return;
                         boolean ok = host.playerAddSubtitle(a, local, true);
                         status.setText(ok ? "Subtitle added: " + local.getName()
                                 + "\nIt comes back next time you play this video."
                                 : "Downloaded, but the player refused the file.");
                     });
                 } catch (OpenSubtitlesClient.ApiException e) {
-                    a.runOnUiThread(() -> status.setText("Download failed: " + e.getMessage()));
+                    ui(a, closed, () -> status.setText("Download failed: " + e.getMessage()));
+                } catch (RuntimeException e) {
+                    ui(a, closed, () -> status.setText("Download failed. Try again."));
                 }
             });
         });
         search.performClick();
+    }
+
+    /** Runs on the UI thread unless the dialog has closed. */
+    private static void ui(Activity a, AtomicBoolean closed, Runnable r) {
+        a.runOnUiThread(() -> { if (!closed.get()) r.run(); });
     }
 }

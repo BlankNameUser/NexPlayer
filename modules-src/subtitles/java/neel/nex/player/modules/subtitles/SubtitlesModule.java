@@ -45,7 +45,8 @@ public final class SubtitlesModule implements NexModuleTrackActions, NexModuleSe
     @Override public void onTrackAction(Activity player, String actionId) {
         if (host == null || !"download".equals(actionId)) return;
         ready(player);
-        SubtitleDialog.show(player, host, settings, index, currentUri, currentTitle);
+        SubtitleDialog.show(player, host, settings, index, currentUri, currentTitle,
+                this::currentUri);
     }
 
     // ---- player events ----
@@ -56,7 +57,13 @@ public final class SubtitlesModule implements NexModuleTrackActions, NexModuleSe
 
     @Override public void onPosition(long posMs) {}
 
-    @Override public void onStop(long posMs, boolean completed) {}
+    /** Playback ended: no current video until the next onStart. */
+    @Override public void onStop(long posMs, boolean completed) {
+        currentUri = "";
+        currentTitle = "";
+    }
+
+    String currentUri() { return currentUri; }
 
     /** Same video again: attach the subtitle chosen for it last time.
      *  Local only (no network); a missing file is simply skipped. */

@@ -194,4 +194,50 @@ public class SubtitlesCoreTest {
             assertTrue(e.getMessage().contains("No API key"));
         }
     }
+
+    private static class Creds extends NoKey {
+        final String key, user, pass, token;
+        Creds(String key, String user, String pass, String token) {
+            this.key = key; this.user = user; this.pass = pass; this.token = token;
+        }
+        @Override public String apiKey() { return key; }
+        @Override public String username() { return user; }
+        @Override public String password() { return pass; }
+        @Override public String token() { return token; }
+    }
+
+    @Test public void keyWithForeignCharactersIsAReadableError() throws Exception {
+        try {
+            new OpenSubtitlesClient(new Creds("abc\u00a0", "", "", "")).search("x", "en", "");
+            fail("searched with a bad key");
+        } catch (OpenSubtitlesClient.ApiException e) {
+            assertTrue(e.getMessage(), e.getMessage().contains("API key"));
+        }
+        assertTrue(OpenSubtitlesClient.validKey("AbC123xyz"));
+        assertFalse(OpenSubtitlesClient.validKey("abc\u00a0"));
+        assertFalse(OpenSubtitlesClient.validKey("ab c"));
+        assertFalse(OpenSubtitlesClient.validKey(""));
+    }
+
+    @Test public void savedLoginIsUsedBeforeTheFirstDownload() {
+        assertTrue(new OpenSubtitlesClient(new Creds("k", "me", "pw", "")).shouldLoginFirst());
+        assertFalse(new OpenSubtitlesClient(new Creds("k", "me", "pw", "tok")).shouldLoginFirst());
+        assertFalse(new OpenSubtitlesClient(new Creds("k", "", "", "")).shouldLoginFirst());
+        assertFalse(new OpenSubtitlesClient(new Creds("k", "me", "", "")).shouldLoginFirst());
+    }
+
+    @Test public void attachOnlyToTheVideoTheDialogWasFor() {
+        assertTrue(SubtitleDialog.shouldAttach(false, "/a.mkv", "/a.mkv"));
+        assertFalse(SubtitleDialog.shouldAttach(true, "/a.mkv", "/a.mkv"));
+        assertFalse(SubtitleDialog.shouldAttach(false, "/a.mkv", "/b.mkv"));
+        assertFalse(SubtitleDialog.shouldAttach(false, "/a.mkv", ""));
+    }
+
+    @Test public void currentVideoClearedWhenPlaybackStops() {
+        SubtitlesModule m = new SubtitlesModule();
+        m.onStart("/a.mkv", "A", 10);
+        assertEquals("/a.mkv", m.currentUri());
+        m.onStop(5, false);
+        assertEquals("", m.currentUri());
+    }
 }

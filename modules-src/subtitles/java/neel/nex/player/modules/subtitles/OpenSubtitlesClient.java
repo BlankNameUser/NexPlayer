@@ -62,6 +62,20 @@ final class OpenSubtitlesClient {
 
     OpenSubtitlesClient(Secrets secrets) { this.secrets = secrets; }
 
+    /** OpenSubtitles keys are letters and digits; anything else (a
+     *  space or a non-breaking space pasted from a web page) would make
+     *  the HTTP client throw on the header. */
+    static boolean validKey(String key) {
+        return key != null && key.matches("[A-Za-z0-9]+");
+    }
+
+    /** A saved login with no token yet: log in first so the higher
+     *  quota applies (an anonymous-enabled key never answers 401). */
+    boolean shouldLoginFirst() {
+        return !secrets.username().isEmpty() && !secrets.password().isEmpty()
+                && secrets.token().isEmpty();
+    }
+
     /** Readable message for a failed HTTP answer. */
     static ApiException errorFor(int code, String body) {
         String msg = body == null ? "" : body;
@@ -106,13 +120,17 @@ final class OpenSubtitlesClient {
             throws ApiException {
         if (secrets.apiKey().isEmpty())
             throw new ApiException(0, "No API key saved. Add one in the module's settings.");
+        if (!validKey(secrets.apiKey()))
+            throw new ApiException(0, "The saved API key has characters that aren't allowed. Paste it again in the module's settings.");
         try {
             HttpURLConnection c = open(path, method);
             if (body != null) writeJson(c, body);
             int code = c.getResponseCode();
             InputStream in = code >= 200 && code < 300 ? c.getInputStream() : c.getErrorStream();
             String text = in == null ? "" : readAll(in);
-            if (code == 401 && mayRelogin && !secrets.username().isEmpty()) {
+            // 401: token expired. 429: quota; a login (if saved) raises it.
+            if ((code == 401 || code == 429) && mayRelogin && !secrets.username().isEmpty()
+                    && !secrets.password().isEmpty()) {
                 secrets.clearToken();
                 login();
                 return request(path, method, body, false);
@@ -123,6 +141,8 @@ final class OpenSubtitlesClient {
             throw new ApiException(0, "No connection to OpenSubtitles");
         } catch (org.json.JSONException e) {
             throw new ApiException(0, "OpenSubtitles sent an unexpected answer");
+        } catch (RuntimeException e) {
+            throw new ApiException(0, "OpenSubtitles request failed");
         }
     }
 
@@ -145,6 +165,8 @@ final class OpenSubtitlesClient {
             throw new ApiException(0, "No connection to OpenSubtitles");
         } catch (org.json.JSONException e) {
             throw new ApiException(0, "OpenSubtitles sent an unexpected answer");
+        } catch (RuntimeException e) {
+            throw new ApiException(0, "OpenSubtitles login failed");
         }
     }
 
@@ -184,6 +206,7 @@ final class OpenSubtitlesClient {
 
     /** Downloads one result into destDir; returns the subtitle file. */
     File download(Result r, File destDir) throws ApiException {
+        if (shouldLoginFirst()) login();
         JSONObject body = new JSONObject();
         try { body.put("file_id", r.fileId); }
         catch (org.json.JSONException e) { throw new ApiException(0, "Bad subtitle id"); }
@@ -227,6 +250,8 @@ final class OpenSubtitlesClient {
             return dest;
         } catch (IOException e) {
             throw new ApiException(0, "No connection to OpenSubtitles");
+        } catch (RuntimeException e) {
+            throw new ApiException(0, "Subtitle download failed");
         }
     }
 

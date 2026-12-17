@@ -53,7 +53,11 @@ final class SubtitleSettings implements OpenSubtitlesClient.Secrets {
 
     /** Returns false when sealing fails; nothing is then stored. */
     boolean save(String apiKey, String user, String pass, String lang) {
-        String a = seal(apiKey == null ? "" : apiKey.trim());
+        // Keys are letters and digits: drop any spaces pasted with it
+        // (including non-breaking ones); refuse anything else.
+        String clean = apiKey == null ? "" : apiKey.replaceAll("[\\s\\u00a0\\u2007\\u202f]", "");
+        if (!clean.isEmpty() && !OpenSubtitlesClient.validKey(clean)) return false;
+        String a = seal(clean);
         String p = seal(pass == null ? "" : pass);
         if (a == null || p == null) return false;
         sp.edit().putString(K_API, a)

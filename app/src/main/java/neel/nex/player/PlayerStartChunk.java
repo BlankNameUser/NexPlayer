@@ -133,7 +133,8 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
         }
         long len = 0;
         try { len = player != null ? player.getLength() : 0; } catch (Exception ignored) {}
-        moduleSession.start(this, playUri, title, len);
+        moduleSession.start(PlayerEventHub.screenFor(this,
+                prefs != null && prefs.modulesTabShown()), playUri, title, len);
     }
 
     protected void moduleEventsPosition() {

@@ -162,4 +162,10 @@ public class PlayerEventHubTest {
         hub.newSession().start(new android.app.Activity(), "/a.mkv", "A", 0);
         assertTrue(good.log.contains("screen /a.mkv A"));
     }
+
+    @Test public void noPlayerScreenWhileModulesAreOff() {
+        android.app.Activity a = new android.app.Activity();
+        assertTrue(PlayerEventHub.screenFor(a, true) == a);
+        assertTrue(PlayerEventHub.screenFor(a, false) == null);
+    }
 }
