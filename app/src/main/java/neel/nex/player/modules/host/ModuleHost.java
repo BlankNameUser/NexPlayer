@@ -425,6 +425,14 @@ public interface ModuleHost {
     interface PlayerScreenEvents {
         void onPlayerScreenStart(Activity player, String uri, String title);
     }
+    /** 5.1: the module object itself may implement this to hear that
+     *  the app opened (Home/launcher), at most once per app process and
+     *  only while Modules are on. Called on the main thread: do network
+     *  or disk work on your own thread. Carries no data, so it needs no
+     *  permission. */
+    interface AppEvents {
+        void onAppStart(android.content.Context app);
+    }
     /** One listener per module; null unregisters. False when the
      *  manifest lacks "player-events". */
     boolean registerPlayerEvents(PlayerEvents events);

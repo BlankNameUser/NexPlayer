@@ -36,6 +36,7 @@ public class HomeActivity extends HomeContinueChunk {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         UpdateChecker.maybeDailyCheck(this);
+        ModuleAppEvents.appStarted(this);
         setContentView(R.layout.activity_home);
         prefs = new Prefs(this);
         history = new HistoryStore(this);
