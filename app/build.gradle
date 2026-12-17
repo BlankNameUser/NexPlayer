@@ -24,7 +24,8 @@ android {
                              '../modules-src/themes/java',
                              '../modules-src/nexplayertheme/java',
                              '../modules-src/playercontrols/java',
-                             '../modules-src/subtitles/java']
+                             '../modules-src/subtitles/java',
+                             '../modules-src/updates/java']
         }
     }
 
