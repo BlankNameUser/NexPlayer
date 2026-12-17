@@ -36,4 +36,50 @@ public class SubtitlesGuardTest {
         assertFalse(s.contains("subtitle_module"));
         assertFalse(s.contains("Log."));
     }
+
+    @Test public void oneDownloadRowGatedByItsFeature() {
+        java.util.List<neel.nex.player.modules.host.NexModuleTrackActions.TrackAction> a =
+                new SubtitlesModule().subtitleActions();
+        org.junit.Assert.assertEquals(1, a.size());
+        org.junit.Assert.assertEquals("download", a.get(0).id);
+        org.junit.Assert.assertEquals("Download subtitles", a.get(0).label);
+        org.junit.Assert.assertEquals("download", a.get(0).featureId);
+    }
+
+    @Test public void autoAttachIsGatedAndLocalOnly() throws Exception {
+        String m = src("SubtitlesModule.java");
+        assertTrue(m.contains("registerPlayerEvents(this)"));
+        assertTrue(m.contains("implements NexModuleTrackActions, NexModuleSettings"));
+        assertTrue(m.contains("ModuleHost.PlayerScreenEvents"));
+        assertTrue(m.contains("featureEnabled(player, F_AUTO_ATTACH)"));
+        assertTrue(m.contains("playerAddSubtitle"));
+        assertTrue(m.contains("settings.wipe()"));
+        // Auto re-attach never touches the network.
+        int at = m.indexOf("onPlayerScreenStart");
+        int end = m.indexOf("\n    }", at);
+        assertFalse(m.substring(at, end).contains("OpenSubtitlesClient"));
+    }
+
+    @Test public void dialogWorksOffTheUiThread() throws Exception {
+        String d = src("SubtitleDialog.java");
+        assertTrue(d.contains("Executors"));
+        assertTrue(d.contains("runOnUiThread"));
+        assertTrue(d.contains("movieHash"));
+        assertTrue(d.contains("playerAddSubtitle"));
+    }
+
+    @Test public void settingsPageHasHowToAndCleanup() throws Exception {
+        String v = src("SubtitleSettingsView.java");
+        assertTrue(v.contains("API consumers"));
+        assertTrue(v.contains("Delete selected"));
+        assertTrue(v.contains("Clean all"));
+    }
+
+    @Test public void noCleartextAnywhere() throws Exception {
+        for (String f : new String[]{"SubtitlesModule.java", "SubtitleDialog.java",
+                "SubtitleSettingsView.java", "SubtitleSettings.java",
+                "OpenSubtitlesClient.java", "SubtitleIndex.java", "SubtitleText.java"}) {
+            assertFalse(f, src(f).contains("http://"));
+        }
+    }
 }

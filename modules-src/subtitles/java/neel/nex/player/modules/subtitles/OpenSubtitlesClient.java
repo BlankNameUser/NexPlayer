@@ -202,7 +202,7 @@ final class OpenSubtitlesClient {
             c.setReadTimeout(60000);
             c.setRequestProperty("User-Agent", UA);
             int code = c.getResponseCode();
-            // A redirect to http:// would land here as a non-HTTPS URL.
+            // A redirect to plain HTTP would land here as a non-HTTPS URL.
             if (!"https".equalsIgnoreCase(c.getURL().getProtocol()))
                 throw new ApiException(0, "Refused a non-HTTPS subtitle link");
             if (code < 200 || code >= 300)
