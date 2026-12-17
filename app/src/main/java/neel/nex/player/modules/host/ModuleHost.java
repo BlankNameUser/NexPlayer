@@ -433,6 +433,11 @@ public interface ModuleHost {
     interface AppEvents {
         void onAppStart(android.content.Context app);
     }
+    /** 5.1: ask for the user's attention (true) or drop the request
+     *  (false): a red dot on the Modules tab and on this module's card.
+     *  Scoped to this module; cleared when it is deleted. False when
+     *  context is null. */
+    boolean setAttention(android.content.Context context, boolean on);
     /** One listener per module; null unregisters. False when the
      *  manifest lacks "player-events". */
     boolean registerPlayerEvents(PlayerEvents events);

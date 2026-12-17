@@ -166,6 +166,8 @@ public final class ModuleLoader {
         ModuleForegroundService.forceStop(loaded.manifest.id, "delete");
         // 5.1: the module's feature switches go with it.
         if (c != null) ModuleFeatureStore.wipe(c, loaded.manifest.id);
+        // 5.1: its attention dot goes with it.
+        ModuleAttention.clear(c, loaded.manifest.id);
         PlayerEventHub.DEFAULT.register(loaded.manifest.id, null, null);
         LOADED.remove(loaded.manifest.id);
         loaded.file.setWritable(true);

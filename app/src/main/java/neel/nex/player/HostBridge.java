@@ -374,6 +374,12 @@ public final class HostBridge implements ModuleHost {
         return p != null && p.locked;
     }
 
+    @Override public boolean setAttention(Context context, boolean on) {
+        if (context == null) return false;
+        ModuleAttention.prefs(context).set(moduleId, on);
+        return true;
+    }
+
     @Override public boolean registerPlayerEvents(PlayerEvents events) {
         return PlayerEventHub.DEFAULT.register(moduleId, permissions, events);
     }

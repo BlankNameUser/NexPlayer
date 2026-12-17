@@ -421,6 +421,7 @@
     <string name="about_update_install_permission">Allow NexPlayer to install apps, then tap Install now again</string>
     <string name="about_update_install_failed">Install could not start. Open the APK from Downloads to install it.</string>
     <string name="nav_update_available">Update available</string>
+    <string name="nav_needs_attention">needs attention</string>
     <string name="about_update_no_apk">No APK is attached to this release. Open the release page instead.</string>
     <string name="audio_back">Back</string>
     <string name="audio_album_art">Album art</string>

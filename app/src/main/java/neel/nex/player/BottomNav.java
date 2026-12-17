@@ -373,6 +373,20 @@ public final class BottomNav {
                                 + a.getString(R.string.nav_update_available));
             }
         }
+        // 5.1: a module asked for attention (e.g. Updates has one
+        // waiting) -> red dot on the Modules tab.
+        View modDot = a.findViewById(R.id.navModulesDot);
+        if (modDot != null) {
+            boolean attention = modulesTabShown(a) && ModuleAttention.anyLoaded(a);
+            modDot.setVisibility(attention ? View.VISIBLE : View.GONE);
+            View modulesItem = a.findViewById(IDS[MODULES]);
+            if (attention && modulesItem != null
+                    && modulesItem.getContentDescription() != null) {
+                modulesItem.setContentDescription(
+                        modulesItem.getContentDescription() + ", "
+                                + a.getString(R.string.nav_needs_attention));
+            }
+        }
         applyEdgeToEdge(a, bar);
         if (jelly != null) {
             float[] handover = consumeHandover(a, shownActive);

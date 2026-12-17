@@ -177,6 +177,18 @@ final class ModuleCardView {
         }
         row.addView(deletePill(ctx, d, v -> actions.delete(l)));
         body.addView(row);
+        // 5.1: this module asked for attention -> red dot, top-end.
+        if (ModuleAttention.prefs(ctx).get(l.manifest.id)) {
+            View dot = new View(ctx);
+            dot.setBackgroundResource(R.drawable.update_dot);
+            dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(
+                    (int) (10 * d), (int) (10 * d), android.view.Gravity.TOP | android.view.Gravity.END);
+            dlp.topMargin = (int) (14 * d);
+            dlp.rightMargin = (int) (14 * d);
+            root.addView(dot, dlp);
+            root.setContentDescription(root.getContentDescription() + ", needs attention");
+        }
         return root;
     }
 
