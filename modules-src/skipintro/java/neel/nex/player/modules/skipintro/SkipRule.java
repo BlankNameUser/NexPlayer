@@ -31,8 +31,15 @@ final class SkipRule {
                     boolean creditsOn) {
         long last = prev;
         prev = posMs;
-        if (m == null || !m.auto || last < 0) return -1;
-        boolean natural = posMs >= last && posMs - last <= NATURAL_MS;
+        if (m == null || !m.auto) return -1;
+        if (last < 0) {
+            // First update of a playback: only a start from the very
+            // beginning counts as playing (an intro marked at 0:00);
+            // anything later is a resume and never skips.
+            if (posMs > NATURAL_MS) return -1;
+            last = -1;
+        }
+        boolean natural = posMs >= last && posMs - Math.max(0, last) <= NATURAL_MS;
         if (!natural) return -1;
         if (introOn && !introDone && m.introReady()
                 && last < m.startMs && posMs >= m.startMs

@@ -87,4 +87,18 @@ public class SkipRuleTest {
         r.onPosition(64000, m, D, true, true);
         assertEquals(155000, r.onPosition(65000, m, D, true, true));
     }
+
+    @Test public void introAtZeroSkipsFromTheStart() {
+        SkipMarks zero = marks(0, 90000, -1);
+        SkipRule r = new SkipRule();
+        assertEquals(90000, r.onPosition(800, zero, D, true, true));
+        assertEquals(SkipRule.KIND_INTRO, r.lastKind());
+    }
+
+    @Test public void resumeNearZeroIntroStillNotSkippedFarIn() {
+        SkipMarks zero = marks(0, 90000, -1);
+        SkipRule r = new SkipRule();
+        assertEquals(-1, r.onPosition(40000, zero, D, true, true));   // resumed at 0:40
+        assertEquals(-1, r.onPosition(41000, zero, D, true, true));
+    }
 }

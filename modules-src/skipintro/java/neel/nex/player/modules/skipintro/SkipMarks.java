@@ -43,9 +43,13 @@ final class SkipMarks {
     }
 
     /** The folder of a (host-sanitized) file URI: everything before the
-     *  last "/". "" when there is none past the scheme's "://". */
+     *  last "/". "" when there is none past the scheme's "://", and for
+     *  content:// URIs (no real folder). */
     static String folderOf(String uri) {
         if (uri == null) return "";
+        // "Open with" files: a content:// path is a provider id, not a
+        // folder, so unrelated videos would share one marker set.
+        if (uri.regionMatches(true, 0, "content:", 0, 8)) return "";
         String u = uri;
         int cut = u.indexOf('?');
         int hash = u.indexOf('#');

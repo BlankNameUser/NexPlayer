@@ -94,8 +94,13 @@ final class SkipScreen {
         Switch sw = SkipUi.toggle(a, p);
         sw.setChecked(m.auto);
         sw.setOnCheckedChangeListener((b, on) -> {
+            // Re-read: marks may have changed on the player since this
+            // card was built; change only the switch.
+            SkipMarks latest = store.get(m.folder);
+            if (latest == null) return;
+            latest.auto = on;
             m.auto = on;
-            store.put(m);
+            store.put(latest);
         });
         row.addView(sw);
         card.addView(row, SkipUi.full());
@@ -154,13 +159,15 @@ final class SkipScreen {
                 .setNegativeButton(android.R.string.cancel, null)
                 .create();
         d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String problem = apply(m, start.getText().toString(), end.getText().toString(),
-                    credits.getText().toString());
+            SkipMarks latest = store.get(m.folder);
+            if (latest == null) latest = m;
+            String problem = apply(latest, start.getText().toString(),
+                    end.getText().toString(), credits.getText().toString());
             if (problem != null) {
                 error.setText(problem);
                 return;
             }
-            store.put(m);
+            store.put(latest);
             d.dismiss();
             refresh.run();
         }));

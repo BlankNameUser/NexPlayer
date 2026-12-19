@@ -14,7 +14,8 @@ public class SkipMarksTest {
         assertEquals("smb://host/share/Show S01", SkipMarks.folderOf("smb://host/share/Show S01/ep1.mkv"));
         assertEquals("/storage/emulated/0/Show", SkipMarks.folderOf("/storage/emulated/0/Show/ep.mkv"));
         assertEquals("smb://host/share/Show", SkipMarks.folderOf("smb://host/share/Show/ep.mkv?x=1#t"));
-        assertEquals("content://x", SkipMarks.folderOf("content://x/42"));
+        assertEquals("", SkipMarks.folderOf("content://x/42"));
+        assertEquals("", SkipMarks.folderOf("content://media/external/video/media/1234"));
         assertEquals("", SkipMarks.folderOf("content://x"));
         assertEquals("", SkipMarks.folderOf("ep.mkv"));
         assertEquals("", SkipMarks.folderOf(null));
