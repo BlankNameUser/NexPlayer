@@ -2,7 +2,7 @@
 # Pack the Updates module (daily NexPlayer update check, changelog,
 # download and install through the host self-update call),
 # signed with the OFFICIAL module key (../module-keys, never copied into
-# any repo). Output: ../nx-test-kit/7-updates/updates-1.0.0.nx
+# any repo). Output: ../nx-test-kit/7-updates/updates-1.0.1.nx
 # d8 34 crashes on newer javac output: on Windows run with
 #   JAVAC="/c/Program Files/Java/jdk-17/bin/javac" TMPDIR=C:/... bash tools/pack-updates-nx.sh
 set -euo pipefail
@@ -47,7 +47,7 @@ cat > "$P/manifest.json" << 'JSON'
 {
   "id": "neel.nex.updates",
   "name": "Updates",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "versionCode": 1,
   "contract": 1,
   "minHost": 77,
@@ -64,7 +64,7 @@ cat > "$P/manifest.json" << 'JSON'
 }
 JSON
 
-NX="$OUT/updates-1.0.0.nx"
+NX="$OUT/updates-1.0.1.nx"
 rm -f "$NX"
 "$PY" -I "$KIT/nxpack" sign "$P" --key "$KEY" --out "$NX" --v2
 "$PY" -I "$KIT/nxpack" validate "$NX"

@@ -48,7 +48,7 @@ public class UpdatesGuardTest {
         assertTrue(s.contains("\"id\": \"install\""));
         assertTrue(s.contains("\"entry\": \"neel.nex.player.modules.updates.UpdatesModule\""));
         assertTrue(s.contains("nx-test-kit/7-updates"));
-        assertTrue(s.contains("updates-1.0.0.nx"));
+        assertTrue(s.contains("updates-1.0.1.nx"));
         assertTrue(s.contains("--v2"));
     }
 

@@ -19,7 +19,7 @@ final class UpdateCheck {
             "https://api.github.com/repos/BlankNameUser/NexPlayer/releases/latest";
     static final String RELEASES_PAGE =
             "https://github.com/BlankNameUser/NexPlayer/releases/latest";
-    private static final String UA = "NexPlayer-Updates/1.0.0";
+    private static final String UA = "NexPlayer-Updates/1.0.1";
 
     static final class Result {
         boolean ok;

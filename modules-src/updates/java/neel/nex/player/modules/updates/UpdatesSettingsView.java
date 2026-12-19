@@ -3,8 +3,8 @@ package neel.nex.player.modules.updates;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.view.View;
-import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import neel.nex.player.modules.host.ModuleHost;
@@ -22,14 +22,15 @@ final class UpdatesSettingsView {
             + "signed with NexPlayer's own key can be installed.";
 
     static View create(final Activity a, ModuleHost host) {
-        ModuleHost.Palette p = host == null ? null : host.palette(a);
+        ModuleHost.Palette p = UpdatesUi.orDefault(host == null ? null : host.palette(a));
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
         int pad = UpdatesScreen.dp(a, 16);
         col.setPadding(pad, pad, pad, pad);
-        col.addView(UpdatesScreen.text(a, p, HOW, 13, false));
-        Button del = new Button(a);
-        del.setText("Delete downloaded update");
+        TextView how = UpdatesUi.text(a, HOW, 13, p.secondary, false);
+        how.setLineSpacing(0, 1.3f);
+        col.addView(how);
+        TextView del = UpdatesUi.soft(a, p, "Delete downloaded update");
         del.setOnClickListener(v -> new AlertDialog.Builder(a)
                 .setMessage("Delete the downloaded update file?")
                 .setPositiveButton("Delete", (d, w) -> {

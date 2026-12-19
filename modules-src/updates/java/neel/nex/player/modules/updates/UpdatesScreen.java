@@ -2,11 +2,9 @@ package neel.nex.player.modules.updates;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.net.Uri;
-import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
-import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -17,11 +15,15 @@ import java.io.File;
 
 import neel.nex.player.modules.host.ModuleHost;
 
-/** The module's screen: installed / latest version, Check now, the
- *  changelog, Download or Install with progress, and the release
- *  page. Rebuilds itself after each change. */
+/** The module's screen: a version card (installed / latest, Check now),
+ *  an update card (Download, progress, Install), the changelog, and the
+ *  release page link. Styled by {@link UpdatesUi} to match the app's
+ *  module screens. Rebuilds itself after each change. */
 final class UpdatesScreen {
     private UpdatesScreen() {}
+
+    /** Clears a bottom nav (~64dp) plus breathing room. */
+    private static final int BOTTOM_CLEARANCE_DP = 136;
 
     static View create(Activity a, ModuleHost host) {
         FrameLayout holder = new FrameLayout(a);
@@ -30,24 +32,13 @@ final class UpdatesScreen {
     }
 
     static int dp(Activity a, int v) {
-        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
-                a.getResources().getDisplayMetrics());
-    }
-
-    static TextView text(Activity a, ModuleHost.Palette p, String s, int sp, boolean bold) {
-        TextView t = new TextView(a);
-        t.setText(s);
-        t.setTextSize(sp);
-        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        if (p != null) t.setTextColor(bold ? p.text : p.secondary);
-        t.setPadding(0, dp(a, 6), 0, dp(a, 6));
-        return t;
+        return UpdatesUi.dp(a, v);
     }
 
     private static void fill(final Activity a, final ModuleHost host, final FrameLayout holder,
                              final String note) {
         holder.removeAllViews();
-        final ModuleHost.Palette p = host == null ? null : host.palette(a);
+        final ModuleHost.Palette p = UpdatesUi.orDefault(host == null ? null : host.palette(a));
         final Runnable refresh = () -> fill(a, host, holder, null);
         final UpdateState s = new UpdateState(UpdateState.prefs(a));
         final String installed = UpdatesModule.installedVersion(a);
@@ -62,21 +53,34 @@ final class UpdatesScreen {
 
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(a, 16);
-        col.setPadding(pad, pad, pad, pad);
-        if (p != null) col.setBackgroundColor(p.background);
+        int side = dp(a, 20);
+        col.setPadding(side, dp(a, 24), side, dp(a, BOTTOM_CLEARANCE_DP));
+        holder.setBackgroundColor(p.background);
 
-        col.addView(text(a, p, "NexPlayer updates", 20, true));
-        col.addView(text(a, p, "Installed: " + (installed.isEmpty() ? "unknown" : installed), 15, false));
-        String latest;
-        if (waiting) latest = "Latest: " + s.tag() + " \u2014 update available";
-        else if (s.checkDay().isEmpty()) latest = "Not checked yet";
-        else latest = "Up to date (checked " + s.checkDay() + ")";
-        col.addView(text(a, p, latest, 15, waiting));
-        if (note != null) col.addView(text(a, p, note, 14, true));
+        col.addView(UpdatesUi.text(a, "Updates", 26, p.text, true));
+        TextView sub = UpdatesUi.text(a, "Keep NexPlayer up to date", 14, p.secondary, false);
+        sub.setPadding(0, dp(a, 3), 0, 0);
+        col.addView(sub);
 
-        Button check = new Button(a);
-        check.setText("Check now");
+        // ---- Version card
+        LinearLayout ver = UpdatesUi.card(a, p, col, "This device");
+        UpdatesUi.row(a, p, ver, "Installed", installed.isEmpty() ? "Unknown" : installed);
+        if (waiting) {
+            TextView latest = UpdatesUi.row(a, p, ver, "Latest", s.tag());
+            latest.setTextColor(p.focus);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = dp(a, 4);
+            ver.addView(UpdatesUi.badge(a, p, "Update available"), blp);
+        } else {
+            UpdatesUi.row(a, p, ver, "Status", s.checkDay().isEmpty() ? "Not checked yet" : "Up to date");
+        }
+        if (!s.checkDay().isEmpty()) {
+            TextView when = UpdatesUi.text(a, "Last checked " + s.checkDay(), 12, p.secondary, false);
+            when.setPadding(0, dp(a, 6), 0, 0);
+            ver.addView(when);
+        }
+        final TextView check = UpdatesUi.soft(a, p, "Check now");
         check.setOnClickListener(v -> {
             check.setEnabled(false);
             check.setText("Checking\u2026");
@@ -99,23 +103,27 @@ final class UpdatesScreen {
                 });
             }, "nex-update-check").start();
         });
-        col.addView(check);
+        ver.addView(check);
+
+        if (note != null) col.addView(UpdatesUi.note(a, p, note));
 
         if (waiting) {
-            String size = s.apkSize() > 0 ? " (" + UpdateCheck.formatSize(s.apkSize()) + ")" : "";
+            String size = s.apkSize() > 0 ? UpdateCheck.formatSize(s.apkSize()) : "";
             if (installOn && !s.apkUrl().isEmpty()) {
-                addDownloadRow(a, host, p, col, s, size, refresh, holder);
+                addUpdateCard(a, host, p, col, s, size, refresh, holder);
             } else if (s.apkUrl().isEmpty()) {
-                col.addView(text(a, p, "This release has no APK to download. "
-                        + "Use the release page.", 14, false));
+                col.addView(UpdatesUi.note(a, p, "This release has no APK to download. "
+                        + "Use the release page."));
             }
             String log = UpdateCheck.cleanChangelog(s.changelog());
-            col.addView(text(a, p, "What's new in " + s.tag(), 16, true));
-            col.addView(text(a, p, log.isEmpty() ? "No release notes." : log, 14, false));
+            LinearLayout news = UpdatesUi.card(a, p, col, "What's new in " + s.tag());
+            TextView body = UpdatesUi.text(a, log.isEmpty() ? "No release notes." : log,
+                    14, p.text, false);
+            body.setLineSpacing(0, 1.3f);
+            news.addView(body);
         }
 
-        Button page = new Button(a);
-        page.setText("Open release page");
+        TextView page = UpdatesUi.link(a, p, "Open release page on GitHub");
         page.setOnClickListener(v -> {
             String url = s.releaseUrl();
             if (!url.startsWith("https://github.com/")) url = UpdateCheck.RELEASES_PAGE;
@@ -128,34 +136,50 @@ final class UpdatesScreen {
         col.addView(page);
 
         ScrollView scroll = new ScrollView(a);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
         scroll.addView(col);
         holder.addView(scroll);
     }
 
-    private static void addDownloadRow(final Activity a, final ModuleHost host,
-                                       final ModuleHost.Palette p, LinearLayout col,
-                                       final UpdateState s, String size, final Runnable refresh,
-                                       final FrameLayout holder) {
-        final ProgressBar bar = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setMax(100);
-        final TextView status = text(a, p, "", 14, false);
-        final Button act = new Button(a);
-        col.addView(bar);
-        col.addView(status);
-        col.addView(act);
+    private static void addUpdateCard(final Activity a, final ModuleHost host,
+                                      final ModuleHost.Palette p, LinearLayout col,
+                                      final UpdateState s, String size, final Runnable refresh,
+                                      final FrameLayout holder) {
+        LinearLayout card = UpdatesUi.card(a, p, col, "Update");
+        TextView file = UpdatesUi.text(a, s.apkName(), 15, p.text, true);
+        card.addView(file);
+        if (!size.isEmpty()) {
+            TextView sz = UpdatesUi.text(a, size, 13, p.secondary, false);
+            sz.setPadding(0, dp(a, 2), 0, 0);
+            card.addView(sz);
+        }
 
         final UpdateDownloader.State st = UpdateDownloader.STATE;
         File ready = UpdateDownloader.finished(a, s.apkName(), s.apkSize());
         if (st.running) {
-            act.setText("Downloading\u2026");
-            act.setEnabled(false);
-            poll(a, holder, bar, status, refresh);
+            final ProgressBar bar = UpdatesUi.progress(a, p);
+            bar.setIndeterminate(true);
+            LinearLayout line = new LinearLayout(a);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            final TextView label = UpdatesUi.text(a, "Downloading\u2026", 13, p.secondary, false);
+            final TextView pct = UpdatesUi.text(a, "", 13, p.focus, true);
+            pct.setGravity(Gravity.END);
+            line.addView(label, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            line.addView(pct);
+            card.addView(bar);
+            card.addView(line, UpdatesUi.full());
+            showProgress(bar, label, pct);
+            poll(a, holder, bar, label, pct, refresh);
             return;
         }
         if (ready != null) {
-            bar.setProgress(100);
-            status.setText("Downloaded " + s.apkName() + size);
-            act.setText("Install");
+            TextView ok = UpdatesUi.text(a, "\u2713  Downloaded and ready to install", 14,
+                    p.focus, true);
+            ok.setPadding(0, dp(a, 12), 0, 0);
+            card.addView(ok);
+            TextView act = UpdatesUi.primary(a, p, "Install update");
             act.setOnClickListener(v -> {
                 String reason = host == null ? "Not available." : host.installAppUpdate(a,
                         UpdateDownloader.finished(a, s.apkName(), s.apkSize()));
@@ -165,35 +189,49 @@ final class UpdatesScreen {
                 if (bad) UpdateDownloader.clear(a);
                 fill(a, host, holder, reason + (bad ? " The file was deleted; download again." : ""));
             });
+            card.addView(act);
             return;
         }
-        bar.setVisibility(View.GONE);
-        status.setText(st.error != null ? st.error : s.apkName() + size);
-        act.setText(st.error != null ? "Download again" : "Download");
+        if (st.error != null) {
+            TextView err = UpdatesUi.text(a, st.error, 14, p.text, false);
+            err.setPadding(0, dp(a, 10), 0, 0);
+            card.addView(err);
+        }
+        TextView act = UpdatesUi.primary(a, p, (st.error != null ? "Download again" : "Download")
+                + (size.isEmpty() ? "" : "  \u00B7  " + size));
         act.setOnClickListener(v -> {
             UpdateDownloader.start(a, s.apkUrl(), s.apkName(), s.apkSize());
             refresh.run();
         });
+        card.addView(act);
+    }
+
+    private static void showProgress(ProgressBar bar, TextView label, TextView pct) {
+        UpdateDownloader.State st = UpdateDownloader.STATE;
+        long done = st.done, total = st.total;
+        if (total > 0) {
+            int percent = (int) Math.min(100, done * 100 / total);
+            bar.setIndeterminate(false);
+            bar.setProgress(percent);
+            label.setText(UpdateCheck.formatSize(done) + " of " + UpdateCheck.formatSize(total));
+            pct.setText(percent + "%");
+        } else {
+            bar.setIndeterminate(true);
+            label.setText(done > 0 ? "Downloading\u2026 " + UpdateCheck.formatSize(done)
+                    : "Starting download\u2026");
+            pct.setText("");
+        }
     }
 
     private static void poll(final Activity a, final FrameLayout holder, final ProgressBar bar,
-                             final TextView status, final Runnable refresh) {
+                             final TextView label, final TextView pct, final Runnable refresh) {
         holder.postDelayed(new Runnable() {
             @Override public void run() {
                 if (!holder.isAttachedToWindow() || a.isFinishing()) return;
-                UpdateDownloader.State st = UpdateDownloader.STATE;
-                if (!st.running) { refresh.run(); return; }
-                long done = st.done, total = st.total;
-                if (total > 0) {
-                    bar.setIndeterminate(false);
-                    bar.setProgress((int) Math.min(100, done * 100 / total));
-                    status.setText(UpdateCheck.formatSize(done) + " of " + UpdateCheck.formatSize(total));
-                } else {
-                    bar.setIndeterminate(true);
-                    status.setText(UpdateCheck.formatSize(done));
-                }
-                holder.postDelayed(this, 500);
+                if (!UpdateDownloader.STATE.running) { refresh.run(); return; }
+                showProgress(bar, label, pct);
+                holder.postDelayed(this, 400);
             }
-        }, 500);
+        }, 400);
     }
 }

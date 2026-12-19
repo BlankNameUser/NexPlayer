@@ -114,7 +114,7 @@ final class UpdateDownloader {
             conn.setInstanceFollowRedirects(false);
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(30000);
-            conn.setRequestProperty("User-Agent", "NexPlayer-Updates/1.0.0");
+            conn.setRequestProperty("User-Agent", "NexPlayer-Updates/1.0.1");
             int code = conn.getResponseCode();
             if (code >= 300 && code < 400) {
                 String loc = conn.getHeaderField("Location");
