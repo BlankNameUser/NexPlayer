@@ -88,4 +88,19 @@ public class SkipIntroGuardTest {
         assertTrue(m.contains("SkipScreen.create("));
         assertTrue(m.contains("SkipSettingsView.create("));
     }
+
+    @Test public void packScriptManifest() throws Exception {
+        File f = new File("tools/pack-skipintro-nx.sh");
+        if (!f.isFile()) f = new File("../tools/pack-skipintro-nx.sh");
+        assertTrue("pack script", f.isFile());
+        String s = read(f);
+        assertTrue(s.contains("\"id\": \"neel.nex.skipintro\""));
+        assertTrue(s.contains("\"minHost\": 77"));
+        assertTrue(s.contains("\"signing\": 2"));
+        assertTrue(s.contains("[\"player-events\", \"player-controls\"]"));
+        assertTrue(s.contains("{\"id\": \"intro\""));
+        assertTrue(s.contains("{\"id\": \"credits\""));
+        assertTrue(s.contains("8-skip-intro/skip-intro-1.0.0.nx"));
+        assertTrue(s.contains("vault-signing-private.pem"));
+    }
 }
