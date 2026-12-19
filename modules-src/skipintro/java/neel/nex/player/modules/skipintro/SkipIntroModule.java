@@ -3,7 +3,6 @@ package neel.nex.player.modules.skipintro;
 import android.app.Activity;
 import android.content.Intent;
 import android.view.View;
-import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
 import java.util.Collections;
@@ -98,15 +97,11 @@ public final class SkipIntroModule implements NexModulePlayerControls, NexModule
 
     // ---- screen / settings ----
     @Override public View createScreen(Activity activity) {
-        TextView t = new TextView(activity); // Task 3: SkipScreen
-        t.setText("Skip Intro");
-        return t;
+        return SkipScreen.create(activity, host, store(activity));
     }
 
     @Override public View createSettings(Activity activity) {
-        TextView t = new TextView(activity); // Task 3: SkipSettingsView
-        t.setText("Skip Intro");
-        return t;
+        return SkipSettingsView.create(activity, host);
     }
 
     @Override public void onScreenResume() {}

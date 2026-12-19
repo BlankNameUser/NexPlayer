@@ -75,4 +75,17 @@ public class SkipIntroGuardTest {
         }
         assertTrue("chip calls found", seen >= 3);
     }
+
+    @Test public void filesUnderChunkLimit() throws Exception {
+        for (File f : sources()) {
+            int lines = read(f).split("\n", -1).length;
+            assertTrue(f.getName() + " has " + lines + " lines", lines < 599);
+        }
+    }
+
+    @Test public void screenAndSettingsAreReal() throws Exception {
+        String m = read(new File(srcDir(), "SkipIntroModule.java"));
+        assertTrue(m.contains("SkipScreen.create("));
+        assertTrue(m.contains("SkipSettingsView.create("));
+    }
 }
