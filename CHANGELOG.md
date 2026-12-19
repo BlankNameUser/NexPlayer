@@ -1,5 +1,40 @@
 # NexPlayer changelog (phone)
 
+## 5.1.0 — 19 Dec 2026 (versionCode 77)
+
+APK: `nexplayer-v5.1.0-release.apk` — 45,592,182 bytes,
+SHA-256 `4cbc7d16219d5e90957601dacfad1831f2897102c3d3cb246de4048ae1eaa8c0`.
+
+### Added
+- Modules tab: add signed `.nx` modules from **+** or by opening the file.
+- Official modules: Vault, NexPlayer Theme, Player Controls, Subtitles, Updates.
+- Get them from [NexPlayerModules](https://github.com/Chitrarthrai/NexPlayerModules).
+- Each module feature has its own on/off switch.
+- Modules can add player buttons, swipes and subtitle panel rows.
+- Red dot on the Modules tab when a module needs you.
+- Module signature v2: every file inside a module is checked.
+
+### Modified
+- Update checking moved to the Updates module.
+- About opens the Updates module, or GitHub without it.
+- Phone lock button now comes from Player Controls. TV unchanged.
+- Online subtitle download moved to the Subtitles module.
+- One-time note explains the move after upgrading.
+- Android 7.0 or newer required.
+- Replaces the unreleased 5.0.22 build.
+
+### Fixed
+- Release build minified; debugging off.
+- Release trusts only system certificates.
+- App backup turned off.
+- Login screens hidden from screenshots and recents.
+- Module files checked for shape before loading.
+- Bouncy Castle updated to 1.87.
+
+### Contributors
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and earlier core work [kept].
+- Modules host, modules, security set and polish on that base [added/modified/fixed].
+
 ## 5.0.4 — 13 Dec 2026 (versionCode 59)
 
 APK: `nexplayer-v5.0.4-release.apk` — 50,515,255 bytes,
