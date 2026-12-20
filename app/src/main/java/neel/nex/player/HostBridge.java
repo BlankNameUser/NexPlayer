@@ -548,4 +548,29 @@ public final class HostBridge implements ModuleHost {
             return false;
         }
     }
+
+    // ---- 5.3: LAN media ("lan-media") ----
+
+    @Override public LanDiscovery lanStartDiscovery(Context context, LanDiscoveryListener listener) {
+        if (context == null || listener == null || !permissions.contains(LanMedia.PERMISSION)) {
+            return () -> { };
+        }
+        return LanMedia.startDiscovery(context, moduleId, listener);
+    }
+
+    @Override public void lanList(Context context, String uri, LanListCallback callback) {
+        if (callback == null) return;
+        if (!permissions.contains(LanMedia.PERMISSION)) {
+            callback.onList(null, LanMedia.ERROR_PERMISSION);
+            return;
+        }
+        if (context == null || !LanMedia.listable(uri)) {
+            callback.onList(null, LanMedia.ERROR_REACH);
+            return;
+        }
+        LanMedia.list(context, uri, callback);
+    }
+
+    /** Wired to the Network screen in Task 3 of the DLNA plan. */
+    @Override public void refreshNetworkRows() { }
 }

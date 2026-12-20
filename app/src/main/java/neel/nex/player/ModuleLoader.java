@@ -169,6 +169,8 @@ public final class ModuleLoader {
         // 5.1: its attention dot goes with it.
         ModuleAttention.clear(c, loaded.manifest.id);
         PlayerEventHub.DEFAULT.register(loaded.manifest.id, null, null);
+        // 5.3: its LAN searches stop with it.
+        LanMedia.stopAll(loaded.manifest.id);
         LOADED.remove(loaded.manifest.id);
         loaded.file.setWritable(true);
         if (loaded.file.exists() && !loaded.file.delete())

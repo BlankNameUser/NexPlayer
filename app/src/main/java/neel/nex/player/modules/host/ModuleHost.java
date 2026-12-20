@@ -546,4 +546,58 @@ public interface ModuleHost {
      *  new position, or -1 (outside the player, no permission, or a
      *  direction other than +1/-1). */
     long playerStepFrame(Activity player, int direction);
+
+    /** 5.3: one UPnP media server found on the local network. {@code id}
+     *  is stable across searches and address changes (the device UDN
+     *  when the server gives one); {@code uri} lists its root folder
+     *  with {@link #lanList}. */
+    final class LanServer {
+        public final String id, name, uri;
+        public LanServer(String id, String name, String uri) {
+            this.id = id; this.name = name; this.uri = uri;
+        }
+    }
+
+    /** 5.3: results of {@link #lanStartDiscovery}, on the main thread.
+     *  onServerFound may repeat for the same id. */
+    interface LanDiscoveryListener {
+        void onServerFound(LanServer server);
+        void onServerLost(String id);
+    }
+
+    /** 5.3: a running discovery; stop() is safe to call more than once. */
+    interface LanDiscovery { void stop(); }
+
+    /** 5.3: one entry of a UPnP folder. {@code kind} is "folder",
+     *  "video", "audio" or "other" (images and anything unplayable).
+     *  {@code uri} lists a folder or plays an item. durationMs and
+     *  sizeBytes are 0 when unknown (listings don't carry them). */
+    final class LanEntry {
+        public final String name, uri, kind;
+        public final long durationMs, sizeBytes;
+        public LanEntry(String name, String uri, String kind, long durationMs, long sizeBytes) {
+            this.name = name; this.uri = uri; this.kind = kind;
+            this.durationMs = durationMs; this.sizeBytes = sizeBytes;
+        }
+    }
+
+    /** 5.3: result of {@link #lanList}, on the main thread. Exactly one
+     *  of {@code entries} and {@code error} (plain words) is non-null. */
+    interface LanListCallback { void onList(java.util.List<LanEntry> entries, String error); }
+
+    /** 5.3: starts searching the local network for UPnP / DLNA media
+     *  servers (libVLC, native: no Java HTTP). Needs "lan-media";
+     *  without it the returned handle does nothing. Runs until stop()
+     *  or the module is removed. Called on the main thread. */
+    LanDiscovery lanStartDiscovery(Context context, LanDiscoveryListener listener);
+
+    /** 5.3: lists a UPnP folder (a server's uri or a folder entry's
+     *  uri) off the main thread, giving up after 15 s. Only local
+     *  network addresses are listed. Needs "lan-media". */
+    void lanList(Context context, String uri, LanListCallback callback);
+
+    /** 5.3: asks the host to re-read this module's Network rows
+     *  (NexModuleNetworkSource.networkRows) if the Network list is on
+     *  screen; does nothing otherwise. */
+    void refreshNetworkRows();
 }

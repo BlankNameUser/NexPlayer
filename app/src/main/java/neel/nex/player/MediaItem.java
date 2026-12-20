@@ -20,10 +20,10 @@ public class MediaItem {
         this.size = size;
     }
 
-    private static final String[] VIDEO_EXT = {
+    static final String[] VIDEO_EXT = {
             "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v", "3gp", "ts", "m2ts", "vob"
     };
-    private static final String[] AUDIO_EXT = {
+    static final String[] AUDIO_EXT = {
             "mp3", "flac", "wav", "ogg", "m4a", "aac", "opus", "wma"
     };
 

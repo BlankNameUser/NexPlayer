@@ -319,7 +319,7 @@ permission + lock; if (2) fails, the host keeps the discovered
   the server ~1 s after `start()` with no lock and no
   `CHANGE_WIFI_MULTICAST_STATE`. 5.3 adds no permission.
 - **(b) Stable id: yes.** The discovered server media has
-  `Meta 6 (TrackID)` = the UPnP UDN (`uuid:bf1c57c4-…`); the same uuid is
+  `Meta 6 (Description)` = the UPnP UDN (`uuid:bf1c57c4-…`); the same uuid is
   inside its MRL (`…control=uuid:<udn>+urn:upnp-org:serviceId:ContentDirectory&ObjectID=0`).
   Server MRL form: `upnp://<ip>:<port>/upnphost/udhisapi.dll?control=…&ObjectID=0`
   (Windows); name = `Meta 0 (Title)`, here `"CHITRARTH-LAPII: <account>:"`
