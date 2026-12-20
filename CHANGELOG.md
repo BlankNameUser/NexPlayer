@@ -7,6 +7,7 @@
 - Modules can read a file's details (tracks, codecs, resolution, bitrate) with permission `media-info`.
 - Modules can ask to be told when playback reaches a point (for exact loops).
 - Modules can pause, play and step one frame forward or back.
+- Modules can add their own part to a file's Details screen and take over the player's Video information (permission `media-info`).
 
 ### Modified
 - Every module's ⋮ menu entry now shows, not only the first one.

@@ -256,6 +256,12 @@ nxpack fails a package whose dex uses 5.1 types/calls without it.
   module (a newer call drops the older callback). Result is plain
   data (MediaDetails/Track), no HDR field. playerMediaDetails(player)
   reads the playing media, no new parse.
+- 5.2 media info places (NexModuleMediaInfo, permission "media-info"
+  required): the first installed module with the permission and the
+  place's feature on adds a view under the Details rows (video/audio
+  files; login-free smb:// URI) and can take over the player's
+  ⋯ → Video information (false or a throw → host dialog). Nothing
+  changes without such a module (MediaInfoSlots).
 - 5.2 position alarm (permission "player-events"): playerNotifyAt(
   player, posMs, alarm) fires once when playback reaches posMs going
   forward (20 ms ticker, only while an alarm is armed and playing);

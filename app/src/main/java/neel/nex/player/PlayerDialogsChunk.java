@@ -375,7 +375,10 @@ abstract class PlayerDialogsChunk extends PlayerControlsChunk {
                     case 5: cycleAspect(); return true;
                     case 6: lock(); return true;
                     case 7: showSleepTimerDialog(); return true;
-                    case 8: showVideoInfoDialog(); return true;
+                    case 8:
+                        // 5.2: a Media Info module may take this over.
+                        if (!MediaInfoSlots.videoInfo(PlayerDialogsChunk.this)) showVideoInfoDialog();
+                        return true;
                     case 9:
                         repeatOne = !repeatOne;
                         showCenterChip(getString(repeatOne ? R.string.player_repeat_one : R.string.player_repeat_off), 0, 1200);

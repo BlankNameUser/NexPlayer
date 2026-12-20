@@ -33,6 +33,7 @@ public class ContractKeepRulesTest {
         assertKept(r, "NexModuleSettings");
         assertKept(r, "NexModuleTrackActions");
         assertKept(r, "NexModuleItemActions");
+        assertKept(r, "NexModuleMediaInfo");
     }
 
     @Test public void nestedContractClassesAreKept() throws Exception {

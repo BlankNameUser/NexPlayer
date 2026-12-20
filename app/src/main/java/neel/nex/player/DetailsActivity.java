@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -177,6 +178,8 @@ public class DetailsActivity extends ThemedActivity {
         modifiedValue = row(R.string.details_modified, "…");
         String remembered = rememberedTracks(item.uri);
         if (remembered != null) row(R.string.details_remembered, remembered);
+        // 5.2: a Media Info module's part, under the host's rows.
+        if (!item.isDirectory && (video || item.isAudio())) addModulePart(item);
         loadSlowFacts(in.getStringExtra(EXTRA_SMB_USER), in.getStringExtra(EXTRA_SMB_PASS));
     }
 
@@ -196,6 +199,22 @@ public class DetailsActivity extends ThemedActivity {
                         android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
                         android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
         return emoji;
+    }
+
+    /** 5.2: the serving NexModuleMediaInfo's view, right under the info
+     *  card (same scroll). Nothing is added without such a module. */
+    private void addModulePart(MediaItem item) {
+        View part = MediaInfoSlots.detailsView(this, item.uri, item.isSmb, item.name);
+        if (part == null || !(info.getParent() instanceof ViewGroup)) return;
+        ViewGroup parent = (ViewGroup) info.getParent();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Math.round(14 * getResources().getDisplayMetrics().density);
+        try {
+            parent.addView(part, parent.indexOfChild(info) + 1, lp);
+        } catch (RuntimeException e) {
+            android.util.Log.w("NexModules", "media info part not added", e);
+        }
     }
 
     private TextView row(int key, String value) {

@@ -69,6 +69,7 @@
 # 5.2: optional file ⋮ menu rows + its ItemAction class.
 -keep public interface neel.nex.player.modules.host.NexModuleItemActions { *; }
 -keep public class neel.nex.player.modules.host.NexModuleItemActions$* { *; }
+-keep public interface neel.nex.player.modules.host.NexModuleMediaInfo { *; }
 # Host-side implementations are called only from module code, which R8
 # can't see: keep their public methods explicitly.
 -keepclassmembers class * implements neel.nex.player.modules.host.ModuleHost { public *; }
