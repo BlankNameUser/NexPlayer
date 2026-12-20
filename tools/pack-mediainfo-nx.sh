@@ -53,12 +53,12 @@ cat > "$P/manifest.json" << 'JSON'
   "signing": 2,
   "entry": "neel.nex.player.modules.mediainfo.MediaInfoModule",
   "author": "NexPlayer",
-  "description": "See a file's quality and codecs before playing: resolution, codec, bit depth, audio and subtitle tracks, and whether this phone decodes it in hardware.",
+  "description": "See a file's quality and codecs in Details and in the player's Video information: resolution, codec, bit depth, audio and subtitle tracks, and whether this phone decodes it in hardware.",
   "accent": "#2BB3A3",
-  "permissions": ["item-actions", "media-info", "player-controls", "player-events"],
+  "permissions": ["media-info", "player-events"],
   "features": [
-    {"id": "menu", "name": "⋮ Media info", "default": true},
-    {"id": "player", "name": "Player button", "default": true}
+    {"id": "details", "name": "Media info in Details", "default": true},
+    {"id": "video-info", "name": "Player Video information", "default": true}
   ]
 }
 JSON

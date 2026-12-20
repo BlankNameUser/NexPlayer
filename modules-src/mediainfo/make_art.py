@@ -1,8 +1,7 @@
 """Draws Media Info's package artwork into <output-dir>: icon.png (192x192)
 and banner.png (960x360), a white "i" in a ring on the module accent,
-plus a 96x96 white-on-transparent tool icon for the player and the item
-menu, assets/info.png (drawn at 24dp, 72-96 px on phones, so never
-stretched). Every pixel is sampled SUPERSAMPLE x SUPERSAMPLE times for
+(the module lives in Details and the player's Video information, so
+it has no tool icon). Every pixel is sampled SUPERSAMPLE x SUPERSAMPLE times for
 smooth edges. Stdlib only. Usage: python -I make_art.py <output-dir>"""
 import math
 import os
@@ -80,7 +79,6 @@ def main():
     files = {
         "icon.png": solid(192, 192, 96, 96, 70, in_info),
         "banner.png": solid(960, 360, 480, 180, 130, in_info),
-        os.path.join("assets", "info.png"): transparent(TOOL_PX, in_info),
     }
     for name, data in files.items():
         with open(os.path.join(out, name), "wb") as f:

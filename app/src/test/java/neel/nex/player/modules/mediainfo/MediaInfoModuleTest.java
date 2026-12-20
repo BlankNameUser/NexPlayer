@@ -1,12 +1,12 @@
 package neel.nex.player.modules.mediainfo;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
+import android.view.View;
 
 import org.junit.After;
 import org.junit.Before;
@@ -18,20 +18,18 @@ import java.util.Collections;
 import java.util.List;
 
 import neel.nex.player.modules.host.ModuleHost;
-import neel.nex.player.modules.host.NexModuleItemActions;
-import neel.nex.player.modules.host.NexModulePlayerControls;
 
-/** Media Info against a recording fake host and a fake sheet: the ⋮ row
- *  reads and shows, non-media files are not read, errors offer Try
- *  again, a closed sheet ignores late results, the player button uses
- *  what the player has. */
+/** Media Info on the 5.2 NexModuleMediaInfo hook, against a recording
+ *  fake host and fake Details part / player sheet: Details reads and
+ *  shows, non-media gets nothing, errors offer Try again, a closed
+ *  Details ignores late results, Video information uses the player. */
 public class MediaInfoModuleTest {
 
     private final List<String> reads = new ArrayList<>();
     private final List<String> events = new ArrayList<>();
     private ModuleHost.DetailsCallback cb;
     private ModuleHost.MediaDetails playerDetails;
-    private boolean open = true;
+    private boolean alive = true;
     private Runnable retry;
     private MediaInfoModule m;
 
@@ -58,6 +56,22 @@ public class MediaInfoModuleTest {
                     if (r == int.class) return 0;
                     return null;
                 });
+        MediaInfoModule.parts = new MediaInfoModule.Parts() {
+            @Override public Object create(Activity a, String name) {
+                events.add("part " + name);
+                return "part";
+            }
+            @Override public View view(Object part) { return null; }
+            @Override public void show(Object part, String name, String summary, String hw,
+                                       List<MediaFacts.Section> s) {
+                events.add("partShow " + summary);
+            }
+            @Override public void error(Object part, String text, Runnable again) {
+                events.add("partError " + text);
+                retry = again;
+            }
+            @Override public boolean isAlive(Object part) { return alive; }
+        };
         MediaInfoModule.sheets = new MediaInfoModule.Sheets() {
             @Override public Object open(Activity a, String name) {
                 events.add("open " + name);
@@ -69,9 +83,9 @@ public class MediaInfoModuleTest {
             }
             @Override public void error(Object s, String text, Runnable again) {
                 events.add("error " + text);
-                retry = again;
             }
-            @Override public boolean isOpen(Object s) { return open; }
+            @Override public boolean isOpen(Object s) { return true; }
+            @Override public void dismissAll() { events.add("dismissAll"); }
         };
         MediaInfoModule.decoders = Collections.emptyList();
         m = new MediaInfoModule();
@@ -79,79 +93,67 @@ public class MediaInfoModuleTest {
     }
 
     @After public void tearDown() {
+        MediaInfoModule.parts = null;
         MediaInfoModule.sheets = null;
         MediaInfoModule.decoders = null;
     }
 
-    @Test public void itemActionRow() {
-        List<NexModuleItemActions.ItemAction> a = m.itemActions();
-        assertEquals(1, a.size());
-        NexModuleItemActions.ItemAction x = a.get(0);
-        assertEquals("info", x.id);
-        assertEquals("Media info", x.label);
-        assertEquals("info.png", x.iconAsset);
-        assertEquals("menu", x.featureId);
-        assertTrue(x.files);
-        assertFalse(x.folders);
+    @Test public void features() {
+        assertEquals("details", m.detailsFeature());
+        assertEquals("video-info", m.videoInfoFeature());
     }
 
-    @Test public void toolButton() {
-        List<NexModulePlayerControls.ToolButton> b = m.playerToolButtons();
-        assertEquals(1, b.size());
-        assertEquals("info", b.get(0).id);
-        assertEquals("Media info", b.get(0).label);
-        assertEquals("info.png", b.get(0).iconAsset);
-        assertEquals("player", b.get(0).featureId);
-        assertNull(b.get(0).replaces);
-        assertNull(m.playerDragFeature(NexModulePlayerControls.SIDE_LEFT));
-    }
-
-    @Test public void menuReadsAndShows() {
-        m.onItemAction(null, "info", "smb://nas/share/Movie.mkv", false, "Movie.mkv", null);
-        assertEquals(Collections.singletonList("smb://nas/share/Movie.mkv"), reads);
-        assertEquals("open Movie.mkv", events.get(0));
-        cb.onDetails(movie(), null);
-        assertEquals("show 1080p \u00b7 HEVC 10-bit \u00b7 5.1 E-AC-3", events.get(1));
-    }
-
-    @Test public void notMediaNoRead() {
-        m.onItemAction(null, "info", "/sdcard/notes.pdf", false, "notes.pdf", null);
+    @Test public void notMediaNoView() {
+        assertNull(m.createDetailsView(null, "/sdcard/notes.pdf", "notes.pdf"));
         assertTrue(reads.isEmpty());
-        assertEquals("error Not a video or audio file", events.get(events.size() - 1));
+        assertTrue(events.isEmpty());
     }
 
-    @Test public void readErrorOffersRetry() {
-        m.onItemAction(null, "info", "/v/a.mkv", false, "a.mkv", null);
+    @Test public void detailsReadsAndShows() {
+        m.createDetailsView(null, "smb://nas/share/Movie.mkv", "Movie.mkv");
+        assertEquals(Collections.singletonList("smb://nas/share/Movie.mkv"), reads);
+        assertEquals("part Movie.mkv", events.get(0));
+        cb.onDetails(movie(), null);
+        assertEquals("partShow 1080p \u00b7 HEVC 10-bit \u00b7 5.1 E-AC-3", events.get(1));
+    }
+
+    @Test public void detailsErrorRetry() {
+        m.createDetailsView(null, "/v/a.mkv", "a.mkv");
         cb.onDetails(null, "Can't read this file");
-        assertEquals("error Can't read this file", events.get(events.size() - 1));
+        assertEquals("partError Can't read this file", events.get(events.size() - 1));
         assertNotNull(retry);
         retry.run();
         assertEquals(2, reads.size());
         cb.onDetails(movie(), null);
-        assertTrue(events.get(events.size() - 1).startsWith("show 1080p"));
+        assertTrue(events.get(events.size() - 1).startsWith("partShow 1080p"));
     }
 
-    @Test public void lateResultAfterCloseIgnored() {
-        m.onItemAction(null, "info", "/v/a.mkv", false, "a.mkv", null);
+    @Test public void lateDetailsResultIgnored() {
+        m.createDetailsView(null, "/v/a.mkv", "a.mkv");
         int before = events.size();
-        open = false;
+        alive = false;
         cb.onDetails(movie(), null);
         cb.onDetails(null, "Timed out");
         assertEquals(before, events.size());
     }
 
-    @Test public void playerButtonUsesPlayerDetails() {
+    @Test public void videoInfoUsesPlayer() {
         m.onPlayerScreenStart(null, "/v/Movie.mkv", "Movie.mkv");
         playerDetails = movie();
-        m.onToolButton(null, "info");
+        assertTrue(m.onVideoInfo(null));
         assertEquals("open Movie.mkv", events.get(0));
         assertEquals("show 1080p \u00b7 HEVC 10-bit \u00b7 5.1 E-AC-3", events.get(1));
         assertTrue(reads.isEmpty());
     }
 
-    @Test public void playerNothingPlaying() {
+    @Test public void videoInfoNothingPlaying() {
         playerDetails = null;
-        m.onToolButton(null, "info");
+        assertTrue(m.onVideoInfo(null));
         assertEquals("error Nothing playing", events.get(events.size() - 1));
+    }
+
+    @Test public void stopDismissesSheet() {
+        m.onStop(1000, false);
+        assertEquals("dismissAll", events.get(events.size() - 1));
     }
 }

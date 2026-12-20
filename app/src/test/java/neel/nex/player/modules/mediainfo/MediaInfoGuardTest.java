@@ -66,14 +66,22 @@ public class MediaInfoGuardTest {
     @Test public void packScriptAndArtwork() throws Exception {
         String sh = read(repoFile("tools/pack-mediainfo-nx.sh"));
         for (String want : new String[]{"\"minHost\": 78", "neel.nex.mediainfo", "--v2",
-                "\"menu\"", "\"player\"", "\"item-actions\"", "\"media-info\"",
-                "\"player-events\"", "\"player-controls\"", "media-info-1.0.0.nx"}) {
+                "\"details\"", "\"video-info\"", "\"media-info\"", "\"player-events\"",
+                "media-info-1.0.0.nx"}) {
             assertTrue(want, sh.contains(want));
         }
+        assertFalse(sh.contains("\"item-actions\""));
+        assertFalse(sh.contains("\"player-controls\""));
         String art = read(repoFile("modules-src/mediainfo/make_art.py"));
-        assertTrue(art.contains("info.png"));
-        assertTrue(art.contains("TOOL_PX = 96"));
+        assertFalse("no tool icon any more", art.contains("info.png"));
         assertTrue(art.contains("SUPERSAMPLE = 4"));
+    }
+
+    @Test public void notItemActionsOrToolButtons() throws Exception {
+        String mod = read(new File(srcDir(), "MediaInfoModule.java"));
+        assertFalse(mod.contains("NexModuleItemActions"));
+        assertFalse(mod.contains("NexModulePlayerControls"));
+        assertTrue(mod.contains("NexModuleMediaInfo"));
     }
 
     @Test public void screenUsesPalette() throws Exception {

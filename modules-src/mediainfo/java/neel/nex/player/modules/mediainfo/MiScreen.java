@@ -52,8 +52,9 @@ final class MiScreen {
         sample.addView(hw);
 
         LinearLayout where = MiUi.card(a, p, col, "Where to find it");
-        MiUi.step(a, p, where, 1, "\u22ee on a video or audio file \u2192 Media info");
-        MiUi.step(a, p, where, 2, "In the player \u2192 the Media info button");
+        MiUi.step(a, p, where, 1, "\u22ee on a video or audio file \u2192 Details: "
+                + "Media info is under the file's rows");
+        MiUi.step(a, p, where, 2, "In the player: \u22ef \u2192 Video information");
 
         LinearLayout reading = MiUi.card(a, p, col, "Reading the sheet");
         MiUi.row(a, p, reading, "Top line", MiUi.result(a, p, "Sharpness \u00b7 codec \u00b7 sound"));
@@ -65,10 +66,10 @@ final class MiScreen {
         reading.addView(copy);
 
         LinearLayout sw = MiUi.card(a, p, col, "Switches");
-        boolean menuOn = host != null && host.featureEnabled(a, MediaInfoModule.F_MENU);
-        boolean playerOn = host != null && host.featureEnabled(a, MediaInfoModule.F_PLAYER);
-        MiUi.row(a, p, sw, "\u22ee Media info", MiUi.badge(a, p, status(menuOn), menuOn));
-        MiUi.row(a, p, sw, "Player button", MiUi.badge(a, p, status(playerOn), playerOn));
+        boolean detailsOn = host != null && host.featureEnabled(a, MediaInfoModule.F_DETAILS);
+        boolean videoOn = host != null && host.featureEnabled(a, MediaInfoModule.F_VIDEO);
+        MiUi.row(a, p, sw, "Media info in Details", MiUi.badge(a, p, status(detailsOn), detailsOn));
+        MiUi.row(a, p, sw, "Player Video information", MiUi.badge(a, p, status(videoOn), videoOn));
         TextView hint = MiUi.text(a, "Switch these in this module's Features.", 13,
                 p.secondary, false);
         hint.setPadding(0, MiUi.dp(a, 8), 0, 0);

@@ -32,6 +32,7 @@ final class InfoSheet implements MediaInfoModule.Sheets {
     static final String READING = "Reading file\u2026";
 
     private final ModuleHost host;
+    private final java.util.List<Sheet> open = new java.util.ArrayList<>();
 
     InfoSheet(ModuleHost host) {
         this.host = host;
@@ -133,7 +134,12 @@ final class InfoSheet implements MediaInfoModule.Sheets {
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         }
-        s.dialog.show();
+        // A player that is closing can't show a window (BadTokenException).
+        if (!a.isFinishing() && !a.isDestroyed()) {
+            s.dialog.setOnDismissListener(d -> open.remove(s));
+            open.add(s);
+            s.dialog.show();
+        }
         return s;
     }
 
@@ -190,6 +196,18 @@ final class InfoSheet implements MediaInfoModule.Sheets {
             s.status.setTextColor(s.p.secondary);
             again.run();
         });
+    }
+
+    /** The player stopped: close every sheet it has open. */
+    @Override public void dismissAll() {
+        for (Sheet s : new java.util.ArrayList<>(open)) {
+            try {
+                if (s.dialog.isShowing()) s.dialog.dismiss();
+            } catch (RuntimeException ignored) {
+                // its window is already gone
+            }
+        }
+        open.clear();
     }
 
     @Override public boolean isOpen(Object o) {
