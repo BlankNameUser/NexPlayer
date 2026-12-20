@@ -457,4 +457,65 @@ public interface ModuleHost {
      *  (.srt .ass .ssa .vtt .sub, at most 5 MiB). Files outside the
      *  app's private files folder (Context.getFilesDir) are refused. */
     boolean playerAddSubtitle(Activity player, java.io.File file, boolean select);
+
+    /** 5.2: one track of a file, as plain data (no libVLC types).
+     *  Strings are never null ("" = unknown); numbers are 0 when
+     *  unknown or not used by this kind. No HDR field: libVLC 3 does
+     *  not report it (profile and codec are given instead). */
+    final class Track {
+        /** "video", "audio" or "subtitle". */
+        public final String kind, codec, language, description;
+        public final int profile, level, bitrate;
+        public final int width, height, frameRateNum, frameRateDen, sarNum, sarDen, orientation;
+        public final int channels, sampleRate;
+        public Track(String kind, String codec, String language, String description,
+                     int profile, int level, int bitrate,
+                     int width, int height, int frameRateNum, int frameRateDen,
+                     int sarNum, int sarDen, int orientation,
+                     int channels, int sampleRate) {
+            this.kind = nz(kind); this.codec = nz(codec);
+            this.language = nz(language); this.description = nz(description);
+            this.profile = profile; this.level = level; this.bitrate = bitrate;
+            this.width = width; this.height = height;
+            this.frameRateNum = frameRateNum; this.frameRateDen = frameRateDen;
+            this.sarNum = sarNum; this.sarDen = sarDen; this.orientation = orientation;
+            this.channels = channels; this.sampleRate = sampleRate;
+        }
+        private static String nz(String s) { return s == null ? "" : s; }
+    }
+
+    /** 5.2: what the host could read about a file. {@code container}
+     *  is "" when unknown; durationMs, sizeBytes and bitrate (bits per
+     *  second) are 0 when unknown. */
+    final class MediaDetails {
+        public final String container;
+        public final long durationMs, sizeBytes, bitrate;
+        public final java.util.List<Track> tracks;
+        public MediaDetails(String container, long durationMs, long sizeBytes, long bitrate,
+                            java.util.List<Track> tracks) {
+            this.container = container == null ? "" : container;
+            this.durationMs = durationMs; this.sizeBytes = sizeBytes; this.bitrate = bitrate;
+            this.tracks = java.util.Collections.unmodifiableList(tracks == null
+                    ? new java.util.ArrayList<>() : new java.util.ArrayList<>(tracks));
+        }
+    }
+
+    /** 5.2: result of readMediaDetails, on the main thread. Exactly one
+     *  of {@code details} and {@code error} (plain words) is non-null. */
+    interface DetailsCallback { void onDetails(MediaDetails details, String error); }
+
+    /** 5.2: read a file's details without playing it. Needs
+     *  "media-info" in the manifest's permissions. {@code uri} is a
+     *  local absolute path, or smb://host/share/path (no login) on a
+     *  server NexPlayer already knows — the host adds the login itself;
+     *  anything else is refused ("Can't read this file"). Runs off the
+     *  main thread, gives up after 10 s; one read at a time per module —
+     *  a newer call replaces an unfinished one, whose callback never
+     *  comes. */
+    void readMediaDetails(Context context, String uri, DetailsCallback callback);
+
+    /** 5.2: details of the file playing in the player, from what the
+     *  player already has (no new read). Needs "media-info"; null
+     *  elsewhere. */
+    MediaDetails playerMediaDetails(Activity player);
 }

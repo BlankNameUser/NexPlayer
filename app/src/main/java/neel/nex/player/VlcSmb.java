@@ -110,26 +110,53 @@ import java.util.concurrent.TimeUnit;
  *  when the list is empty. Callers must not treat empty as failure.
  */
 public class VlcSmb  extends VlcSmbBrowseChunk {
-    public static synchronized int[] videoDimensions(Context ctx, String uri,
-                                                     String user, String pass) {
+    /** Width and height of the first video track, or null. */
+    public static int[] videoDimensions(Context ctx, String uri, String user, String pass) {
+        Parsed p = parseTracks(ctx, uri, user, pass, 8000);
+        if (p == null || p.timedOut) return null;
+        for (IMedia.Track t : p.tracks) {
+            if (t != null && t.type == IMedia.Track.Type.Video) {
+                IMedia.VideoTrack vt = (IMedia.VideoTrack) t;
+                if (vt.width > 0 && vt.height > 0) return new int[]{vt.width, vt.height};
+            }
+        }
+        return null;
+    }
+
+    /** 5.2: result of {@link #parseTracks}. */
+    public static final class Parsed {
+        public final IMedia.Track[] tracks;
+        public final long durationMs;
+        public final boolean timedOut;
+        Parsed(IMedia.Track[] tracks, long durationMs, boolean timedOut) {
+            this.tracks = tracks; this.durationMs = durationMs; this.timedOut = timedOut;
+        }
+    }
+
+    /** Parses a local path or smb:// URI (login added here, answered to
+     *  libVLC's login dialog from user/pass) and returns its tracks and
+     *  duration; timedOut when the parse did not finish in time; null
+     *  when it could not start. Shared by videoDimensions (thumbnails,
+     *  Details) and module file details. */
+    public static synchronized Parsed parseTracks(Context ctx, String uri,
+                                                  String user, String pass, long timeoutMs) {
+        boolean smb = uri != null && uri.startsWith("smb://");
         pendingUser = user == null ? "" : user;
         pendingPass = pass == null ? "" : pass;
-        pendingHost = DataWipe.normalizeHost(uri);
+        pendingHost = smb ? DataWipe.normalizeHost(uri) : "";
         dialogAnswered = false;
         LibVLC lib = lib(ctx);
-        if (lib == null) {
+        if (lib == null || uri == null) {
             pendingUser = "";
             pendingPass = "";
             pendingHost = "";
             return null;
         }
-        String playUri = uri;
-        if (uri != null && uri.startsWith("smb://")) {
-            playUri = SmbClient.playUri(uri, user, pass);
-        }
         Media media = null;
         try {
-            media = new Media(lib, Uri.parse(playUri));
+            if (smb) media = new Media(lib, Uri.parse(SmbClient.playUri(uri, user, pass)));
+            else if (uri.startsWith("/")) media = new Media(lib, uri);
+            else media = new Media(lib, Uri.parse(uri));
             final CountDownLatch parsed = new CountDownLatch(1);
             media.setEventListener(new IMedia.EventListener() {
                 @Override public void onEvent(IMedia.Event event) {
@@ -138,28 +165,27 @@ public class VlcSmb  extends VlcSmbBrowseChunk {
                     }
                 }
             });
-            boolean started = media.parseAsync(
-                    IMedia.Parse.ParseNetwork | IMedia.Parse.DoInteract, 0);
+            int flags = smb ? IMedia.Parse.ParseNetwork | IMedia.Parse.DoInteract
+                            : IMedia.Parse.ParseLocal | IMedia.Parse.ParseNetwork;
+            boolean started = media.parseAsync(flags, 0);
             if (!started) return null;
             boolean done = false;
             try {
-                done = parsed.await(8000, TimeUnit.MILLISECONDS);
+                done = parsed.await(timeoutMs, TimeUnit.MILLISECONDS);
             } catch (InterruptedException ignored) {}
-            if (!done) return null;
+            if (!done) return new Parsed(new IMedia.Track[0], 0, true);
             int n = 0;
             try { n = media.getTrackCount(); } catch (Exception ignored) {}
+            java.util.List<IMedia.Track> list = new java.util.ArrayList<>();
             for (int i = 0; i < n; i++) {
                 try {
                     IMedia.Track t = media.getTrack(i);
-                    if (t != null && t.type == IMedia.Track.Type.Video) {
-                        IMedia.VideoTrack vt = (IMedia.VideoTrack) t;
-                        if (vt.width > 0 && vt.height > 0) {
-                            return new int[]{vt.width, vt.height};
-                        }
-                    }
+                    if (t != null) list.add(t);
                 } catch (Exception ignored) {}
             }
-            return null;
+            long dur = 0;
+            try { dur = media.getDuration(); } catch (Exception ignored) {}
+            return new Parsed(list.toArray(new IMedia.Track[0]), dur, false);
         } catch (Exception e) {
             return null;
         } finally {

@@ -442,6 +442,37 @@ public final class HostBridge implements ModuleHost {
         try { return p.player.getTime(); } catch (Exception e) { return -1; }
     }
 
+    @Override public void readMediaDetails(Context context, String uri, DetailsCallback callback) {
+        if (callback == null) return;
+        if (context == null || !permissions.contains(MediaDetailsReader.PERMISSION)) {
+            callback.onDetails(null, MediaDetailsReader.ERROR_CANT_READ);
+            return;
+        }
+        MediaDetailsReader.read(context, moduleId, uri, callback);
+    }
+
+    @Override public MediaDetails playerMediaDetails(Activity activity) {
+        if (!permissions.contains(MediaDetailsReader.PERMISSION)) return null;
+        PlayerActivity p = playerOf(activity);
+        if (p == null || p.player == null) return null;
+        try {
+            org.videolan.libvlc.interfaces.IMedia m = p.player.getMedia();
+            if (m == null) return null;
+            int n = m.getTrackCount();
+            org.videolan.libvlc.interfaces.IMedia.Track[] tracks =
+                    new org.videolan.libvlc.interfaces.IMedia.Track[n];
+            for (int i = 0; i < n; i++) tracks[i] = m.getTrack(i);
+            long len = p.player.getLength();
+            m.release();
+            String uri = p.playUri;
+            long size = uri != null && uri.startsWith("/") ? new java.io.File(uri).length() : 0;
+            return MediaDetailsReader.details(tracks, len, size,
+                    MediaDetailsReader.containerOf(PlayerEventHub.sanitize(uri)));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     @Override public boolean playerAddSubtitle(Activity activity, java.io.File file, boolean select) {
         PlayerActivity p = playerOf(activity);
         if (p == null || p.player == null || file == null) return false;
