@@ -39,6 +39,10 @@ final class PhoneDecoders {
         return !n.startsWith("omx.google.") && !n.startsWith("c2.android.");
     }
 
+    static int align(int v, int a) {
+        return a > 1 ? (v + a - 1) / a * a : v;
+    }
+
     private static HwCheck.Decoder wrap(final MediaCodecInfo info, final String type) {
         final boolean hw = isHardware(info);
         return new HwCheck.Decoder() {
@@ -48,7 +52,12 @@ final class PhoneDecoders {
             @Override public boolean supportsSize(int w, int h) {
                 MediaCodecInfo.VideoCapabilities v =
                         info.getCapabilitiesForType(type).getVideoCapabilities();
-                return v != null && (v.isSizeSupported(w, h) || v.isSizeSupported(h, w));
+                if (v == null) return false;
+                // libVLC gives display sizes (1920x803); decoders check
+                // aligned coded sizes, so round up to their alignment.
+                int aw = align(w, v.getWidthAlignment()), ah = align(h, v.getHeightAlignment());
+                return v.isSizeSupported(aw, ah) || v.isSizeSupported(
+                        align(h, v.getWidthAlignment()), align(w, v.getHeightAlignment()));
             }
 
             @Override public boolean hasProfile(int androidProfile) {

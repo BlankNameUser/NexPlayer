@@ -70,7 +70,7 @@ public final class MediaInfoModule implements NexModuleItemActions, NexModulePla
         ModuleHost.Track v = MediaFacts.firstVideo(d);
         String hw = v == null ? null : HwCheck.line(
                 HwCheck.verdict(decoderList(), v.codec, v.width, v.height, v.profile));
-        ui().show(sheet, name, MediaFacts.summary(d), hw, MediaFacts.sections(d));
+        ui().show(sheet, name, MediaFacts.summary(d, name), hw, MediaFacts.sections(d, name, true));
     }
 
     private void read(final Activity a, final String uri, final String name, final Object sheet) {

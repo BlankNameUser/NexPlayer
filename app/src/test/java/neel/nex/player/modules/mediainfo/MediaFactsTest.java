@@ -103,28 +103,28 @@ public class MediaFactsTest {
     @Test public void videoSummary() {
         ModuleHost.MediaDetails d = details("MKV", video("hevc", 2, 1920, 1080),
                 audio("eac3", "eng", 6, 48000, 640000));
-        assertEquals("1080p \u00b7 HEVC 10-bit \u00b7 5.1 E-AC-3", MediaFacts.summary(d));
-        MediaFacts.Section v = section(MediaFacts.sections(d), "Video");
+        assertEquals("1080p \u00b7 HEVC 10-bit \u00b7 5.1 E-AC-3", MediaFacts.summary(d, "Movie.mkv"));
+        MediaFacts.Section v = section(MediaFacts.sections(d, "Movie.mkv", true), "Video");
         assertEquals("HEVC Main 10 \u00b7 1920\u00d71080 \u00b7 23.976 fps", v.lines.get(0));
-        MediaFacts.Section f = section(MediaFacts.sections(d), "File");
+        MediaFacts.Section f = section(MediaFacts.sections(d, "Movie.mkv", true), "File");
         assertTrue(f.lines.contains("Format Matroska"));
         assertTrue(f.lines.contains("Size 4.2 GB"));
         assertTrue(f.lines.contains("Length 2:01:14"));
-        assertTrue(f.lines.contains("Bitrate 4.6 Mb/s"));
+        assertTrue(f.lines.contains("Bitrate " + MediaFacts.rate(4509715660L * 8000 / 7274000)));
         assertEquals("E-AC-3 \u00b7 5.1 \u00b7 48 kHz \u00b7 640 kb/s",
-                section(MediaFacts.sections(d), "Audio 1 \u00b7 eng").lines.get(0));
+                section(MediaFacts.sections(d, "Movie.mkv", true), "Audio 1 \u00b7 eng").lines.get(0));
     }
 
     @Test public void audioOnlySummary() {
         ModuleHost.MediaDetails d = details("FLAC", audio("flac", "", 2, 44100, 0));
-        assertEquals("FLAC \u00b7 Stereo \u00b7 44.1 kHz", MediaFacts.summary(d));
-        assertNull(section(MediaFacts.sections(d), "Video"));
+        assertEquals("FLAC \u00b7 Stereo \u00b7 44.1 kHz", MediaFacts.summary(d, "Movie.mkv"));
+        assertNull(section(MediaFacts.sections(d, "Movie.mkv", true), "Video"));
     }
 
     @Test public void audioTracksNumbered() {
         ModuleHost.MediaDetails d = details("MKV", video("h264", 100, 1280, 720),
                 audio("mp4a", "", 2, 48000, 0), audio("a52 ", "", 6, 48000, 0));
-        List<MediaFacts.Section> s = MediaFacts.sections(d);
+        List<MediaFacts.Section> s = MediaFacts.sections(d, "Movie.mkv", true);
         assertEquals("AAC \u00b7 Stereo \u00b7 48 kHz", section(s, "Audio 1").lines.get(0));
         assertEquals("AC-3 \u00b7 5.1 \u00b7 48 kHz", section(s, "Audio 2").lines.get(0));
         for (MediaFacts.Section x : s) for (String l : x.lines) {
@@ -137,15 +137,15 @@ public class MediaFactsTest {
         ModuleHost.MediaDetails d = details("MKV", video("h264", 100, 1280, 720),
                 sub("subt", "eng"), sub("ssa ", "hin"));
         assertEquals("eng (SRT), hin (ASS)",
-                section(MediaFacts.sections(d), "Subtitles").lines.get(0));
+                section(MediaFacts.sections(d, "Movie.mkv", true), "Subtitles").lines.get(0));
     }
 
     @Test public void copyTextHasNoPath() {
         ModuleHost.MediaDetails d = details("MKV", video("hevc", 2, 1920, 1080),
                 audio("eac3", "eng", 6, 48000, 640000));
-        String sum = MediaFacts.summary(d);
+        String sum = MediaFacts.summary(d, "Movie.mkv");
         String t = MediaFacts.copyText("Movie.mkv", sum, "\u2713 Hardware decoding on this phone",
-                MediaFacts.sections(d));
+                MediaFacts.sections(d, "Movie.mkv", true));
         assertTrue(t.startsWith("Movie.mkv\n" + sum + "\n"));
         assertTrue(t.contains("\nVIDEO\n"));
         assertTrue(t.contains("Hardware decoding"));
@@ -159,5 +159,62 @@ public class MediaFactsTest {
         assertFalse(MediaFacts.isMedia("c.pdf"));
         assertFalse(MediaFacts.isMedia("noext"));
         assertFalse(MediaFacts.isMedia(null));
+    }
+
+    static ModuleHost.MediaDetails sized(long size, long bitrate, ModuleHost.Track... t) {
+        return new ModuleHost.MediaDetails("MKV", 7274000, size, bitrate, Arrays.asList(t));
+    }
+
+    static ModuleHost.Track videoAt(int bitrate) {
+        return new ModuleHost.Track("video", "h264", "", "", 100, 0, bitrate,
+                1920, 1080, 25, 1, 1, 1, 0, 0, 0);
+    }
+
+    @Test public void resolutionBothSides() {
+        assertEquals("1080p", MediaFacts.resLabel(1440, 1080));
+        assertEquals("720p", MediaFacts.resLabel(960, 720));
+        assertEquals("2160p", MediaFacts.resLabel(2880, 2160));
+        assertEquals("1080p", MediaFacts.resLabel(1920, 800));
+        assertEquals("480p", MediaFacts.resLabel(640, 480));
+    }
+
+    @Test public void mpegNames() {
+        assertEquals("MPEG audio", MediaFacts.codecName("mpga", "a.ts"));
+        assertEquals("MP3", MediaFacts.codecName("mpga", "song.MP3"));
+        assertEquals("MPEG-1/2", MediaFacts.codecName("mpgv"));
+        assertEquals("PGS", MediaFacts.codecName("bdpg"));
+    }
+
+    @Test public void subtitleNoEmptyParens() {
+        ModuleHost.MediaDetails d = details("MKV", video("h264", 100, 1280, 720), sub("", "eng"));
+        assertEquals("eng", section(MediaFacts.sections(d, "a.mkv", true), "Subtitles").lines.get(0));
+    }
+
+    @Test public void bitrateFromSize() {
+        assertEquals(MediaFacts.rate(4509715660L * 8000 / 7274000),
+                MediaFacts.fileBitrate(sized(4509715660L, 128000, videoAt(0))));
+    }
+
+    @Test public void bitrateNotFromOneTrack() {
+        assertNull(MediaFacts.fileBitrate(sized(0, 128000, videoAt(0))));
+    }
+
+    @Test public void bitrateWhenAllVideoTracksReport() {
+        assertEquals("4.1 Mb/s", MediaFacts.fileBitrate(sized(0, 4128000, videoAt(4000000))));
+    }
+
+    @Test public void moreExtensions() {
+        assertTrue(MediaFacts.isMedia("x.rmvb"));
+        assertTrue(MediaFacts.isMedia("y.ape"));
+        assertTrue(MediaFacts.isMedia("z.divx"));
+    }
+
+    @Test public void detailsSectionsSkipSizeLength() {
+        ModuleHost.MediaDetails d = details("MKV", video("hevc", 2, 1920, 1080));
+        MediaFacts.Section f = section(MediaFacts.sections(d, "a.mkv", false), "File");
+        for (String l : f.lines) {
+            assertFalse(l, l.startsWith("Size ") || l.startsWith("Length "));
+        }
+        assertTrue(f.lines.contains("Format Matroska"));
     }
 }

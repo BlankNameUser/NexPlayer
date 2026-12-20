@@ -37,7 +37,8 @@ final class MediaFacts {
     static final Set<String> MEDIA_EXT = new HashSet<>(Arrays.asList(
             "mp4", "mkv", "avi", "mov", "webm", "m4v", "ts", "m2ts", "mts", "wmv", "flv",
             "3gp", "mpg", "mpeg", "vob", "ogv", "mp3", "m4a", "aac", "flac", "wav", "ogg",
-            "opus", "wma", "ac3", "eac3", "dts", "mka", "alac", "aiff"));
+            "opus", "wma", "ac3", "eac3", "dts", "mka", "alac", "aiff",
+            "rm", "rmvb", "asf", "divx", "f4v", "3gpp", "amr", "ape", "mpc", "oga", "aif", "mid"));
 
     private static void name(String name, String... codes) {
         for (String c : codes) NAMES.put(c, name);
@@ -49,7 +50,7 @@ final class MediaFacts {
         name("AV1", "av01");
         name("VP9", "vp90", "vp09");
         name("VP8", "vp80");
-        name("MPEG-2", "mpgv", "mp2v");
+        name("MPEG-1/2", "mpgv", "mp2v");
         name("MPEG-4", "mp4v");
         name("WMV9", "wmv3");
         name("VC-1", "wvc1");
@@ -61,14 +62,15 @@ final class MediaFacts {
         name("FLAC", "flac");
         name("Opus", "opus");
         name("Vorbis", "vorb");
-        name("MP3", "mpga", "mp3");
+        name("MPEG audio", "mpga");
+        name("MP3", "mp3");
         name("ALAC", "alac");
         name("PCM", "araw", "s16l", "s24l");
         name("SRT", "subt");
         name("ASS", "ssa", "ass");
         name("Timed text", "tx3g");
         name("VobSub", "spu", "dvds");
-        name("PGS", "pgs", "pgss");
+        name("PGS", "bdpg", "pgs", "pgss");
         name("WebVTT", "webv", "wvtt");
 
         MIMES.put("H.264", "video/avc");
@@ -76,7 +78,6 @@ final class MediaFacts {
         MIMES.put("AV1", "video/av01");
         MIMES.put("VP9", "video/x-vnd.on2.vp9");
         MIMES.put("VP8", "video/x-vnd.on2.vp8");
-        MIMES.put("MPEG-2", "video/mpeg2");
         MIMES.put("MPEG-4", "video/mp4v-es");
 
         FORMATS.put("MKV", "Matroska");
@@ -106,6 +107,14 @@ final class MediaFacts {
         return n != null ? n : k.toUpperCase(Locale.ROOT);
     }
 
+    /** Like codecName, but MPEG audio in a .mp3 file is called MP3. */
+    static String codecName(String code, String displayName) {
+        String n = codecName(code);
+        if ("MPEG audio".equals(n) && displayName != null
+                && displayName.toLowerCase(Locale.ROOT).endsWith(".mp3")) return "MP3";
+        return n;
+    }
+
     static String mime(String code) {
         return MIMES.get(codecName(code));
     }
@@ -128,12 +137,16 @@ final class MediaFacts {
                 "100", "High", "110", "High 10"});
     }
 
+    /** Whether libVLC gave a real profile: -1 is "none", and 0 is not a
+     *  real H.264 / HEVC profile (VP9 has a real profile 0). */
+    static boolean profileKnown(String code, int profile) {
+        if (profile < 0) return false;
+        return profile != 0 || "VP9".equals(codecName(code));
+    }
+
     private static int[] profileRow(String code, int profile) {
-        String n = codecName(code);
-        int[][] rows = PROFILES.get(n);
-        if (rows == null || profile < 0) return null;
-        // libVLC reports 0 as "unknown" for H.264 and HEVC; VP9 has a real profile 0
-        if (profile == 0 && !"VP9".equals(n)) return null;
+        int[][] rows = PROFILES.get(codecName(code));
+        if (rows == null || !profileKnown(code, profile)) return null;
         for (int[] r : rows) if (r[0] == profile) return r;
         return null;
     }
@@ -159,14 +172,19 @@ final class MediaFacts {
         return null;
     }
 
+    private static final int[][] TIERS = {{3840, 2160}, {2560, 1440}, {1920, 1080},
+            {1280, 720}, {854, 480}};
+    private static final String[] TIER_NAMES = {"2160p", "1440p", "1080p", "720p", "480p"};
+
+    /** A tier applies when the long side reaches its width OR the short
+     *  side its height: 1440x1080 (4:3 HD) is 1080p, 1920x800 too. */
     static String resLabel(int w, int h) {
-        int m = Math.max(w, h);
-        if (m >= 3840) return "2160p";
-        if (m >= 2560) return "1440p";
-        if (m >= 1920) return "1080p";
-        if (m >= 1280) return "720p";
-        if (m >= 854) return "480p";
-        return m > 0 ? "SD" : null;
+        int lng = Math.max(w, h), shrt = Math.min(w, h);
+        if (shrt <= 0) return null;
+        for (int i = 0; i < TIERS.length; i++) {
+            if (lng >= TIERS[i][0] || shrt >= TIERS[i][1]) return TIER_NAMES[i];
+        }
+        return "SD";
     }
 
     static String channels(int n) {
@@ -252,26 +270,42 @@ final class MediaFacts {
         return v.isEmpty() ? null : v.get(0);
     }
 
-    static String summary(ModuleHost.MediaDetails d) {
+    /** The file's bitrate: from size and length when both are known;
+     *  else the host's figure only when every video track reports its
+     *  own (a lone audio bitrate is not the file's); else none. */
+    static String fileBitrate(ModuleHost.MediaDetails d) {
+        if (d.sizeBytes > 0 && d.durationMs > 0) return rate(d.sizeBytes * 8000 / d.durationMs);
+        List<ModuleHost.Track> v = of(d, "video");
+        if (v.isEmpty() || d.bitrate <= 0) return null;
+        for (ModuleHost.Track t : v) if (t.bitrate <= 0) return null;
+        return rate(d.bitrate);
+    }
+
+    static String summary(ModuleHost.MediaDetails d, String name) {
         ModuleHost.Track v = firstVideo(d);
         List<ModuleHost.Track> a = of(d, "audio");
         ModuleHost.Track a0 = a.isEmpty() ? null : a.get(0);
         if (v != null) {
             return join(resLabel(v.width, v.height),
                     spaced(codecName(v.codec), bitDepth(v.codec, v.profile)),
-                    a0 == null ? null : spaced(channels(a0.channels), codecName(a0.codec)));
+                    a0 == null ? null : spaced(channels(a0.channels), codecName(a0.codec, name)));
         }
-        if (a0 != null) return join(codecName(a0.codec), channels(a0.channels), kHz(a0.sampleRate));
+        if (a0 != null) {
+            return join(codecName(a0.codec, name), channels(a0.channels), kHz(a0.sampleRate));
+        }
         return "";
     }
 
-    static List<Section> sections(ModuleHost.MediaDetails d) {
+    /** @param sizeAndLength false in Details, which already shows them */
+    static List<Section> sections(ModuleHost.MediaDetails d, String name, boolean sizeAndLength) {
         List<Section> out = new ArrayList<>();
         List<String> file = new ArrayList<>();
         addLabelled(file, "Format", format(d.container));
-        addLabelled(file, "Size", size(d.sizeBytes));
-        addLabelled(file, "Length", clock(d.durationMs));
-        addLabelled(file, "Bitrate", rate(d.bitrate));
+        if (sizeAndLength) {
+            addLabelled(file, "Size", size(d.sizeBytes));
+            addLabelled(file, "Length", clock(d.durationMs));
+        }
+        addLabelled(file, "Bitrate", fileBitrate(d));
         add(out, "File", file);
 
         List<ModuleHost.Track> vids = of(d, "video");
@@ -289,14 +323,16 @@ final class MediaFacts {
         for (int i = 0; i < auds.size(); i++) {
             ModuleHost.Track a = auds.get(i);
             String title = join("Audio " + (i + 1), a.language);
-            add(out, title, Collections.singletonList(join(codecName(a.codec),
+            add(out, title, Collections.singletonList(join(codecName(a.codec, name),
                     channels(a.channels), kHz(a.sampleRate), rate(a.bitrate), a.description)));
         }
 
         List<String> subs = new ArrayList<>();
         for (ModuleHost.Track s : of(d, "subtitle")) {
             String lang = s.language.trim().isEmpty() ? s.description.trim() : s.language.trim();
-            subs.add(lang.isEmpty() ? codecName(s.codec) : lang + " (" + codecName(s.codec) + ")");
+            String c = codecName(s.codec);
+            if (lang.isEmpty()) subs.add(c);
+            else subs.add(c.isEmpty() ? lang : lang + " (" + c + ")");
         }
         if (!subs.isEmpty()) add(out, "Subtitles", Collections.singletonList(String.join(", ", subs)));
         return out;

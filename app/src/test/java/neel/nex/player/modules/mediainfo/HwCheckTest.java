@@ -48,7 +48,7 @@ public class HwCheckTest {
     }
 
     @Test public void unknownProfileSizeOnly() {
-        assertEquals(HwCheck.Verdict.HARDWARE, HwCheck.verdict(
+        assertEquals(HwCheck.Verdict.HARDWARE_SIZE_ONLY, HwCheck.verdict(
                 Collections.singletonList(dec("video/hevc", true, 3840, 2160)),
                 "hevc", 1920, 1080, -1));
     }
@@ -66,6 +66,20 @@ public class HwCheckTest {
         assertEquals("\u2713 Hardware decoding on this phone", HwCheck.line(HwCheck.Verdict.HARDWARE));
         assertEquals("Software decoding: high resolutions may stutter",
                 HwCheck.line(HwCheck.Verdict.SOFTWARE));
+        assertEquals("Hardware decoder for this codec and size",
+                HwCheck.line(HwCheck.Verdict.HARDWARE_SIZE_ONLY));
         assertNull(HwCheck.line(HwCheck.Verdict.UNKNOWN));
+    }
+
+    @Test public void unlistedProfileUnknown() {
+        List<HwCheck.Decoder> l = Arrays.asList(dec("video/hevc", true, 3840, 2160, 1, 2),
+                dec("video/avc", true, 3840, 2160, 1, 2, 8));
+        assertEquals(HwCheck.Verdict.UNKNOWN, HwCheck.verdict(l, "hevc", 1920, 1080, 4));
+        assertEquals(HwCheck.Verdict.UNKNOWN, HwCheck.verdict(l, "h264", 1920, 1080, 122));
+    }
+
+    @Test public void emptyListUnknown() {
+        assertEquals(HwCheck.Verdict.UNKNOWN, HwCheck.verdict(
+                Collections.<HwCheck.Decoder>emptyList(), "hevc", 1920, 1080, 2));
     }
 }
