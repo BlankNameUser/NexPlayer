@@ -240,6 +240,32 @@ nxpack fails a package whose dex uses 5.1 types/calls without it.
   is inside files/updates/ (canonical path) AND is this app's
   package signed with this app's key (SecUtil.verifyUpdateApk). No
   other APK can be installed through the contract.
+- 5.2 item actions (NexModuleItemActions, permission "item-actions"
+  required): rows in the file/folder ⋮ menu (local, USB and SMB),
+  each with its own signed PNG icon (generic module icon if missing
+  or bad) and its own manifest feature; files/folders flags; id
+  [a-z0-9_-]{1,32}; after the host's rows, before Details. The
+  module gets a local path or a login-free smb:// URI
+  (ItemActionSlots). Legacy itemMenuLabel rows (local only, lock
+  icon, a File) now show for every module that has one.
+- 5.2 file details (permission "media-info" required):
+  readMediaDetails(context, uri, callback) for a local absolute path
+  (no "..") or a login-free smb:// URI of a host NexPlayer knows
+  (saved login or found on the network); the host adds the login.
+  libVLC parse off the main thread, 10 s timeout, one read per
+  module (a newer call drops the older callback). Result is plain
+  data (MediaDetails/Track), no HDR field. playerMediaDetails(player)
+  reads the playing media, no new parse.
+- 5.2 position alarm (permission "player-events"): playerNotifyAt(
+  player, posMs, alarm) fires once when playback reaches posMs going
+  forward (20 ms ticker, only while an alarm is armed and playing);
+  a seek jump never fires it; one alarm per module; cleared at the
+  end of the file, on a new file and on destroy (PositionAlarms).
+- 5.2 playback calls (permission "player-controls"): playerPause,
+  playerPlay (through the player's own play button path),
+  playerIsPlaying, playerStepFrame(player, +1/-1): pause, then a
+  precise seek of one frame (frame rate of the video track, 1/25 s
+  if unknown), parked 250 ms before the end (FrameStep).
 - Folder listings (NexModuleBrowser, permission "listing"
   required): hide or badge entries of folder listings (not share/
   server lists), login-free URIs, can't add entries, badges <= 12

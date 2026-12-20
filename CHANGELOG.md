@@ -1,5 +1,16 @@
 # NexPlayer changelog (phone)
 
+## 5.2.0 — unreleased (versionCode 78)
+
+### Added
+- Modules can add rows, each with its own icon, to the ⋮ menu of files and folders, including SMB.
+- Modules can read a file's details (tracks, codecs, resolution, bitrate) with permission `media-info`.
+- Modules can ask to be told when playback reaches a point (for exact loops).
+- Modules can pause, play and step one frame forward or back.
+
+### Modified
+- Every module's ⋮ menu entry now shows, not only the first one.
+
 ## 5.1.0 — 19 Dec 2026 (versionCode 77)
 
 APK: `nexplayer-v5.1.0-release.apk` — 45,592,182 bytes,

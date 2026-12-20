@@ -55,9 +55,9 @@ android {
         // player controls/events, listing hook, settings page) and the
         // signature-v2 verifier. Modules using them declare
         // "minHost": 77, so 5.0.x refuses them with a clear message.
-        versionCode 77
+        versionCode 78
         // Phone test of the Updates module: -PtestVersionName=5.0.0
-        versionName project.findProperty('testVersionName') ?: '5.1.0'
+        versionName project.findProperty('testVersionName') ?: '5.2.0'
         // libVLC AAR ships native libs for arm64-v8a, armeabi-v7a, x86, x86_64.
         // Ship only the two ARM ABIs to keep the APK lean on phones/TVs.
         ndk {

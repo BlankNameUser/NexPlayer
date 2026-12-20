@@ -32,6 +32,7 @@ public class ContractKeepRulesTest {
         assertKept(r, "NexModuleBrowser");
         assertKept(r, "NexModuleSettings");
         assertKept(r, "NexModuleTrackActions");
+        assertKept(r, "NexModuleItemActions");
     }
 
     @Test public void nestedContractClassesAreKept() throws Exception {
@@ -42,5 +43,6 @@ public class ContractKeepRulesTest {
         assertTrue(r.contains("-keep public interface neel.nex.player.modules.host.ModuleHost$* { *; }"));
         assertTrue(r.contains("-keep public class neel.nex.player.modules.host.NexModulePlayerControls$* { *; }"));
         assertTrue(r.contains("-keep public class neel.nex.player.modules.host.NexModuleTrackActions$* { *; }"));
+        assertTrue(r.contains("-keep public class neel.nex.player.modules.host.NexModuleItemActions$* { *; }"));
     }
 }
