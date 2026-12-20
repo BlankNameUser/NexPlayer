@@ -530,4 +530,20 @@ public interface ModuleHost {
      *  new file starts. To loop, seek inside the callback and set it
      *  again. False outside the player or without the permission. */
     boolean playerNotifyAt(Activity player, long posMs, PositionAlarm alarm);
+
+    /** 5.2: pause / resume through the player's own play button path
+     *  (icon, media session and resume point stay right). Need
+     *  "player-controls"; false outside the player. Already paused /
+     *  playing is a success that does nothing. */
+    boolean playerPause(Activity player);
+    boolean playerPlay(Activity player);
+    /** 5.2: needs "player-controls"; false outside the player. */
+    boolean playerIsPlaying(Activity player);
+    /** 5.2: pause and show the next (+1) or previous (-1) frame: a
+     *  precise seek of one frame duration from the video's frame rate
+     *  (1/25 s if unknown), clamped to the file. Can take a moment on
+     *  files with few keyframes. Needs "player-controls". Returns the
+     *  new position, or -1 (outside the player, no permission, or a
+     *  direction other than +1/-1). */
+    long playerStepFrame(Activity player, int direction);
 }

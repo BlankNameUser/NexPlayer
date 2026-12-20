@@ -482,6 +482,57 @@ public final class HostBridge implements ModuleHost {
         return true;
     }
 
+    /** Player for the playback calls: needs "player-controls". */
+    private PlayerActivity controlledPlayer(Activity activity) {
+        if (!permissions.contains("player-controls")) return null;
+        PlayerActivity p = playerOf(activity);
+        return p == null || p.player == null ? null : p;
+    }
+
+    private static boolean playing(PlayerActivity p) {
+        try { return p.player.isPlaying(); } catch (Exception e) { return false; }
+    }
+
+    @Override public boolean playerPause(Activity activity) {
+        PlayerActivity p = controlledPlayer(activity);
+        if (p == null) return false;
+        if (playing(p)) p.togglePlayPause();
+        return true;
+    }
+
+    @Override public boolean playerPlay(Activity activity) {
+        PlayerActivity p = controlledPlayer(activity);
+        if (p == null) return false;
+        if (!playing(p)) p.togglePlayPause();
+        return true;
+    }
+
+    @Override public boolean playerIsPlaying(Activity activity) {
+        PlayerActivity p = controlledPlayer(activity);
+        return p != null && playing(p);
+    }
+
+    @Override public long playerStepFrame(Activity activity, int direction) {
+        if (direction != 1 && direction != -1) return -1;
+        PlayerActivity p = controlledPlayer(activity);
+        if (p == null) return -1;
+        if (playing(p)) p.togglePlayPause();
+        long frame = FrameStep.FALLBACK_FRAME_MS;
+        try {
+            org.videolan.libvlc.interfaces.IMedia.VideoTrack vt = p.player.getCurrentVideoTrack();
+            if (vt != null) frame = FrameStep.frameMs(vt.frameRateNum, vt.frameRateDen);
+        } catch (Exception ignored) {}
+        long pos, len;
+        try { pos = p.player.getTime(); len = p.player.getLength(); }
+        catch (Exception e) { return -1; }
+        // getTime lags a paused seek: step from the last paused target,
+        // like the player's own seekBy, so quick repeated steps add up.
+        if (p.pausedSeekTarget >= 0) pos = p.pausedSeekTarget;
+        long t = p.clampPausedTarget(FrameStep.target(pos, direction, frame, len));
+        p.requestSeek(t, true);
+        return t;
+    }
+
     @Override public boolean playerAddSubtitle(Activity activity, java.io.File file, boolean select) {
         PlayerActivity p = playerOf(activity);
         if (p == null || p.player == null || file == null) return false;
