@@ -106,4 +106,26 @@ public class AbRepeatGuardTest {
         for (String a : new String[]{"ab.png", "prev_frame.png", "next_frame.png"})
             assertTrue(a, art.contains(a));
     }
+
+    /** The player draws tool icons at 24dp (72-96 px on phones): ship
+     *  96 px, antialiased, so they are never stretched. */
+    @Test public void toolIconsSharp() throws Exception {
+        String art = read(repoFile("modules-src/abrepeat/make_art.py"));
+        assertTrue(art.contains("TOOL_PX = 96"));
+        assertTrue(art.contains("SUPERSAMPLE = 4"));
+    }
+
+    /** The module screen follows the app theme: colours come from the
+     *  host palette, never hard-coded (AbUi's no-palette fallback aside). */
+    @Test public void screenUsesPalette() throws Exception {
+        String screen = read(new File(srcDir(), "AbScreen.java"));
+        assertTrue(screen.contains("host.palette("));
+        assertTrue("no colour literals in AbScreen", !screen.matches("(?s).*0x[0-9A-Fa-f]{8}.*"));
+        assertTrue(read(new File(srcDir(), "AbRepeatModule.java")).contains("AbScreen.create("));
+    }
+
+    @Test public void statusText() {
+        assertEquals("On", AbScreen.status(true));
+        assertEquals("Off", AbScreen.status(false));
+    }
 }

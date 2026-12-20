@@ -1,8 +1,10 @@
 """Draws A-B Repeat's package artwork into <output-dir>: icon.png (192x192)
 and banner.png (960x360), a white repeat loop on the module accent, plus
-48x48 white-on-transparent tool icons for the player: assets/ab.png (the
+96x96 white-on-transparent tool icons for the player (drawn at 24dp,
+72-96 px on phones, so they are never stretched): assets/ab.png (the
 loop), assets/prev_frame.png (bar + left triangle) and
-assets/next_frame.png (right triangle + bar). Stdlib only.
+assets/next_frame.png (right triangle + bar). Every pixel is sampled
+SUPERSAMPLE x SUPERSAMPLE times for smooth edges. Stdlib only.
 Usage: python -I make_art.py <output-dir>"""
 import math
 import os
@@ -12,6 +14,8 @@ import zlib
 
 ACCENT = (0xE0, 0x70, 0x3A)
 WHITE = (255, 255, 255)
+TOOL_PX = 96
+SUPERSAMPLE = 4
 
 
 def png(w, h, rows, alpha):
@@ -68,13 +72,26 @@ def in_prev(x, y):
     return in_next(-x, y)
 
 
+def coverage(shape, px, py, cx, cy, r):
+    """Fraction of the pixel (px, py) inside the shape, 0.0-1.0."""
+    n = SUPERSAMPLE
+    hits = 0
+    for sy in range(n):
+        for sx in range(n):
+            x = (px + (sx + 0.5) / n - cx) / r
+            y = (py + (sy + 0.5) / n - cy) / r
+            if shape(x, y):
+                hits += 1
+    return hits / (n * n)
+
+
 def solid(w, h, cx, cy, r, shape):
     rows = []
     for py in range(h):
         row = []
         for px in range(w):
-            on = shape((px + 0.5 - cx) / r, (py + 0.5 - cy) / r)
-            row += list(WHITE if on else ACCENT)
+            c = coverage(shape, px, py, cx, cy, r)
+            row += [round(ACCENT[i] + (WHITE[i] - ACCENT[i]) * c) for i in range(3)]
         rows.append(row)
     return png(w, h, rows, False)
 
@@ -85,8 +102,7 @@ def transparent(n, shape):
     for py in range(n):
         row = []
         for px in range(n):
-            on = shape((px + 0.5 - n / 2) / r, (py + 0.5 - n / 2) / r)
-            row += [255, 255, 255, 255] if on else [0, 0, 0, 0]
+            row += [255, 255, 255, round(255 * coverage(shape, px, py, n / 2, n / 2, r))]
         rows.append(row)
     return png(n, n, rows, True)
 
@@ -97,9 +113,9 @@ def main():
     files = {
         "icon.png": solid(192, 192, 96, 96, 70, in_loop),
         "banner.png": solid(960, 360, 480, 180, 130, in_loop),
-        os.path.join("assets", "ab.png"): transparent(48, in_loop),
-        os.path.join("assets", "prev_frame.png"): transparent(48, in_prev),
-        os.path.join("assets", "next_frame.png"): transparent(48, in_next),
+        os.path.join("assets", "ab.png"): transparent(TOOL_PX, in_loop),
+        os.path.join("assets", "prev_frame.png"): transparent(TOOL_PX, in_prev),
+        os.path.join("assets", "next_frame.png"): transparent(TOOL_PX, in_next),
     }
     for name, data in files.items():
         with open(os.path.join(out, name), "wb") as f:

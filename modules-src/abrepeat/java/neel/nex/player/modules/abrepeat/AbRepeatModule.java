@@ -2,12 +2,8 @@ package neel.nex.player.modules.abrepeat;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
+import android.widget.FrameLayout;
 
 import java.io.File;
 import java.lang.ref.WeakReference;
@@ -35,6 +31,7 @@ public final class AbRepeatModule implements NexModulePlayerControls,
     private final AbLoop loop = new AbLoop();
     private WeakReference<Activity> player = new WeakReference<>(null);
     private int settling;
+    private WeakReference<FrameLayout> screen = new WeakReference<>(null);
 
     /** At B: back to A and wait for B again (only while looping). */
     private final ModuleHost.PositionAlarm alarm = (p, posMs) -> backToA(p);
@@ -42,6 +39,7 @@ public final class AbRepeatModule implements NexModulePlayerControls,
     @Override public void onLoad(ModuleHost h) {
         host = h;
         h.registerPlayerEvents(this);
+        h.registerFeatureEvents((id, on) -> refreshScreen());
     }
 
     private void backToA(Activity p) {
@@ -117,48 +115,21 @@ public final class AbRepeatModule implements NexModulePlayerControls,
         settling = 0;
     }
 
-    // ---- module screen: a short how-to ----
+    // ---- module screen ----
     @Override public View createScreen(Activity a) {
-        ModuleHost.Palette p = host.palette(a);
-        float d = a.getResources().getDisplayMetrics().density;
-        int pad = (int) (16 * d);
-
-        LinearLayout col = new LinearLayout(a);
-        col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(pad, pad, pad, pad);
-        col.setBackgroundColor(p.background);
-
-        TextView head = new TextView(a);
-        head.setText("A-B Repeat");
-        head.setTextSize(20);
-        head.setTypeface(Typeface.DEFAULT_BOLD);
-        head.setTextColor(p.text);
-        col.addView(head);
-
-        String[] lines = {
-                "In the player, tap A-B once to set A and again to set B: the part "
-                        + "between them repeats. Tap a third time to stop.",
-                "Seeking or -10 / +10 inside the loop keeps it; jumping past B goes "
-                        + "back to A.",
-                "Frame step: turn on Frame step buttons in Modules, then use the two "
-                        + "buttons to pause and move one frame."
-        };
-        for (String s : lines) {
-            TextView t = new TextView(a);
-            t.setText(s);
-            t.setTextColor(p.secondary);
-            t.setPadding(0, pad / 2, 0, 0);
-            col.addView(t);
-        }
-
-        ScrollView scroll = new ScrollView(a);
-        scroll.setBackgroundColor(p.background);
-        scroll.addView(col, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return scroll;
+        FrameLayout v = AbScreen.create(a, host);
+        screen = new WeakReference<>(v);
+        return v;
     }
 
-    @Override public void onScreenResume() {}
+    /** Rebuild the screen so its On/Off badges match the switches. */
+    private void refreshScreen() {
+        FrameLayout v = screen.get();
+        if (v == null || !(v.getContext() instanceof Activity)) return;
+        v.post(() -> AbScreen.fill((Activity) v.getContext(), host, v));
+    }
+
+    @Override public void onScreenResume() { refreshScreen(); }
     @Override public void onScreenPause() {}
     @Override public boolean onBackPressed() { return false; }
     @Override public void onActivityResult(int requestCode, int resultCode, Intent data) {}
