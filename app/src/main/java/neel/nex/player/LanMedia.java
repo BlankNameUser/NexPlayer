@@ -237,6 +237,17 @@ final class LanMedia {
         }
     }
 
+    private static final ModuleHost.LanDiscoveryListener NO_LISTENER =
+            new ModuleHost.LanDiscoveryListener() {
+                @Override public void onServerFound(ModuleHost.LanServer s) {}
+                @Override public void onServerLost(String id) {}
+            };
+
+    /** A host-owned handle on the shared discoverer (main thread). */
+    private static Handle holdDiscovery(Context c) {
+        return (Handle) startDiscovery(c, "host:lan-list", NO_LISTENER);
+    }
+
     private static synchronized void release(Handle h) {
         HANDLES.remove(h);
         if (HANDLES.isEmpty()) stopDiscoverer();
@@ -266,9 +277,15 @@ final class LanMedia {
      *  main thread. Callers check {@link #listable} first. */
     static void list(final Context c, final String uri, final ModuleHost.LanListCallback cb) {
         final Handler main = new Handler(Looper.getMainLooper());
+        // 5.3 phone test: a listing that had to start UPnP from scratch
+        // failed ("No response from browse() action"); opening a server
+        // leaves Network, which stops the search. Keep the shared
+        // discoverer (and libupnp) up until this listing answers.
+        final Handle hold = holdDiscovery(c);
         Thread t = new Thread(() -> {
             List<ModuleHost.LanEntry> out = listBlocking(c, uri);
             main.post(() -> {
+                release(hold);
                 try {
                     if (out == null) cb.onList(null, ERROR_REACH);
                     else cb.onList(out, null);

@@ -115,4 +115,19 @@ public class LanMediaTest {
         assertNull(got[0]);
         assertEquals("Can't reach this server", got[1]);
     }
+
+    /** On the phone a folder listing failed ("No response from
+     *  browse() action") whenever it had to start UPnP from scratch:
+     *  opening a server leaves Network, which stops the search. The
+     *  listing keeps the shared discoverer up until it answers. */
+    @Test public void listingHoldsUpnpUntilAnswered() throws Exception {
+        String s = NetworkRowsGuardTest.src("LanMedia.java");
+        int a = s.indexOf("static void list(");
+        int b = s.indexOf("private static List<ModuleHost.LanEntry> listBlocking");
+        String list = s.substring(a, b);
+        int hold = list.indexOf("holdDiscovery(");
+        int thread = list.indexOf("new Thread(");
+        assertTrue("hold taken before the listing starts", hold >= 0 && hold < thread);
+        assertTrue("hold released after the answer", list.indexOf("release(hold)") > thread);
+    }
 }
