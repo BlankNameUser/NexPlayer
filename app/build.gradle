@@ -27,7 +27,8 @@ android {
                              '../modules-src/subtitles/java',
                              '../modules-src/updates/java',
                              '../modules-src/skipintro/java',
-                             '../modules-src/abrepeat/java', '../modules-src/mediainfo/java']
+                             '../modules-src/abrepeat/java', '../modules-src/mediainfo/java',
+                             '../modules-src/dlna/java']
         }
     }
 
