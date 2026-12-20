@@ -222,11 +222,21 @@ abstract class SmbUriChunk extends SmbFilesChunk {
      * (%29); with proper encoding the password reaches the server
      * exactly as typed. Any userinfo already present is stripped
      * first, so this can never double-embed. The password is never
-     * trimmed, split or altered — only percent-encoded. */
+     * trimmed, split or altered — only percent-encoded.
+     *
+     * 5.2.1: a username containing '@' (a Microsoft account email,
+     * user@domain on a NAS) is NOT embedded. libsmb2 splits the
+     * decoded userinfo at the first '@' and takes the rest as the
+     * server ("Invalid address ... Can not resolv"), so such logins
+     * could never play. With no userinfo in the URI, VLC's credential
+     * lookup falls back to --smb-user/--smb-pwd, which the players
+     * always pass (and VlcSmb.parseTracks answers the login dialog).
+     * Every other username keeps the v9 embedding unchanged. */
     public static String playUri(String smbUri, String user, String pass) {
         if (smbUri == null) return smbUri;
         String clean = stripCredentials(smbUri);
         if (user == null || user.isEmpty()) return clean;
+        if (user.indexOf('@') >= 0) return clean;
         if (!clean.startsWith("smb://")) return clean;
         return "smb://" + encodeUserinfo(user) + ":" + encodeUserinfo(pass == null ? "" : pass)
                 + "@" + clean.substring("smb://".length());
