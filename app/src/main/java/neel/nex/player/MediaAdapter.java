@@ -399,7 +399,9 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
             }
             // 🎬 placeholder (set by setFrame) until a real frame
             // lands; the loader hides it then, badges untouched.
-            thumbs.load(item, h.thumb, smbUser, smbPass, new Runnable() {
+            // 5.3: no frame for a module item (DLNA): reading it would
+            // be Java-side HTTP; the 🎬 tile from setFrame stays.
+            if (item.sourceModuleId == null) thumbs.load(item, h.thumb, smbUser, smbPass, new Runnable() {
                 @Override public void run() {
                     String r = thumbs.resolutionFor(item.uri);
                     if (r != null && item.uri.equals(h.thumb.getTag())) {

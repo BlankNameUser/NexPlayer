@@ -36,7 +36,7 @@ final class ItemSource {
         // 5.1: switched-on NexModuleBrowser modules may hide entries
         // or label them (privacy, metadata, duplicates). Share and
         // server lists are host navigation, not folder content.
-        if (!showingShares) all = applyModules(all);
+        if (!showingShares && mode != BrowserActivity.MODE_MODULE) all = applyModules(all);
         // 4.1 Phase 4: the Copy/Move picker lists folders only
         // (design §4.13) — a file can't be a destination.
         if (!pickMode) return all;
@@ -64,6 +64,14 @@ final class ItemSource {
                                     boolean pickUsbList, boolean showingShares,
                                     List<MediaItem> moduleRows) {
         List<MediaItem> out = new ArrayList<>();
+        // 5.3: a network-source module's folder (DLNA): the module
+        // lists it through the host's LAN calls; nothing SMB here.
+        if (mode == BrowserActivity.MODE_MODULE) {
+            out.addAll(NetworkSourceSlots.listBlocking(activity, activity.sourceModuleId,
+                    currentUri, LanMedia.LIST_TIMEOUT_MS + 1000));
+            sortItems(out, clampSort(new Prefs(activity).folderSort()));
+            return out;
+        }
         // v2.4-phone: pick-mode root — the three storages a copy
         // can go to (Internal / Local Network / USB, only when a
         // drive is attached). Shown instead of a real listing.

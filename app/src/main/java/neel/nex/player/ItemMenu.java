@@ -81,6 +81,12 @@ final class ItemMenu {
             d.show();
             return;
         }
+        // 5.3: a module's folder (DLNA) is read-only: Details only.
+        if (a.mode == BrowserActivity.MODE_MODULE) {
+            add(d, list, R.drawable.ic_info, a.getString(R.string.menu_details), false, () -> details(item));
+            d.show();
+            return;
+        }
         boolean video = !item.isDirectory && item.isVideo();
         if (item.isDirectory) {
             add(d, list, R.drawable.ic_folder, a.getString(R.string.menu_open), false, () -> a.playback.onItemClick(item));
@@ -330,6 +336,8 @@ final class ItemMenu {
         i.putExtra(DetailsActivity.EXTRA_RES, a.thumbs.resolutionFor(item.uri));
         i.putExtra(DetailsActivity.EXTRA_SMB_USER, a.smbUser);
         i.putExtra(DetailsActivity.EXTRA_SMB_PASS, a.smbPass);
+        i.putExtra(DetailsActivity.EXTRA_KIND, item.kind);
+        i.putExtra(DetailsActivity.EXTRA_SOURCE_MODULE, item.sourceModuleId);
         a.startActivityForResult(i, DetailsActivity.REQ_DETAILS);
     }
 

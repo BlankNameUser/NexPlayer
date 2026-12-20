@@ -35,7 +35,9 @@ public class DetailsActivity extends ThemedActivity {
     static final int REQ_DETAILS = 7301;
     static final String EXTRA_NAME = "name", EXTRA_URI = "uri", EXTRA_IS_DIR = "is_dir",
             EXTRA_IS_SMB = "is_smb", EXTRA_SIZE = "size", EXTRA_RES = "res",
-            EXTRA_SMB_USER = "smb_user", EXTRA_SMB_PASS = "smb_pass";
+            EXTRA_SMB_USER = "smb_user", EXTRA_SMB_PASS = "smb_pass",
+            /* 5.3: a network-source module's item (DLNA) */
+            EXTRA_KIND = "kind", EXTRA_SOURCE_MODULE = "source_module";
     /** Result extra: the uri the caller should play / open. */
     static final String RESULT_PLAY = "play_uri";
 
@@ -60,6 +62,12 @@ public class DetailsActivity extends ThemedActivity {
                 in.getBooleanExtra(EXTRA_IS_DIR, false), in.getBooleanExtra(EXTRA_IS_SMB, false),
                 in.getLongExtra(EXTRA_SIZE, 0));
         if (item.uri == null || item.name == null) { finish(); return; }
+        item.kind = in.getStringExtra(EXTRA_KIND);
+        item.sourceModuleId = in.getStringExtra(EXTRA_SOURCE_MODULE);
+        // 5.3: a module item (DLNA) shows what the listing gave: name,
+        // type, size and length when known. No frame, no file facts,
+        // no module part — those would read the file over HTTP.
+        final boolean fromModule = item.sourceModuleId != null;
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
         info = findViewById(R.id.detailsInfo);
         HistoryStore history = new HistoryStore(this);
@@ -84,7 +92,7 @@ public class DetailsActivity extends ThemedActivity {
             // The loader also calls back with the emoji still visible
             // when only the resolution is known — keep the soft look
             // then, no frame is showing.
-            new ThumbnailLoader(this).load(item, thumb,
+            if (!fromModule) new ThumbnailLoader(this).load(item, thumb,
                     in.getStringExtra(EXTRA_SMB_USER), in.getStringExtra(EXTRA_SMB_PASS),
                     () -> {
                         if (emoji.getVisibility() == View.VISIBLE) return;
@@ -175,6 +183,7 @@ public class DetailsActivity extends ThemedActivity {
                         res != null ? res : getString(R.string.details_unknown));
             }
         }
+        if (fromModule) return;
         modifiedValue = row(R.string.details_modified, "…");
         String remembered = rememberedTracks(item.uri);
         if (remembered != null) row(R.string.details_remembered, remembered);

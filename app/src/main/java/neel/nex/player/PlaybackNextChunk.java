@@ -26,7 +26,12 @@ abstract class PlaybackNextChunk extends PlaybackClickChunk {
         List<MediaItem> videos = new ArrayList<>();
         for (MediaItem it : items) {
             if (it.isDirectory || !it.isVideo() || it.uri == null) continue;
-            if (parentKey(it.uri).equals(parent)) videos.add(it);
+            // 5.3: a module listing (DLNA) is one folder whatever its
+            // links look like (Windows puts each file under its own id).
+            boolean sameFolder = item.sourceModuleId != null
+                    ? item.sourceModuleId.equals(it.sourceModuleId)
+                    : parentKey(it.uri).equals(parent);
+            if (sameFolder) videos.add(it);
         }
         java.util.Collections.sort(videos, new java.util.Comparator<MediaItem>() {
             @Override public int compare(MediaItem a, MediaItem b) {
@@ -104,6 +109,12 @@ abstract class PlaybackNextChunk extends PlaybackClickChunk {
     /** 4.1: "Severance · 1080p" — the folder name, plus the
      *  resolution once the thumbnail has been read. */
     protected String subLineFor(MediaItem item) {
+        // 5.3: a module item's link folder is a server id, not a name:
+        // the player's sub line is the folder being browsed.
+        if (item.sourceModuleId != null) {
+            CharSequence t = ((android.widget.TextView) activity.findViewById(R.id.tvTitle)).getText();
+            return t == null ? "" : t.toString();
+        }
         String folder = "";
         String parent = FileOps.parentOf(item);
         String p = parent.endsWith("/") ? parent.substring(0, parent.length() - 1) : parent;

@@ -100,8 +100,8 @@ abstract class BrowserAutoplayChunk extends BrowserPickChunk {
                 String diag;
                 try {
                     items = itemSource.loadItems(fMode, fUri, fUser, fPass, fPick, fPickRoot, fPickUsb, fShares, fModuleRows);
-                    err = smb.lastError();
-                    diag = smb.lastDiagnostics();
+                    err = fMode == MODE_MODULE ? NetworkSourceSlots.lastError : smb.lastError();
+                    diag = fMode == MODE_MODULE ? null : smb.lastDiagnostics();
                 } catch (Throwable t) {
                     items = new ArrayList<>();
                     err = getString(R.string.browser_listing_failed);
@@ -174,6 +174,10 @@ abstract class BrowserAutoplayChunk extends BrowserPickChunk {
                                 // v13: SHORT error on screen; the full
                                 // diagnostics wall lives behind Details.
                                 showListingError(fErr, fDiag, mode == MODE_SMB);
+                                // 5.3: a module folder offers Try again.
+                                if (mode == MODE_MODULE && btnSignIn != null) {
+                                    btnSignIn.setVisibility(View.VISIBLE);
+                                }
                                 // v11 fix 1: a failed SMB listing that needs
                                 // credentials gets an explicit "Sign in"
                                 // button (the diagnostics for a manual

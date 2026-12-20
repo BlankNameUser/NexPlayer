@@ -24,6 +24,7 @@ class SelectionManager  extends SelectionBatchDeleteChunk {
         if (item == null || item.uri == null) return false;
         if (item.uri.startsWith("nexplayer://")) return false;
         if (activity.mode == BrowserActivity.MODE_LOCAL) return false; // server list + shares list
+        if (activity.mode == BrowserActivity.MODE_MODULE) return false; // 5.3: read-only DLNA
         if (activity.mode == BrowserActivity.MODE_SMB
                 && SmbClient.isServerRoot(activity.currentUri)) return false; // shares list
         return !FileDeleter.isStorageRoot(activity, item);

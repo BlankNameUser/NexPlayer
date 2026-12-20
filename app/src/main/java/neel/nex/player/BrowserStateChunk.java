@@ -74,8 +74,14 @@ abstract class BrowserStateChunk extends ThemedActivity {
      *  external subtitles instead (see onItemClick /
      *  collectSubtitles). */
     public static final int MODE_ALL_VIDEOS = 3;
+    /** 5.3: a network-source module's folder (DLNA), read-only. */
+    public static final int MODE_MODULE = 4;
+    /** 5.3: with MODE_MODULE, the module that lists the folder. */
+    public static final String EXTRA_SOURCE_MODULE = "source_module";
 
     int mode;
+    /** 5.3: MODE_MODULE only: the module that lists this folder. */
+    String sourceModuleId;
     String currentUri;
     String smbUser = "", smbPass = "";
     /** 4.5.0: DataWipe generation when this screen's SMB login was

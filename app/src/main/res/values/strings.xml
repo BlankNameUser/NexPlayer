@@ -302,6 +302,7 @@
     <string name="menu_share">Share</string>
     <string name="menu_share_smb_note">Only for files on this phone</string>
     <string name="menu_forget">Forget</string>
+    <string name="browser_try_again">Try again</string>
     <string name="menu_details">Details</string>
     <string name="menu_delete">Delete</string>
     <string name="menu_open">Open</string>

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+import neel.nex.player.modules.host.ModuleHost;
 import neel.nex.player.modules.host.NexModule;
 import neel.nex.player.modules.host.NexModuleNetworkSource;
 
@@ -88,7 +89,73 @@ final class NetworkSourceSlots {
         }
     }
 
+    static final String ERROR_REACH = "Can't reach this server";
+
+    /** Error of the last listBlocking (null when it listed), read by
+     *  the browser like smb.lastError(). */
+    static volatile String lastError;
+
+    /** Lists one folder of a module's server, off the main thread: the
+     *  module's listFolder runs through {@code main} (the main thread
+     *  on Android) and this waits up to timeoutMs. Empty with
+     *  lastError set on error, timeout or an inactive module. Images
+     *  and other non-media ("other") are left out. */
+    static List<MediaItem> listBlocking(List<Entry> active, String moduleId, String folderUri,
+                                        long timeoutMs, java.util.concurrent.Executor main,
+                                        final Context c) {
+        lastError = ERROR_REACH;
+        NexModuleNetworkSource src = null;
+        if (active != null && moduleId != null) {
+            for (Entry e : active) if (moduleId.equals(e.moduleId)) { src = e.source(); break; }
+        }
+        final List<MediaItem> out = new ArrayList<>();
+        if (src == null || folderUri == null) return out;
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.atomic.AtomicReference<List<ModuleHost.LanEntry>> got =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final java.util.concurrent.atomic.AtomicReference<String> err =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        final NexModuleNetworkSource fSrc = src;
+        try {
+            main.execute(() -> {
+                try {
+                    fSrc.listFolder(c, folderUri, (entries, error) -> {
+                        got.set(entries);
+                        err.set(error);
+                        done.countDown();
+                    });
+                } catch (Throwable t) {
+                    warn(moduleId + ": listFolder failed", t);
+                    done.countDown();
+                }
+            });
+            if (!done.await(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)) return out;
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return out;
+        }
+        List<ModuleHost.LanEntry> entries = got.get();
+        if (err.get() != null && !err.get().isEmpty()) { lastError = err.get(); return out; }
+        if (entries == null) return out;
+        lastError = null;
+        for (ModuleHost.LanEntry le : entries) {
+            if (le == null || le.name == null || le.uri == null) continue;
+            if (!"folder".equals(le.kind) && !"video".equals(le.kind) && !"audio".equals(le.kind)) continue;
+            MediaItem m = new MediaItem(le.name, le.uri, "folder".equals(le.kind), false, Math.max(0, le.sizeBytes));
+            m.kind = le.kind;
+            m.sourceModuleId = moduleId;
+            out.add(m);
+        }
+        return out;
+    }
+
     // ---- Android-facing ----
+
+    static List<MediaItem> listBlocking(Context c, String moduleId, String folderUri, long timeoutMs) {
+        final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+        // the active list itself reads installed modules: fine off the main thread
+        return listBlocking(active(c), moduleId, folderUri, timeoutMs, h::post, c);
+    }
 
     static List<Entry> active(Context c) {
         List<Entry> all = new ArrayList<>();

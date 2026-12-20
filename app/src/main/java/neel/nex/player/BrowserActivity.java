@@ -43,6 +43,7 @@ public class BrowserActivity extends BrowserSignInChunk {
         autoplayPending = savedInstanceState == null && intent.getBooleanExtra(EXTRA_AUTOPLAY, false);
         playUriPending = savedInstanceState == null ? intent.getStringExtra(EXTRA_PLAY_URI) : null;
         currentUri = intent.getStringExtra(EXTRA_URI);
+        sourceModuleId = intent.getStringExtra(EXTRA_SOURCE_MODULE);
         String title = intent.getStringExtra(EXTRA_TITLE);
         smbUser = intent.getStringExtra(EXTRA_SMB_USER);
         smbPass = intent.getStringExtra(EXTRA_SMB_PASS);
@@ -125,8 +126,11 @@ public class BrowserActivity extends BrowserSignInChunk {
             // (was drawableStart: icon pinned to the far left edge).
             TvUtil.setKeyIconText(btnSignIn);
             btnSignIn.setVisibility(View.GONE);
+            if (mode == MODE_MODULE) btnSignIn.setText(R.string.browser_try_again);
             btnSignIn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
+                    // 5.3: in a module's folder this button is Try again.
+                    if (mode == MODE_MODULE) { load(); return; }
                     // v15: sharesHost is empty when we are inside a
                     // folder (not at a server root) — fall back to the
                     // current folder's host, or the button does nothing.

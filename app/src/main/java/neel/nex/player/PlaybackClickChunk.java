@@ -79,6 +79,18 @@ abstract class PlaybackClickChunk extends PlaybackChipChunk {
             activity.loadShares(activity.sharesHost);
             return;
         }
+        if (item.sourceModuleId != null && item.isDirectory) {
+            // 5.3: a module's Network row or folder (DLNA): its own
+            // read-only browser level, like an SMB folder.
+            Intent i = new Intent(activity, BrowserActivity.class);
+            i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_MODULE);
+            i.putExtra(BrowserActivity.EXTRA_URI, item.uri);
+            i.putExtra(BrowserActivity.EXTRA_TITLE, item.name);
+            i.putExtra(BrowserActivity.EXTRA_SOURCE_MODULE, item.sourceModuleId);
+            if (autoplayOnce) i.putExtra(BrowserActivity.EXTRA_AUTOPLAY, true);
+            activity.startActivity(i);
+            return;
+        }
         if (item.isDirectory) {
             Intent i = new Intent(activity, BrowserActivity.class);
             i.putExtra(BrowserActivity.EXTRA_MODE, activity.mode);

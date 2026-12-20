@@ -23,6 +23,10 @@ public class NetworkSourceSlotsTest {
     private final Set<String> off = new HashSet<>();
     private final PlayerModuleSlots.FeatureCheck check = (id, f) -> !off.contains(id + "/" + f);
     private final List<String> visibleCalls = new ArrayList<>();
+    private final List<String> listCalls = new ArrayList<>();
+    private List<neel.nex.player.modules.host.ModuleHost.LanEntry> listing;
+    private String listingError;
+    private static final java.util.concurrent.Executor NOW = Runnable::run;
 
     private NexModuleNetworkSource source(String name, String feature, List<NetworkRow> rows, boolean throwing) {
         return (NexModuleNetworkSource) Proxy.newProxyInstance(
@@ -34,6 +38,11 @@ public class NetworkSourceSlotsTest {
                         case "networkRows":
                             if (throwing) throw new IllegalStateException("boom");
                             return rows;
+                        case "listFolder":
+                            listCalls.add(name);
+                            if (listing != null) ((neel.nex.player.modules.host.ModuleHost.LanListCallback) a[2])
+                                    .onList(listing, listingError);
+                            return null;
                         case "onNetworkVisible":
                             visibleCalls.add(name + "=" + a[1]);
                             return null;
@@ -147,5 +156,69 @@ public class NetworkSourceSlotsTest {
     @Test public void noKindUsesExtension() {
         assertTrue(new MediaItem("a.mkv", "/x/a.mkv", false, false, 0).isVideo());
         assertTrue(new MediaItem("a.flac", "/x/a.flac", false, false, 0).isAudio());
+    }
+
+    private static neel.nex.player.modules.host.ModuleHost.LanEntry entry(String name, String kind) {
+        return new neel.nex.player.modules.host.ModuleHost.LanEntry(name,
+                "http://192.168.1.41:10243/" + name, kind, 0, 1234);
+    }
+
+    @Test public void listBlockingMapsEntries() {
+        listing = Arrays.asList(entry("Movies", "folder"), entry("Episode 3", "video"), entry("cover.jpg", "other"));
+        List<NetworkSourceSlots.Entry> act = active(new NetworkSourceSlots.Entry("neel.nex.dlna", lan(),
+                source("a", "servers", null, false)));
+        List<MediaItem> out = NetworkSourceSlots.listBlocking(act, "neel.nex.dlna", "upnp://192.168.1.41/x", 1000, NOW, null);
+        assertEquals(2, out.size());
+        assertTrue(out.get(0).isDirectory);
+        assertEquals("folder", out.get(0).kind);
+        assertEquals("Episode 3", out.get(1).name);
+        assertEquals("video", out.get(1).kind);
+        assertTrue(out.get(1).isVideo());
+        assertEquals("neel.nex.dlna", out.get(1).sourceModuleId);
+        assertEquals(1234, out.get(1).size);
+        assertFalse(out.get(1).isSmb);
+        assertEquals(null, NetworkSourceSlots.lastError);
+    }
+
+    @Test public void listBlockingErrorPassedThrough() {
+        listingError = "Can't reach this server";
+        listing = new ArrayList<>(); // calls back: empty + error
+        List<NetworkSourceSlots.Entry> act = active(new NetworkSourceSlots.Entry("neel.nex.dlna", lan(),
+                source("a", "servers", null, false)));
+        List<MediaItem> out = NetworkSourceSlots.listBlocking(act, "neel.nex.dlna", "upnp://x", 1000, NOW, null);
+        assertTrue(out.isEmpty());
+        assertEquals("Can't reach this server", NetworkSourceSlots.lastError);
+    }
+
+    @Test public void listBlockingTimeout() {
+        listing = null; // never calls back
+        List<NetworkSourceSlots.Entry> act = active(new NetworkSourceSlots.Entry("neel.nex.dlna", lan(),
+                source("a", "servers", null, false)));
+        long t0 = System.currentTimeMillis();
+        List<MediaItem> out = NetworkSourceSlots.listBlocking(act, "neel.nex.dlna", "upnp://x", 200, NOW, null);
+        long took = System.currentTimeMillis() - t0;
+        assertTrue(out.isEmpty());
+        assertEquals("Can't reach this server", NetworkSourceSlots.lastError);
+        assertTrue("waited about the timeout: " + took, took >= 150 && took < 2000);
+    }
+
+    @Test public void listBlockingInactiveModule() {
+        off.add("neel.nex.dlna/servers");
+        listing = Arrays.asList(entry("Movies", "folder"));
+        List<NetworkSourceSlots.Entry> act = active(new NetworkSourceSlots.Entry("neel.nex.dlna", lan(),
+                source("a", "servers", null, false)));
+        List<MediaItem> out = NetworkSourceSlots.listBlocking(act, "neel.nex.dlna", "upnp://x", 1000, NOW, null);
+        assertTrue(out.isEmpty());
+        assertTrue(listCalls.isEmpty());
+        assertEquals("Can't reach this server", NetworkSourceSlots.lastError);
+    }
+
+    @Test public void listBlockingUnknownModule() {
+        List<NetworkSourceSlots.Entry> act = active(new NetworkSourceSlots.Entry("neel.nex.dlna", lan(),
+                source("a", "servers", null, false)));
+        listing = null;
+        List<MediaItem> out = NetworkSourceSlots.listBlocking(act, "other.mod", "upnp://x", 1000, NOW, null);
+        assertTrue(out.isEmpty());
+        assertEquals("Can't reach this server", NetworkSourceSlots.lastError);
     }
 }
