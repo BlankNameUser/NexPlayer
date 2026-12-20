@@ -1,5 +1,6 @@
 package neel.nex.player.modules.mediainfo;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -60,5 +61,30 @@ public class MediaInfoGuardTest {
         String sheet = read(new File(srcDir(), "InfoSheet.java"));
         assertFalse("InfoSheet must not take a uri", sheet.toLowerCase().contains("uri"));
         assertFalse(sheet.contains("smb://"));
+    }
+
+    @Test public void packScriptAndArtwork() throws Exception {
+        String sh = read(repoFile("tools/pack-mediainfo-nx.sh"));
+        for (String want : new String[]{"\"minHost\": 78", "neel.nex.mediainfo", "--v2",
+                "\"menu\"", "\"player\"", "\"item-actions\"", "\"media-info\"",
+                "\"player-events\"", "\"player-controls\"", "media-info-1.0.0.nx"}) {
+            assertTrue(want, sh.contains(want));
+        }
+        String art = read(repoFile("modules-src/mediainfo/make_art.py"));
+        assertTrue(art.contains("info.png"));
+        assertTrue(art.contains("TOOL_PX = 96"));
+        assertTrue(art.contains("SUPERSAMPLE = 4"));
+    }
+
+    @Test public void screenUsesPalette() throws Exception {
+        String screen = read(new File(srcDir(), "MiScreen.java"));
+        assertTrue(screen.contains("host.palette("));
+        assertFalse("no colour literals in MiScreen", screen.matches("(?s).*0x[0-9A-Fa-f]{8}.*"));
+        assertTrue(read(new File(srcDir(), "MediaInfoModule.java")).contains("MiScreen.create("));
+    }
+
+    @Test public void statusText() {
+        assertEquals("On", MiScreen.status(true));
+        assertEquals("Off", MiScreen.status(false));
     }
 }

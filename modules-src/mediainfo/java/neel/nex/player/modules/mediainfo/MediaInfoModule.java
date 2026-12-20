@@ -3,9 +3,10 @@ package neel.nex.player.modules.mediainfo;
 import android.app.Activity;
 import android.content.Intent;
 import android.view.View;
-import android.widget.TextView;
+import android.widget.FrameLayout;
 
 import java.io.File;
+import java.lang.ref.WeakReference;
 import java.util.Collections;
 import java.util.List;
 
@@ -44,10 +45,12 @@ public final class MediaInfoModule implements NexModuleItemActions, NexModulePla
     private Sheets own;
     private List<HwCheck.Decoder> phone;
     private String playingName = "";
+    private WeakReference<FrameLayout> screen = new WeakReference<>(null);
 
     @Override public void onLoad(ModuleHost h) {
         host = h;
         h.registerPlayerEvents(this);
+        h.registerFeatureEvents((id, on) -> refreshScreen());
     }
 
     private Sheets ui() {
@@ -130,12 +133,19 @@ public final class MediaInfoModule implements NexModuleItemActions, NexModulePla
 
     // ---- module screen ----
     @Override public View createScreen(Activity a) {
-        TextView t = new TextView(a);
-        t.setText("Media Info");
-        return t;
+        FrameLayout v = MiScreen.create(a, host);
+        screen = new WeakReference<>(v);
+        return v;
     }
 
-    @Override public void onScreenResume() {}
+    /** Rebuild the screen so its On/Off badges match the switches. */
+    private void refreshScreen() {
+        FrameLayout v = screen.get();
+        if (v == null || !(v.getContext() instanceof Activity)) return;
+        v.post(() -> MiScreen.fill((Activity) v.getContext(), host, v));
+    }
+
+    @Override public void onScreenResume() { refreshScreen(); }
     @Override public void onScreenPause() {}
     @Override public boolean onBackPressed() { return false; }
     @Override public void onActivityResult(int requestCode, int resultCode, Intent data) {}
