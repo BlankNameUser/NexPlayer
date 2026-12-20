@@ -34,6 +34,26 @@ abstract class PlaybackClickChunk extends PlaybackChipChunk {
             if (activity.selection.isSelectable(item)) activity.selection.toggleSelection(item);
             return;
         }
+        if (item.sourceModuleId != null && item.isDirectory) {
+            // 5.3: a module's Network row or folder (DLNA): its own
+            // read-only browser level, like an SMB folder.
+            Intent i = new Intent(activity, BrowserActivity.class);
+            i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_MODULE);
+            i.putExtra(BrowserActivity.EXTRA_URI, item.uri);
+            i.putExtra(BrowserActivity.EXTRA_TITLE, item.name);
+            i.putExtra(BrowserActivity.EXTRA_SOURCE_MODULE, item.sourceModuleId);
+            // The line under the title is where you came from: empty at
+            // the server's top level, then "Server", "Server › Videos"…
+            String crumb = null;
+            if (activity.mode == BrowserActivity.MODE_MODULE) {
+                CharSequence here = ((TextView) activity.findViewById(R.id.tvTitle)).getText();
+                crumb = BrowserActivity.childCrumb(activity.moduleCrumb, here == null ? "" : here.toString());
+            }
+            i.putExtra(BrowserActivity.EXTRA_MODULE_CRUMB, crumb);
+            if (autoplayOnce) i.putExtra(BrowserActivity.EXTRA_AUTOPLAY, true);
+            activity.startActivity(i);
+            return;
+        }
         if (activity.mode == BrowserActivity.MODE_LOCAL && activity.showingShares) {
             // Tapped a share -> open it as an SMB folder.
             Intent i = new Intent(activity, BrowserActivity.class);
@@ -77,18 +97,6 @@ abstract class PlaybackClickChunk extends PlaybackChipChunk {
             ((TextView) activity.findViewById(R.id.tvTitle)).setText(
                         activity.getString(R.string.browser_shares_on, activity.sharesHost));
             activity.loadShares(activity.sharesHost);
-            return;
-        }
-        if (item.sourceModuleId != null && item.isDirectory) {
-            // 5.3: a module's Network row or folder (DLNA): its own
-            // read-only browser level, like an SMB folder.
-            Intent i = new Intent(activity, BrowserActivity.class);
-            i.putExtra(BrowserActivity.EXTRA_MODE, BrowserActivity.MODE_MODULE);
-            i.putExtra(BrowserActivity.EXTRA_URI, item.uri);
-            i.putExtra(BrowserActivity.EXTRA_TITLE, item.name);
-            i.putExtra(BrowserActivity.EXTRA_SOURCE_MODULE, item.sourceModuleId);
-            if (autoplayOnce) i.putExtra(BrowserActivity.EXTRA_AUTOPLAY, true);
-            activity.startActivity(i);
             return;
         }
         if (item.isDirectory) {

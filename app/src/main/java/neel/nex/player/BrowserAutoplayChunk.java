@@ -216,6 +216,8 @@ abstract class BrowserAutoplayChunk extends BrowserPickChunk {
                                 } else if (pickMode && isPickFolder()) {
                                     // 4.1 Phase 4: an empty folder is still a destination.
                                     emptyView.setText(R.string.pick_no_subfolders);
+                                } else if (mode == MODE_MODULE) {
+                                    emptyView.setText(R.string.browser_module_empty);
                                 } else {
                                     emptyView.setText(R.string.browser_nothing_here);
                                 }

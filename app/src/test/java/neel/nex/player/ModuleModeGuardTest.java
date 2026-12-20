@@ -70,6 +70,51 @@ public class ModuleModeGuardTest {
         assertTrue(click.contains("item.isSmb ? SmbClient.playUri(item.uri, activity.smbUser, activity.smbPass) : item.uri"));
     }
 
+    /** Phone test: a DLNA row in Network took the SMB server branch
+     *  ("show its shares") with an empty host. The module branch must
+     *  come before every Network / shares branch. */
+    @Test public void moduleRowTapBeforeSmbServerBranch() throws Exception {
+        String click = src("PlaybackClickChunk.java");
+        int mod = click.indexOf("if (item.sourceModuleId != null && item.isDirectory) {");
+        assertTrue(mod >= 0);
+        assertTrue("before the shares branch", mod < click.indexOf("// Tapped a share -> open it as an SMB folder."));
+        assertTrue("before the server branch", mod < click.indexOf("// Tapped a server -> show its shares in this list."));
+    }
+
+    /** Phone test: the line under the title showed the raw UPnP link.
+     *  It shows the trail of names instead: server › folder › … */
+    @Test public void crumbIsNamesNotLink() {
+        assertEquals("Laptop", BrowserActivity.childCrumb(null, "Laptop"));
+        assertEquals("Laptop \u203a Videos", BrowserActivity.childCrumb("Laptop", "Videos"));
+        assertEquals("Laptop \u203a Videos \u203a All Videos",
+                BrowserActivity.childCrumb("Laptop \u203a Videos", "All Videos"));
+    }
+
+    @Test public void crumbWiredForModuleMode() throws Exception {
+        String bc = between(src("BrowserActivity.java"), "protected void updateBreadcrumb() {", "\n    }\n");
+        assertTrue(bc.contains("mode == MODE_MODULE"));
+        assertTrue(bc.contains("moduleCrumb"));
+        String dir = between(src("PlaybackClickChunk.java"), "if (item.sourceModuleId != null && item.isDirectory) {", "return;");
+        assertTrue(dir.contains("EXTRA_MODULE_CRUMB"));
+        // the trail is where you came from: the opening folder's own
+        // title is appended, the new folder's name is not (it is the title)
+        assertTrue(dir.contains("R.id.tvTitle"));
+        assertFalse(dir.contains("childCrumb(\n                    activity.mode == BrowserActivity.MODE_MODULE ? activity.moduleCrumb : null, item.name)"));
+    }
+
+    /** A DLNA folder can't be a Home favourite (it would reopen as a
+     *  local folder): the star is hidden in MODE_MODULE. */
+    @Test public void noFavouriteStarInModuleMode() throws Exception {
+        String pin = between(src("BrowserMiscChunk.java"), "protected void updatePinButton() {", "\n    }\n");
+        assertTrue(pin.contains("MODE_MODULE"));
+    }
+
+    /** A DLNA folder with nothing playable (Pictures) says so. */
+    @Test public void moduleEmptyFolderMessage() throws Exception {
+        String a = src("BrowserAutoplayChunk.java");
+        assertTrue(a.contains("mode == MODE_MODULE) {\n                                    emptyView.setText(R.string.browser_module_empty);"));
+    }
+
     @Test public void noThumbnailFetchForModuleItems() throws Exception {
         assertTrue(src("MediaAdapter.java").contains("item.sourceModuleId == null"));
         assertTrue(src("DetailsActivity.java").contains("EXTRA_SOURCE_MODULE"));

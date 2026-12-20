@@ -178,6 +178,8 @@ abstract class BrowserMiscChunk extends BrowserStateChunk {
     protected void updatePinButton() {
         android.widget.ImageButton star = findViewById(R.id.btnPin);
         if (star == null || currentUri == null) return;
+        // 5.3: a DLNA folder can't be a Home favourite.
+        if (mode == MODE_MODULE) { star.setVisibility(android.view.View.GONE); return; }
         boolean pinned = new Prefs(this).isFavoriteUri(currentUri);
         star.setImageResource(pinned ? R.drawable.ic_star : R.drawable.ic_star_outline);
         // 4.1: header icons are nexText; a pinned star is the accent.

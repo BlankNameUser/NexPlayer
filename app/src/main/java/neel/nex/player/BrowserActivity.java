@@ -44,6 +44,7 @@ public class BrowserActivity extends BrowserSignInChunk {
         playUriPending = savedInstanceState == null ? intent.getStringExtra(EXTRA_PLAY_URI) : null;
         currentUri = intent.getStringExtra(EXTRA_URI);
         sourceModuleId = intent.getStringExtra(EXTRA_SOURCE_MODULE);
+        moduleCrumb = intent.getStringExtra(EXTRA_MODULE_CRUMB);
         String title = intent.getStringExtra(EXTRA_TITLE);
         smbUser = intent.getStringExtra(EXTRA_SMB_USER);
         smbPass = intent.getStringExtra(EXTRA_SMB_PASS);
@@ -521,7 +522,10 @@ public class BrowserActivity extends BrowserSignInChunk {
         if (pickMode) { updatePickTitle(); return; }
         TextView sub = findViewById(R.id.tvSubtitle);
         if (sub == null) return;
-        String crumb = breadcrumbFor(currentUri, getString(R.string.browser_phone));
+        // 5.3: a module folder (DLNA) shows its trail of names; its
+        // link is a server address, never something to read.
+        String crumb = mode == MODE_MODULE ? (moduleCrumb == null ? "" : moduleCrumb)
+                : breadcrumbFor(currentUri, getString(R.string.browser_phone));
         if (mode == MODE_ALL_VIDEOS || pickRoot || crumb.isEmpty()) {
             sub.setVisibility(View.GONE);
         } else {

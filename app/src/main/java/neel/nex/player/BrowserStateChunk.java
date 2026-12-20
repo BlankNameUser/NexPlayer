@@ -78,10 +78,20 @@ abstract class BrowserStateChunk extends ThemedActivity {
     public static final int MODE_MODULE = 4;
     /** 5.3: with MODE_MODULE, the module that lists the folder. */
     public static final String EXTRA_SOURCE_MODULE = "source_module";
+    /** 5.3: with MODE_MODULE, the trail of names to this folder. */
+    public static final String EXTRA_MODULE_CRUMB = "module_crumb";
 
     int mode;
     /** 5.3: MODE_MODULE only: the module that lists this folder. */
     String sourceModuleId;
+    /** 5.3: MODE_MODULE only: "Server › Folder › …" shown under the title. */
+    String moduleCrumb;
+
+    /** 5.3: the trail for a folder opened from one whose trail is {@code parent}. */
+    static String childCrumb(String parent, String name) {
+        String n = name == null ? "" : name;
+        return parent == null || parent.isEmpty() ? n : parent + " \u203a " + n;
+    }
     String currentUri;
     String smbUser = "", smbPass = "";
     /** 4.5.0: DataWipe generation when this screen's SMB login was
