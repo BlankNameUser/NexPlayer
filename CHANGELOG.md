@@ -1,8 +1,13 @@
 # NexPlayer changelog (phone)
 
-## 5.2.0 — unreleased (versionCode 78)
+## 5.2.0 — 20 Dec 2026 (versionCode 78)
+
+APK: `nexplayer-v5.2.0-release.apk` — 45,599,542 bytes,
+SHA-256 `1ed54167c1c8a98d12411991ba0929642f72768a56b13b023d5ec931e454ee73`.
 
 ### Added
+- New official modules: Skip Intro, A-B Repeat and Media Info.
+- Get them from [NexPlayerModules](https://github.com/Chitrarthrai/NexPlayerModules).
 - Modules can add rows, each with its own icon, to the ⋮ menu of files and folders, including SMB.
 - Modules can read a file's details (tracks, codecs, resolution, bitrate) with permission `media-info`.
 - Modules can ask to be told when playback reaches a point (for exact loops).
