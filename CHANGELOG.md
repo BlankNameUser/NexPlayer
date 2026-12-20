@@ -2,6 +2,9 @@
 
 ## 5.3.0 — 21 Dec 2026 (versionCode 79)
 
+APK: `nexplayer-v5.3.0-release.apk` — 45,610,042 bytes,
+SHA-256 `9aed108973013274270fee15df19b875b32e77943b6744dd239bfc5ef100d929`.
+
 ### Added
 - DLNA servers can appear in Network through a module (permission `lan-media`); browsed read-only in the app's own browser.
 - New official module: DLNA. Media servers on your Wi-Fi (Jellyfin, Plex, a NAS, a TV or a PC) show in Network by themselves; tap to browse and play.
