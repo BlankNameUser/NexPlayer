@@ -26,7 +26,8 @@ android {
                              '../modules-src/playercontrols/java',
                              '../modules-src/subtitles/java',
                              '../modules-src/updates/java',
-                             '../modules-src/skipintro/java']
+                             '../modules-src/skipintro/java',
+                             '../modules-src/abrepeat/java']
         }
     }
 
