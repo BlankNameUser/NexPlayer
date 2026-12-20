@@ -427,6 +427,7 @@
     <string name="perm_skip_go_home">Go to Home</string>
     <string name="perm_skip_stay">Stay here</string>
     <string name="smb_show_password">Show password</string>
+    <string name="smb_remember_password">Remember password</string>
     <string name="smb_password_hint_case">Type it exactly — passwords are case-sensitive.</string>
     <string name="smb_sign_in_title">Sign in to %1$s</string>
     <string name="smb_sign_in_msg">This server needs a username and password.</string>

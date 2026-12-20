@@ -389,9 +389,14 @@ abstract class BrowserAutoplayChunk extends BrowserPickChunk {
         hint.setText(R.string.browser_password_note);
         hint.setTextSize(13);
         DialogInputs.topMargin(hint, 8);
+        // 5.3: unticked = this session only (SessionLogins).
+        final CheckBox cbRemember = new CheckBox(this);
+        cbRemember.setText(R.string.smb_remember_password);
+        cbRemember.setChecked(!SessionLogins.sessionOnly(host));
         layout.addView(etUser);
         layout.addView(etPass);
         layout.addView(cbShow);
+        layout.addView(cbRemember);
         layout.addView(hint);
         // v1-tv4: generic wording — "(your router has a fixed one)"
         // is specific to the author's router; other servers have no fixed
@@ -405,6 +410,7 @@ abstract class BrowserAutoplayChunk extends BrowserPickChunk {
                         smbUser = etUser.getText().toString().trim();
                         smbPass = etPass.getText().toString(); // never trim a password
                         credGen = DataWipe.generation();
+                        SessionLogins.setRemember(host, cbRemember.isChecked());
                         // v12: remember the login NOW (see SmbSetupActivity).
                         if (!smbUser.isEmpty()) {
                             new Prefs(selfBrowserActivity()).saveServer(host, "", smbUser, smbPass);

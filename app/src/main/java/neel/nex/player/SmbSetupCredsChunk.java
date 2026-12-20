@@ -97,9 +97,14 @@ abstract class SmbSetupCredsChunk extends SmbSetupSharesChunk {
         hint.setText(R.string.smb_password_hint_case);
         hint.setTextSize(13);
         DialogInputs.topMargin(hint, 8);
+        // 5.3: unticked = this session only (SessionLogins).
+        final CheckBox cbRemember = new CheckBox(this);
+        cbRemember.setText(R.string.smb_remember_password);
+        cbRemember.setChecked(!SessionLogins.sessionOnly(host));
         layout.addView(etUser);
         layout.addView(etPass);
         layout.addView(cbShow);
+        layout.addView(cbRemember);
         layout.addView(hint);
         // v1-tv4: generic wording — "(your router has a fixed one)"
         // is specific to the author's router; other servers have no fixed
@@ -112,6 +117,7 @@ abstract class SmbSetupCredsChunk extends SmbSetupSharesChunk {
                     @Override public void onClick(DialogInterface d, int which) {
                         pendingUser = etUser.getText().toString().trim();
                         pendingPass = etPass.getText().toString();
+                        SessionLogins.setRemember(host, cbRemember.isChecked());
                         // v12: remember the login NOW — the user just
                         // typed it and tapped Connect. Do NOT wait for a
                         // successful listing: a crash or a slow server
@@ -193,6 +199,8 @@ abstract class SmbSetupCredsChunk extends SmbSetupSharesChunk {
         // the saved entry and re-prompts (see showShares failure path).
         pendingUser = user;
         pendingPass = pass;
+        android.widget.CheckBox remember = findViewById(R.id.cbRememberPass);
+        if (remember != null) SessionLogins.setRemember(host, remember.isChecked());
         if (!user.isEmpty()) {
             new Prefs(this).saveServer(host, share, user, pass);
             refreshSavedHosts();

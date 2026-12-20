@@ -81,6 +81,12 @@ abstract class PrefsServersChunk extends PrefsFavoritesChunk {
         for (SavedServer s : existing) {
             if (!s.host.equals(host)) kept.add(s);
         }
+        if (adding && SessionLogins.sessionOnly(host)) {
+            // 5.3: "Remember password" unticked: keep host + user on
+            // disk, the password only in memory for this session.
+            SessionLogins.put(host, user, pass);
+            pass = "";
+        }
         if (adding) {
             String sealed = SecretStore.seal(pass);
             if (sealed == null) {
@@ -103,6 +109,7 @@ abstract class PrefsServersChunk extends PrefsFavoritesChunk {
      *  forgotten login back. Returns logins removed. */
     public int removeServersMatching(DataWipe.KeyMatcher hostMatcher) {
         if (hostMatcher == null) return 0;
+        SessionLogins.forgetMatching(hostMatcher);
         List<SavedServer> kept = new ArrayList<>();
         int removed = 0;
         for (SavedServer sv : PrefsMigrationChunk.parseServersJson(storedServersJson())) {
@@ -262,7 +269,13 @@ abstract class PrefsServersChunk extends PrefsFavoritesChunk {
         if (host == null) return null;
         for (SavedServer s : PrefsMigrationChunk.parseServersJson(storedServersJson())) {
             if (s.host.equals(host) && !s.user.isEmpty()) {
-                return new String[]{s.user, SecretStore.reveal(s.pass)};
+                String p = SecretStore.reveal(s.pass);
+                // 5.3: no saved password: this session's, if any.
+                if (p == null || p.isEmpty()) {
+                    String sp = SessionLogins.passFor(host, s.user);
+                    if (sp != null) p = sp;
+                }
+                return new String[]{s.user, p};
             }
         }
         return null;
