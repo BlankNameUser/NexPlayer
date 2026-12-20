@@ -16,6 +16,11 @@ import neel.nex.player.modules.host.ModuleHost;
 final class PositionAlarms {
     static final long TICK_MS = 20;
     static final long MAX_NATURAL_STEP_MS = 1000;
+    /** After a seek, ticks wait at most this many times (2 s) for the
+     *  position to arrive near the seek target (getTime lags a seek). */
+    static final int SETTLE_TICKS = 100;
+    /** "Arrived" = within this of the seek target. */
+    static final long SETTLE_NEAR_MS = 250;
 
     static final class Fired {
         final String moduleId;
@@ -34,6 +39,8 @@ final class PositionAlarms {
     }
 
     private final Map<String, Alarm> alarms = new LinkedHashMap<>();
+    private long settleTarget = -1;
+    private int settleTicks;
 
     /** Sets (replaces) a module's alarm; a null cb clears it. */
     void arm(String moduleId, long targetMs, ModuleHost.PositionAlarm cb) {
@@ -41,12 +48,27 @@ final class PositionAlarms {
         if (cb != null) alarms.put(moduleId, new Alarm(targetMs, cb));
     }
 
-    void clearAll() { alarms.clear(); }
+    void clearAll() { alarms.clear(); settleTarget = -1; }
+
+    /** The host seeked to {@code targetMs}: ticks are ignored until the
+     *  position arrives near it (or SETTLE_TICKS pass), and the first
+     *  tick after that only records, so no seek ever fires an alarm. */
+    void seeked(long targetMs) {
+        for (Alarm a : alarms.values()) a.last = -1;
+        settleTarget = Math.max(0, targetMs);
+        settleTicks = 0;
+    }
 
     boolean armed() { return !alarms.isEmpty(); }
 
     List<Fired> tick(long posMs) {
         List<Fired> out = new ArrayList<>();
+        if (settleTarget >= 0) {
+            if (Math.abs(posMs - settleTarget) > SETTLE_NEAR_MS
+                    && ++settleTicks < SETTLE_TICKS) return out;
+            settleTarget = -1;
+            for (Alarm a : alarms.values()) a.last = -1;
+        }
         for (Iterator<Map.Entry<String, Alarm>> it = alarms.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<String, Alarm> e = it.next();
             Alarm a = e.getValue();

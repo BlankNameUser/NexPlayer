@@ -21,4 +21,11 @@ final class FrameStep {
         if (lengthMs > 0 && t > lengthMs) t = lengthMs;
         return t;
     }
+
+    /** What modules are told about playing: libVLC plays for ~200 ms
+     *  during a paused-seek preview (refreshPausedFrame), which is
+     *  still paused for the user — same rule as the player's seekBy. */
+    static boolean playingForModules(boolean vlcPlaying, boolean seekPreview) {
+        return vlcPlaying && !seekPreview;
+    }
 }

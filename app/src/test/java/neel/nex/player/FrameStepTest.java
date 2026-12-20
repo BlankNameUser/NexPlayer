@@ -28,4 +28,10 @@ public class FrameStepTest {
         assertEquals(5040, FrameStep.target(5000, +1, 40, 0));
         assertEquals(0, FrameStep.target(-5, +1, 0, 60000));
     }
+
+    @Test public void pausedPreviewIsNotPlaying() {
+        assertEquals(true, FrameStep.playingForModules(true, false));
+        assertEquals(false, FrameStep.playingForModules(true, true));
+        assertEquals(false, FrameStep.playingForModules(false, false));
+    }
 }

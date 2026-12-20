@@ -490,7 +490,8 @@ public final class HostBridge implements ModuleHost {
     }
 
     private static boolean playing(PlayerActivity p) {
-        try { return p.player.isPlaying(); } catch (Exception e) { return false; }
+        try { return FrameStep.playingForModules(p.player.isPlaying(), p.seekPreview); }
+        catch (Exception e) { return false; }
     }
 
     @Override public boolean playerPause(Activity activity) {

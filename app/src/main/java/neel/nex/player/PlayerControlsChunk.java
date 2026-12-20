@@ -301,6 +301,7 @@ abstract class PlayerControlsChunk extends PlayerTrackMatchChunk {
             long len = player.getLength();
             long t = Math.max(0, targetMs);
             if (len > 0 && t > len) t = len;
+            alarms.seeked(t); // 5.2: a seek never fires a module alarm
             player.setTime(t);
         } catch (Exception e) { NexLog.survived("seek", e); }
     }

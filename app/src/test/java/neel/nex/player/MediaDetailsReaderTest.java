@@ -109,4 +109,13 @@ public class MediaDetailsReaderTest {
         assertEquals("", MediaDetailsReader.containerOf("/storage/a/noext"));
         assertEquals("", MediaDetailsReader.containerOf("/storage/a.dir/noext"));
     }
+
+    @Test public void olderReadIsStaleOnceANewerOneIsAsked() {
+        int first = MediaDetailsReader.newGeneration("staletest");
+        assertFalse(MediaDetailsReader.stale("staletest", first));
+        int second = MediaDetailsReader.newGeneration("staletest");
+        assertTrue(MediaDetailsReader.stale("staletest", first));
+        assertFalse(MediaDetailsReader.stale("staletest", second));
+        assertFalse(MediaDetailsReader.stale("othermodule", 0));
+    }
 }

@@ -109,4 +109,44 @@ public class PositionAlarmsTest {
         a.arm("m", 5000, CB);
         assertTrue(a.tick(5010).isEmpty());
     }
+
+    @Test public void smallSeekPastTargetDoesNotFire() {
+        PositionAlarms a = new PositionAlarms();
+        a.arm("m", 5000, CB);
+        a.tick(4900);
+        a.seeked(5300);
+        assertTrue(a.tick(5300).isEmpty());
+        assertTrue(a.tick(5320).isEmpty());
+        assertTrue(a.armed());
+    }
+
+    @Test public void firesAfterSmallSeekBack() {
+        PositionAlarms a = new PositionAlarms();
+        a.arm("m", 5000, CB);
+        a.tick(5200);
+        a.seeked(4990);
+        a.tick(4990);
+        assertEquals(1, a.tick(5010).size());
+    }
+
+    @Test public void laggingPositionAfterSeekDoesNotFire() {
+        PositionAlarms a = new PositionAlarms();
+        a.arm("m", 5000, CB);
+        a.tick(4900);
+        a.seeked(5300);
+        assertTrue(a.tick(4920).isEmpty());   // getTime still reports the old place
+        assertTrue(a.tick(5300).isEmpty());   // the seek lands past the target
+        assertTrue(a.tick(5320).isEmpty());
+        assertTrue(a.armed());
+    }
+
+    @Test public void seekThatNeverLandsStopsWaiting() {
+        PositionAlarms a = new PositionAlarms();
+        a.arm("m", 5000, CB);
+        a.seeked(90000);                       // e.g. a refused seek
+        long pos = 4000;
+        for (int i = 0; i < PositionAlarms.SETTLE_TICKS; i++) { a.tick(pos); pos += 20; }
+        a.tick(4990);
+        assertEquals(1, a.tick(5010).size());
+    }
 }

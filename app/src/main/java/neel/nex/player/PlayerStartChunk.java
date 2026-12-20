@@ -165,8 +165,13 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
         @Override public void run() {
             alarmTicking = false;
             boolean playing;
-            try { playing = player != null && player.isPlaying(); } catch (Exception e) { playing = false; }
-            if (!alarms.armed() || !playing) return;
+            try { playing = player != null && FrameStep.playingForModules(player.isPlaying(), seekPreview); }
+            catch (Exception e) { playing = false; }
+            if (!alarms.armed() || !playing) {
+                // Paused-seek preview: keep watching, playback resumes soon.
+                if (alarms.armed() && seekPreview) kickAlarms();
+                return;
+            }
             long pos;
             try { pos = player.getTime(); } catch (Exception e) { return; }
             for (PositionAlarms.Fired f : alarms.tick(pos)) {

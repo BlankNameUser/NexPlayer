@@ -121,11 +121,9 @@ final class MediaDetailsReader {
      *  unless a newer read for the same module was asked meanwhile. */
     static void read(Context c, String moduleId, String uri, ModuleHost.DetailsCallback cb) {
         final Context app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
-        final int gen;
+        final int gen = newGeneration(moduleId);
         final ExecutorService ex;
         synchronized (EXECUTORS) {
-            gen = GENERATION.getOrDefault(moduleId, 0) + 1;
-            GENERATION.put(moduleId, gen);
             ExecutorService e = EXECUTORS.get(moduleId);
             if (e == null) { e = Executors.newSingleThreadExecutor(); EXECUTORS.put(moduleId, e); }
             ex = e;
@@ -136,6 +134,9 @@ final class MediaDetailsReader {
             return;
         }
         ex.execute(() -> {
+            // Replaced by a newer read while queued: skip the parse, so a
+            // burst of reads never holds VlcSmb's lock read after read.
+            if (stale(moduleId, gen)) return;
             ModuleHost.MediaDetails d = null;
             String err;
             try {
@@ -160,12 +161,26 @@ final class MediaDetailsReader {
         });
     }
 
+    /** Starts a read for this module; older reads become stale. */
+    static int newGeneration(String moduleId) {
+        synchronized (EXECUTORS) {
+            int gen = GENERATION.getOrDefault(moduleId, 0) + 1;
+            GENERATION.put(moduleId, gen);
+            return gen;
+        }
+    }
+
+    /** True once a newer read was asked for this module. */
+    static boolean stale(String moduleId, int gen) {
+        synchronized (EXECUTORS) {
+            return GENERATION.getOrDefault(moduleId, 0) != gen;
+        }
+    }
+
     private static void deliver(String moduleId, int gen, ModuleHost.DetailsCallback cb,
                                 ModuleHost.MediaDetails d, String err) {
         main().post(() -> {
-            synchronized (EXECUTORS) {
-                if (GENERATION.getOrDefault(moduleId, 0) != gen) return;
-            }
+            if (stale(moduleId, gen)) return;
             try { cb.onDetails(d, d == null ? err : null); }
             catch (Throwable t) {
                 try { android.util.Log.w("NexModules", "details callback failed in " + moduleId, t); }
