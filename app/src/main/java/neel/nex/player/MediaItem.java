@@ -11,6 +11,16 @@ public class MediaItem {
     public final long size;
     /** 5.1: short badge from a NexModuleBrowser module, or null. */
     public String moduleBadge;
+    /** 5.3: from a NexModuleNetworkSource: "folder", "video", "audio" or
+     *  "other". When set it decides isVideo / isAudio (DLNA titles often
+     *  have no extension); null for local and SMB items. */
+    public String kind;
+    /** 5.3: the network-source module this item came from, else null. */
+    public String sourceModuleId;
+    /** 5.3: the Network row id, for a module's Network row. */
+    public String sourceRowId;
+    /** 5.3: small line under a module's Network row, e.g. "DLNA". */
+    public String subLine;
 
     public MediaItem(String name, String uri, boolean isDirectory, boolean isSmb, long size) {
         this.name = name;
@@ -49,6 +59,7 @@ public class MediaItem {
 
     public boolean isVideo() {
         if (isDirectory) return false;
+        if (kind != null) return "video".equals(kind);
         String n = nameLower();
         for (String e : VIDEO_EXT) if (n.endsWith("." + e)) return true;
         return false;
@@ -56,6 +67,7 @@ public class MediaItem {
 
     public boolean isAudio() {
         if (isDirectory) return false;
+        if (kind != null) return "audio".equals(kind);
         String n = nameLower();
         for (String e : AUDIO_EXT) if (n.endsWith("." + e)) return true;
         return false;
