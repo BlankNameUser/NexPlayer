@@ -199,6 +199,11 @@ abstract class BrowserMiscChunk extends BrowserStateChunk {
         // v2.4-phone: inside the destination picker a long-press
         // does nothing — the picker only picks folders.
         if (pickMode) return;
+        // 5.3: a module's Network row (DLNA server): its menu (Forget).
+        if (mode == MODE_LOCAL && !showingShares && item.sourceRowId != null) {
+            itemMenu.show(item);
+            return;
+        }
         // v12: long-press a server row in Local Network to forget its
         // saved login (or sign in as a different user).
         if (mode == MODE_LOCAL && !showingShares && item.uri != null

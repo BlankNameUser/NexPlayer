@@ -34,6 +34,10 @@ import java.util.List;
 abstract class BrowserAutoplayChunk extends BrowserPickChunk {
     // Cross-chunk declarations (implemented in a later chunk).
     protected abstract void loadShares(final String host);
+    /** 5.3: this screen is the Network list (saved servers + module rows). */
+    protected abstract boolean isNetworkRoot();
+    /** 5.3: tell network-source modules whether the Network list shows. */
+    protected abstract void syncNetworkVisible(boolean on);
     protected abstract void openAfterSignIn(String host);
     protected abstract void showListingError(String shortText, String details, boolean showSignInHint);
     protected abstract void updateBreadcrumb();
@@ -69,6 +73,12 @@ abstract class BrowserAutoplayChunk extends BrowserPickChunk {
         }
         loading = true;
         final int gen = ++listingGen;
+        // 5.3: module rows (DLNA servers) are read here, on the UI
+        // thread — modules are called on the main thread only.
+        syncNetworkVisible(isNetworkRoot());
+        final List<MediaItem> fModuleRows = isNetworkRoot()
+                ? NetworkSourceSlots.rows(NetworkSourceSlots.active(this), this)
+                : null;
         // Snapshot every input on the UI thread (see ItemSource).
         final int fMode = mode;
         final String fUri = currentUri, fUser = smbUser, fPass = smbPass;
@@ -89,7 +99,7 @@ abstract class BrowserAutoplayChunk extends BrowserPickChunk {
                 String err;
                 String diag;
                 try {
-                    items = itemSource.loadItems(fMode, fUri, fUser, fPass, fPick, fPickRoot, fPickUsb, fShares);
+                    items = itemSource.loadItems(fMode, fUri, fUser, fPass, fPick, fPickRoot, fPickUsb, fShares, fModuleRows);
                     err = smb.lastError();
                     diag = smb.lastDiagnostics();
                 } catch (Throwable t) {

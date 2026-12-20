@@ -30,9 +30,9 @@ final class ItemSource {
      *  and show it under the previous title). */
     List<MediaItem> loadItems(int mode, String uri, String user, String pass,
                               boolean pickMode, boolean pickRoot, boolean pickUsbList,
-                              boolean showingShares) {
+                              boolean showingShares, List<MediaItem> moduleRows) {
         List<MediaItem> all = loadAll(mode, uri, user, pass, pickMode, pickRoot,
-                pickUsbList, showingShares);
+                pickUsbList, showingShares, moduleRows);
         // 5.1: switched-on NexModuleBrowser modules may hide entries
         // or label them (privacy, metadata, duplicates). Share and
         // server lists are host navigation, not folder content.
@@ -61,7 +61,8 @@ final class ItemSource {
 
     private List<MediaItem> loadAll(int mode, String currentUri, String smbUser,
                                     String smbPass, boolean pickMode, boolean pickRoot,
-                                    boolean pickUsbList, boolean showingShares) {
+                                    boolean pickUsbList, boolean showingShares,
+                                    List<MediaItem> moduleRows) {
         List<MediaItem> out = new ArrayList<>();
         // v2.4-phone: pick-mode root — the three storages a copy
         // can go to (Internal / Local Network / USB, only when a
@@ -99,6 +100,9 @@ final class ItemSource {
                 if (!label.equals(host)) label = label + " (" + host + ")";
                 out.add(new MediaItem(label, "smb://" + host + "/", true, true, 0));
             }
+            // 5.3: rows from network-source modules (DLNA servers),
+            // read on the UI thread before this listing started.
+            if (moduleRows != null) out.addAll(moduleRows);
             return out;
         }
         // 4.1 bug 2: the "Show hidden media folders" setting governs

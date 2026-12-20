@@ -105,6 +105,27 @@ final class NetworkSourceSlots {
         return null;
     }
 
+    // ---- refresh: the Network screen on display, if any ----
+
+    private static Runnable refreshTarget;
+
+    /** The Network screen that is showing registers its reload here. */
+    static synchronized void setRefreshTarget(Runnable reload) { refreshTarget = reload; }
+
+    /** Clears the target if it is still this one. */
+    static synchronized void clearRefreshTarget(Runnable reload) {
+        if (refreshTarget == reload) refreshTarget = null;
+    }
+
+    /** A module's rows changed: reload the Network screen if one is
+     *  showing (on the main thread); otherwise nothing. */
+    static void requestRefresh() {
+        final Runnable r;
+        synchronized (NetworkSourceSlots.class) { r = refreshTarget; }
+        if (r == null) return;
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(r);
+    }
+
     static void warn(String msg, Throwable t) {
         try { android.util.Log.w(TAG, msg, t); }
         catch (Throwable ignored) { /* JVM unit tests: android.util.Log is a stub */ }

@@ -440,6 +440,8 @@ public class BrowserActivity extends BrowserSignInChunk {
         // fields but the adapter kept the onCreate values — thumbnails
         // then loaded as guest and failed). Re-sync on every resume.
         syncAdapterCreds();
+        // 5.3: network-source modules search only while this shows.
+        syncNetworkVisible(isNetworkRoot());
         updatePinButton();
         updateSortButtonLabel();
         // Refresh badges (watched/resume) after coming back from the player.
@@ -457,8 +459,29 @@ public class BrowserActivity extends BrowserSignInChunk {
 
     @Override protected void onPause() {
         super.onPause();
+        syncNetworkVisible(false);
         UsbStorageMonitor.unregister(this, usbReceiver);
         usbReceiver = null;
+    }
+
+    private boolean networkVisibleSent;
+    private final Runnable networkReload = () -> {
+        if (!isFinishing() && !isDestroyed() && isNetworkRoot()) load();
+    };
+
+    @Override protected boolean isNetworkRoot() {
+        return mode == MODE_LOCAL && !showingShares && !pickMode;
+    }
+
+    /** 5.3: tells network-source modules (once per change) whether the
+     *  Network list is on screen, and registers this screen for their
+     *  refresh requests while it is. */
+    @Override protected void syncNetworkVisible(boolean on) {
+        if (on) NetworkSourceSlots.setRefreshTarget(networkReload);
+        else NetworkSourceSlots.clearRefreshTarget(networkReload);
+        if (on == networkVisibleSent) return;
+        networkVisibleSent = on;
+        NetworkSourceSlots.visible(NetworkSourceSlots.active(this), this, on);
     }
 
     /** v2.0: if this folder lives on a USB volume that was just

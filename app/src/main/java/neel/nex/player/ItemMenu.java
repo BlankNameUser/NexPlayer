@@ -67,6 +67,20 @@ final class ItemMenu {
         }
         bindHeader(root, item);
         LinearLayout list = root.findViewById(R.id.sheetActions);
+        // 5.3: a module's Network row (DLNA server): Forget only.
+        if (item.sourceRowId != null) {
+            add(d, list, R.drawable.ic_delete, a.getString(R.string.menu_forget), false, () -> {
+                neel.nex.player.modules.host.NexModuleNetworkSource src =
+                        NetworkSourceSlots.byId(a, item.sourceModuleId);
+                if (src != null) {
+                    try { src.onForgetRow(a, item.sourceRowId); }
+                    catch (Throwable t) { NetworkSourceSlots.warn(item.sourceModuleId + ": onForgetRow failed", t); }
+                }
+                a.load();
+            });
+            d.show();
+            return;
+        }
         boolean video = !item.isDirectory && item.isVideo();
         if (item.isDirectory) {
             add(d, list, R.drawable.ic_folder, a.getString(R.string.menu_open), false, () -> a.playback.onItemClick(item));

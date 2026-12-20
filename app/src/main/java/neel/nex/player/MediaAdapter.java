@@ -367,7 +367,8 @@ public class MediaAdapter extends RecyclerView.Adapter<MediaAdapter.VH> {
         if (item.isDirectory) {
             // 4.1: local folders show their video count ("12 videos",
             // design §4.5), counted once in the background and cached.
-            sub = folderSub(item, h.itemView.getContext());
+            // 5.3: a module's Network row (DLNA server) says what it is.
+            sub = item.subLine != null ? item.subLine : folderSub(item, h.itemView.getContext());
             setIcon(h, R.drawable.ic_folder);
         } else if (item.isApk()) {
             // v1.2: APK rows are distinct, never playable. Package

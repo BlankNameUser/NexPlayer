@@ -571,6 +571,7 @@ public final class HostBridge implements ModuleHost {
         LanMedia.list(context, uri, callback);
     }
 
-    /** Wired to the Network screen in Task 3 of the DLNA plan. */
-    @Override public void refreshNetworkRows() { }
+    @Override public void refreshNetworkRows() {
+        NetworkSourceSlots.requestRefresh();
+    }
 }
