@@ -178,6 +178,13 @@ public class MediaFactsTest {
         assertEquals("480p", MediaFacts.resLabel(640, 480));
     }
 
+    @Test public void palIs576p() {
+        assertEquals("576p", MediaFacts.resLabel(720, 576));   // PAL DVD
+        assertEquals("576p", MediaFacts.resLabel(1024, 576));
+        assertEquals("480p", MediaFacts.resLabel(720, 480));   // NTSC DVD
+        assertEquals("480p", MediaFacts.resLabel(854, 480));
+    }
+
     @Test public void mpegNames() {
         assertEquals("MPEG audio", MediaFacts.codecName("mpga", "a.ts"));
         assertEquals("MP3", MediaFacts.codecName("mpga", "song.MP3"));

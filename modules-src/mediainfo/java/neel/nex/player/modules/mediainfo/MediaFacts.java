@@ -173,8 +173,8 @@ final class MediaFacts {
     }
 
     private static final int[][] TIERS = {{3840, 2160}, {2560, 1440}, {1920, 1080},
-            {1280, 720}, {854, 480}};
-    private static final String[] TIER_NAMES = {"2160p", "1440p", "1080p", "720p", "480p"};
+            {1280, 720}, {1024, 576}, {854, 480}};
+    private static final String[] TIER_NAMES = {"2160p", "1440p", "1080p", "720p", "576p", "480p"};
 
     /** A tier applies when the long side reaches its width OR the short
      *  side its height: 1440x1080 (4:3 HD) is 1080p, 1920x800 too. */
