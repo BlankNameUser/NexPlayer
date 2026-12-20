@@ -473,6 +473,15 @@ public final class HostBridge implements ModuleHost {
         }
     }
 
+    @Override public boolean playerNotifyAt(Activity activity, long posMs, PositionAlarm alarm) {
+        if (!permissions.contains(PlayerEventHub.PERMISSION)) return false;
+        PlayerActivity p = playerOf(activity);
+        if (p == null || p.player == null) return false;
+        p.alarms.arm(moduleId, posMs, alarm);
+        p.kickAlarms();
+        return true;
+    }
+
     @Override public boolean playerAddSubtitle(Activity activity, java.io.File file, boolean select) {
         PlayerActivity p = playerOf(activity);
         if (p == null || p.player == null || file == null) return false;

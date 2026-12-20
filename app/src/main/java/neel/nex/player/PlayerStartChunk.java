@@ -127,6 +127,7 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
         if (playUri == null) return;
         if (moduleSession == null || moduleSessionStopped || !playUri.equals(moduleSessionUri)) {
             if (moduleSession != null && !moduleSessionStopped) moduleSession.stop(moduleTime(), false);
+            clearAlarms();
             moduleSession = PlayerEventHub.DEFAULT.newSession();
             moduleSessionUri = playUri;
             moduleSessionStopped = false;
@@ -135,6 +136,7 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
         try { len = player != null ? player.getLength() : 0; } catch (Exception ignored) {}
         moduleSession.start(PlayerEventHub.screenFor(this,
                 prefs != null && prefs.modulesTabShown()), playUri, title, len);
+        kickAlarms();
     }
 
     protected void moduleEventsPosition() {
@@ -143,6 +145,7 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
     }
 
     protected void moduleEventsStop(boolean completed) {
+        clearAlarms();
         if (moduleSession == null || moduleSessionStopped) return;
         moduleSession.stop(moduleTime(), completed);
         moduleSessionStopped = true;
@@ -151,6 +154,45 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
     private long moduleTime() {
         try { return player != null ? Math.max(0, player.getTime()) : 0; }
         catch (Exception e) { return 0; }
+    }
+
+    // ---- 5.2: module position alarms (PositionAlarms) ----
+    final PositionAlarms alarms = new PositionAlarms();
+    private final android.os.Handler alarmHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean alarmTicking;
+    private final Runnable alarmTick = new Runnable() {
+        @Override public void run() {
+            alarmTicking = false;
+            boolean playing;
+            try { playing = player != null && player.isPlaying(); } catch (Exception e) { playing = false; }
+            if (!alarms.armed() || !playing) return;
+            long pos;
+            try { pos = player.getTime(); } catch (Exception e) { return; }
+            for (PositionAlarms.Fired f : alarms.tick(pos)) {
+                try { f.cb.onReached((android.app.Activity) PlayerStartChunk.this, pos); }
+                catch (Throwable t) {
+                    try { android.util.Log.w("NexModules", "position alarm failed in " + f.moduleId, t); }
+                    catch (Throwable ignored) {}
+                }
+            }
+            kickAlarms();
+        }
+    };
+
+    /** Starts the 20 ms ticker if an alarm is armed and it isn't
+     *  running; it stops itself when nothing is armed or not playing. */
+    void kickAlarms() {
+        if (alarmTicking || !alarms.armed()) return;
+        alarmTicking = true;
+        alarmHandler.postDelayed(alarmTick, PositionAlarms.TICK_MS);
+    }
+
+    /** New file, stop, destroy: every alarm goes. */
+    protected void clearAlarms() {
+        alarms.clearAll();
+        alarmHandler.removeCallbacks(alarmTick);
+        alarmTicking = false;
     }
     // Cross-chunk declarations (implemented in a later chunk).
     protected abstract boolean addTrackPreselectOptions(Media media);

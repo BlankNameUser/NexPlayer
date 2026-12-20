@@ -518,4 +518,16 @@ public interface ModuleHost {
      *  player already has (no new read). Needs "media-info"; null
      *  elsewhere. */
     MediaDetails playerMediaDetails(Activity player);
+
+    /** 5.2: see {@link #playerNotifyAt}. Called on the main thread. */
+    interface PositionAlarm { void onReached(Activity player, long posMs); }
+
+    /** 5.2: call {@code alarm} once when playback reaches
+     *  {@code posMs} going forward, within about 50 ms. Needs
+     *  "player-events". One alarm per module: a new call replaces the
+     *  old, a null alarm clears it. A seek past the point does not fire
+     *  it; it stays set until playback reaches it, the file stops or a
+     *  new file starts. To loop, seek inside the callback and set it
+     *  again. False outside the player or without the permission. */
+    boolean playerNotifyAt(Activity player, long posMs, PositionAlarm alarm);
 }
