@@ -100,14 +100,7 @@ final class ItemMenu {
         View ren = add(d, list, R.drawable.ic_edit, a.getString(R.string.menu_rename), false, () -> rename(item));
         View share = add(d, list, R.drawable.ic_share, a.getString(R.string.menu_share), false, () -> share(item));
         if (item.isSmb) disable(share, a.getString(R.string.menu_share_smb_note));
-        if (!item.isSmb && new Prefs(a).modulesTabShown()) {
-            neel.nex.player.ModuleLoader.Loaded mod =
-                    neel.nex.player.modules.host.ModuleRegistry.itemMenuModule(a);
-            if (mod != null)
-                add(d, list, R.drawable.ic_lock, mod.module.itemMenuLabel(), false,
-                        () -> mod.module.onItemMenu(a, new java.io.File(item.uri),
-                                item.isDirectory, item.name, () -> a.load()));
-        }
+        if (new Prefs(a).modulesTabShown()) addModuleRows(d, list, item);
         add(d, list, R.drawable.ic_info, a.getString(R.string.menu_details), false, () -> details(item));
         View del = add(d, list, R.drawable.ic_delete, a.getString(R.string.menu_delete), true, () -> confirmDelete(item));
         if (busy) {
@@ -203,6 +196,53 @@ final class ItemMenu {
         }
         if (item.size > 0) parts.add(MediaItem.formatSize(item.size));
         return android.text.TextUtils.join(" · ", parts);
+    }
+
+    /** Module rows: legacy itemMenuLabel rows (local items only, lock
+     *  icon, a File), then 5.2 item actions (local and SMB, own icon,
+     *  "item-actions" permission, login-free URI). */
+    private void addModuleRows(Dialog d, LinearLayout list, MediaItem item) {
+        if (!item.isSmb) {
+            for (ModuleLoader.Loaded mod
+                    : neel.nex.player.modules.host.ModuleRegistry.itemMenuModules(a)) {
+                add(d, list, R.drawable.ic_lock, mod.module.itemMenuLabel(), false,
+                        () -> mod.module.onItemMenu(a, new File(item.uri),
+                                item.isDirectory, item.name, () -> a.load()));
+            }
+        }
+        List<ItemActionSlots.Entry> entries = new ArrayList<>();
+        for (ModuleLoader.Loaded l : ModuleLoader.installed(a)) {
+            if (l.module instanceof neel.nex.player.modules.host.NexModuleItemActions
+                    && l.manifest.permissions.contains(ItemActionSlots.PERMISSION))
+                entries.add(new ItemActionSlots.Entry(l.manifest.id,
+                        (neel.nex.player.modules.host.NexModuleItemActions) l.module));
+        }
+        if (entries.isEmpty()) return;
+        PlayerModuleSlots.FeatureCheck check = (moduleId, featureId) ->
+                ModuleFeatureStore.enabled(a, moduleId, featureId);
+        String uri = ItemActionSlots.moduleUri(item.uri, item.isSmb);
+        for (ItemActionSlots.Row r : ItemActionSlots.rows(entries, check, item.isDirectory)) {
+            View row = add(d, list, R.drawable.ic_grid, r.action.label, false,
+                    () -> ItemActionSlots.run(r, a, uri, item.isDirectory, item.name, () -> a.load()));
+            android.graphics.drawable.Drawable icon = moduleIcon(r.entry.moduleId, r.action.iconAsset);
+            if (icon != null) ((ImageView) row.findViewById(R.id.actionIcon)).setImageDrawable(icon);
+        }
+    }
+
+    /** A module's signed PNG asset as a drawable, or null (bad/missing:
+     *  the row keeps the generic module icon). Tinted by the row's
+     *  existing icon tint, like the host's own icons. */
+    private android.graphics.drawable.Drawable moduleIcon(String moduleId, String asset) {
+        if (asset == null) return null;
+        byte[] png = ModuleLoader.asset(moduleId, asset);
+        if (png == null) return null;
+        try {
+            android.graphics.Bitmap bm =
+                    android.graphics.BitmapFactory.decodeByteArray(png, 0, png.length);
+            return bm == null ? null : new android.graphics.drawable.BitmapDrawable(a.getResources(), bm);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     private View add(final Dialog d, LinearLayout list, int icon, String label, boolean ruleBefore,

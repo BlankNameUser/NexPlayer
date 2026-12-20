@@ -31,11 +31,11 @@ public final class ModuleRegistry {
         activity.startActivity(i);
     }
 
-    /** First installed module offering an item-menu entry, or null. */
-    public static ModuleLoader.Loaded itemMenuModule(Context c) {
-        for (ModuleLoader.Loaded l : ModuleLoader.installed(c))
-            if (l.module.itemMenuLabel() != null) return l;
-        return null;
+    /** 5.2: every installed module offering a (legacy) item-menu
+     *  entry, install order. 5.1 showed only the first. */
+    public static java.util.List<ModuleLoader.Loaded> itemMenuModules(Context c) {
+        return neel.nex.player.ItemActionSlots.withMenuLabel(
+                ModuleLoader.installed(c), l -> l.module.itemMenuLabel());
     }
 
     public static void lockAll(Context c) {
