@@ -312,3 +312,34 @@ permission + lock; if (2) fails, the host keeps the discovered
   one (match SMB's Back behaviour).
 - Icons for DLNA rows (reuse a host network/server icon).
 - Task split and order after the spike.
+
+## Spike results (20 Dec, Xiaomi 7f8cb608 + Windows media streaming on CHITRARTH-LAPII)
+
+- **(a) Multicast lock: not needed.** `MediaDiscoverer(lib, "upnp")` found
+  the server ~1 s after `start()` with no lock and no
+  `CHANGE_WIFI_MULTICAST_STATE`. 5.3 adds no permission.
+- **(b) Stable id: yes.** The discovered server media has
+  `Meta 6 (TrackID)` = the UPnP UDN (`uuid:bf1c57c4-…`); the same uuid is
+  inside its MRL (`…control=uuid:<udn>+urn:upnp-org:serviceId:ContentDirectory&ObjectID=0`).
+  Server MRL form: `upnp://<ip>:<port>/upnphost/udhisapi.dll?control=…&ObjectID=0`
+  (Windows); name = `Meta 0 (Title)`, here `"CHITRARTH-LAPII: <account>:"`
+  (Windows' own format: shown as given, trailing ':' trimmed).
+- **(c) Re-list from the URI string: yes.** `new Media(lib, Uri)` + parse
+  `ParseNetwork` listed the same 4 root folders as the live discovered
+  media (~0.5–0.7 s per folder; slowest seen 2.2 s).
+- **(d) Kind:** libVLC gives only `Type` (2 = directory, 1 = file). Titles
+  have no extension (`"Screen Recording 2025-11-10 191714"`), but item
+  URIs usually do (`…/1_OC0yOTY.mp4`, `…/1_Qi0xNTI.jpg`); some don't (an
+  audio item `…/1_NC0yNjY`). Audio items carry Artist/Album metas (even
+  `[Unknown Artist]`). No upnp:class or mime is exposed. Rule: directory →
+  folder; else extension of the title, then of the URI path, decides
+  (video / audio / image → "other"); no extension: Artist or Album meta
+  present → audio, else video (the player plays audio-only streams too).
+- **(e) Duration / size:** not in listings (only after parsing the item:
+  duration 27 997 ms). LanEntry gets 0 = unknown for both.
+- **(f) Play URI:** `http://<ip>:10243/WMPNSSv4/<id>/1_<obj>.mp4`; the
+  normal PlayerActivity played it (libVLC native HTTP, so the release
+  cleartext block doesn't apply) — video decoding started in ~1 s.
+- Windows' tree is deep and library-shaped (Music / Pictures / Playlists /
+  Videos → All Videos, Folders, Rating, …): browsing it as folders works;
+  empty folders are common ("Folders" listed 0).
