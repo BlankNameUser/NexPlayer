@@ -93,8 +93,9 @@ public class AbRepeatModuleTest {
 
     @Test public void pastBReturnsToA() {
         looping();
+        m.onPosition(1500);            // the start-of-loop seek to A has landed
         calls.clear();
-        m.onPosition(3400);
+        m.onPosition(3400);            // +10 / a drag past B
         assertEquals("playerSeek 1000", calls.get(0));
         assertEquals("playerNotifyAt 3000 alarm", calls.get(1));
     }
@@ -155,5 +156,26 @@ public class AbRepeatModuleTest {
     @Test public void noDragsNoMenu() {
         assertNull(m.playerDragFeature(0));
         assertNull(m.itemMenuLabel());
+    }
+
+    @Test public void noSecondSeekWhileOwnSeekLands() {
+        looping();
+        armed.onReached(null, 3000);
+        calls.clear();
+        m.onPosition(4000);            // SMB: still reported past B while seeking to A
+        assertTrue(calls.isEmpty());
+        m.onPosition(1500);            // landed inside the loop
+        m.onPosition(4000);            // a real jump past B again
+        assertEquals("playerSeek 1000", calls.get(0));
+    }
+
+    @Test public void stuckPastBGivesUpWaiting() {
+        looping();
+        armed.onReached(null, 3000);
+        calls.clear();
+        for (int i = 0; i < AbRepeatModule.SETTLE_EVENTS; i++) m.onPosition(4000 + i * 1000);
+        assertTrue(calls.isEmpty());
+        m.onPosition(9000);
+        assertEquals("playerSeek 1000", calls.get(0));
     }
 }

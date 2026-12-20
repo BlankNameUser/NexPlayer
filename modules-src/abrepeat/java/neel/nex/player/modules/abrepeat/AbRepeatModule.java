@@ -26,10 +26,15 @@ public final class AbRepeatModule implements NexModulePlayerControls,
 
     static final String F_LOOP = "loop", F_FRAME = "frame-step";
     static final String B_AB = "ab", B_PREV = "prev", B_NEXT = "next";
+    /** After our own seek back to A, position events (about one a second)
+     *  ignored by the past-B check until one is at or before B: over SMB
+     *  the player still reports past B while that seek lands. */
+    static final int SETTLE_EVENTS = 3;
 
     private ModuleHost host;
     private final AbLoop loop = new AbLoop();
     private WeakReference<Activity> player = new WeakReference<>(null);
+    private int settling;
 
     /** At B: back to A and wait for B again (only while looping). */
     private final ModuleHost.PositionAlarm alarm = (p, posMs) -> backToA(p);
@@ -42,6 +47,7 @@ public final class AbRepeatModule implements NexModulePlayerControls,
     private void backToA(Activity p) {
         if (host == null || !loop.looping()) return;
         Activity a = p != null ? p : player.get();
+        settling = SETTLE_EVENTS;
         host.playerSeek(a, loop.a());
         host.playerNotifyAt(a, loop.b(), alarm);
     }
@@ -79,6 +85,7 @@ public final class AbRepeatModule implements NexModulePlayerControls,
                 host.playerShowChip(p, "B must be after A");
                 break;
             case CLEARED:
+                settling = 0;
                 host.playerNotifyAt(p, 0, null);
                 host.playerShowChip(p, "Loop off");
                 break;
@@ -88,6 +95,7 @@ public final class AbRepeatModule implements NexModulePlayerControls,
     // ---- player events ----
     @Override public void onStart(String uri, String title, long durationMs) {
         loop.reset();
+        settling = 0;
     }
 
     @Override public void onPlayerScreenStart(Activity p, String uri, String title) {
@@ -97,11 +105,16 @@ public final class AbRepeatModule implements NexModulePlayerControls,
     /** Safety net for seeks that land past B (+10 near B, a drag past B):
      *  the alarm never fires for those, so go back to A here. */
     @Override public void onPosition(long posMs) {
+        if (settling > 0) {
+            if (posMs <= loop.b()) settling = 0;
+            else { settling--; return; }
+        }
         if (loop.pastB(posMs)) backToA(null);
     }
 
     @Override public void onStop(long posMs, boolean completed) {
         loop.reset();
+        settling = 0;
     }
 
     // ---- module screen: a short how-to ----
