@@ -88,4 +88,22 @@ public class AbRepeatGuardTest {
             assertTrue(f.getName() + " has " + lines + " lines", lines < 599);
         }
     }
+
+    static File repoFile(String rel) {
+        File f = new File(rel);
+        return f.exists() ? f : new File("../" + rel);
+    }
+
+    @Test public void packScriptAndArtwork() throws Exception {
+        String sh = read(repoFile("tools/pack-abrepeat-nx.sh"));
+        assertTrue(sh.contains("\"minHost\": 78"));
+        assertTrue(sh.contains("neel.nex.abrepeat"));
+        assertTrue(sh.contains("--v2"));
+        assertTrue(sh.contains("\"loop\""));
+        assertTrue(sh.contains("\"frame-step\""));
+        assertTrue(sh.contains("ab-repeat-1.0.0.nx"));
+        String art = read(repoFile("modules-src/abrepeat/make_art.py"));
+        for (String a : new String[]{"ab.png", "prev_frame.png", "next_frame.png"})
+            assertTrue(a, art.contains(a));
+    }
 }
