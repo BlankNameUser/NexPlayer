@@ -39,9 +39,19 @@ final class ServerMemory {
 
     /** A server answered (again): remember it, update its name and
      *  address, and count it as found in this search. */
+    /** The name shown for a server. Windows calls its media server
+     *  "PC: account"; an account that is an email is dropped, so the
+     *  address never shows in Network or a title. */
+    static String displayName(String name) {
+        String n = name == null ? "" : name.trim();
+        int colon = n.indexOf(':');
+        if (colon >= 0 && n.substring(colon + 1).contains("@")) n = n.substring(0, colon).trim();
+        return n.isEmpty() ? "Media server" : n;
+    }
+
     synchronized void found(String id, String name, String uri, long now) {
         if (id == null || id.isEmpty() || uri == null || uri.isEmpty()) return;
-        String n = name == null || name.trim().isEmpty() ? "Media server" : name.trim();
+        String n = displayName(name);
         Server s = servers.get(id);
         if (s == null) servers.put(id, new Server(id, n, uri, now));
         else { s.name = n; s.uri = uri; s.lastSeen = now; }
@@ -128,7 +138,7 @@ final class ServerMemory {
                 if (o == null) continue;
                 String id = o.optString("id", ""), uri = o.optString("uri", "");
                 if (id.isEmpty() || uri.isEmpty()) continue;
-                m.servers.put(id, new Server(id, o.optString("name", "Media server"), uri,
+                m.servers.put(id, new Server(id, displayName(o.optString("name", "")), uri,
                         o.optLong("lastSeen", 0)));
             }
         } catch (Exception e) {

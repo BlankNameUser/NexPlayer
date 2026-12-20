@@ -19,6 +19,27 @@ public class ServerMemoryTest {
         return ServerMemory.load(m.save());
     }
 
+    /** Windows names its media server "PC: account"; when the account
+     *  is an email it is dropped so the address never shows. */
+    @Test public void windowsAccountEmailDropped() {
+        assertEquals("CHITRARTH-LAPII", ServerMemory.displayName("CHITRARTH-LAPII: someone@example.com"));
+        assertEquals("Plex: Living Room", ServerMemory.displayName("Plex: Living Room"));
+        assertEquals("Laptop", ServerMemory.displayName(" Laptop "));
+        assertEquals("Media server", ServerMemory.displayName(""));
+        assertEquals("Media server", ServerMemory.displayName(": a@b.c"));
+        ServerMemory m = new ServerMemory();
+        m.found("id1", "PC: a@b.c", U1, 1);
+        assertEquals("PC", m.nameFor(U1));
+    }
+
+    /** A name saved by 1.0.0 (with the email) is shortened on load. */
+    @Test public void savedLongNameShortenedOnLoad() {
+        ServerMemory m = new ServerMemory();
+        m.found("id1", "Laptop", U1, 1);
+        String json = m.save().replace("Laptop", "PC: a@b.c");
+        assertEquals("PC", ServerMemory.load(json).nameFor(U1));
+    }
+
     @Test public void rememberedShowAtOnce() {
         ServerMemory m = one();
         m.searchStarted(0);
