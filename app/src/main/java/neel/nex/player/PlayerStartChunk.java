@@ -564,6 +564,10 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
                 closeExternalPfd();
             }
         }
+        // 5.3: a computer name becomes its IP for libVLC (cache only).
+        if (mediaUri != null && "smb".equals(mediaUri.getScheme())) {
+            mediaUri = Uri.parse(SmbHostResolver.toVlc(mediaUri.toString()));
+        }
         return new Media(libVLC, mediaUri);
     }
 

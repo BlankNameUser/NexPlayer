@@ -295,7 +295,7 @@ abstract class AudioEngineChunk extends AudioQueueChunk {
                 final Quality quality = new Quality();
                 Media media = null;
                 try {
-                    media = new Media(libVLC, toUri(uri));
+                    media = new Media(libVLC, toUri(SmbHostResolver.toVlc(uri)));
                     int flags = uri != null && uri.startsWith("smb://")
                             ? (IMedia.Parse.ParseNetwork | IMedia.Parse.FetchNetwork)
                             : IMedia.Parse.FetchLocal;

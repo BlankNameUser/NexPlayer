@@ -211,7 +211,7 @@ abstract class AudioQueueChunk extends AudioServiceStateChunk {
         // start-at-0-then-seek blip. History semantics unchanged:
         // resumePosition() still decides (finished = -1 = from 0).
         pendingResumeMs = history.resumePosition(historyKey);
-        Media media = new Media(libVLC, toUri(playUri));
+        Media media = new Media(libVLC, toUri(SmbHostResolver.toVlc(playUri)));
         if (pendingResumeMs > 0) {
             try {
                 media.addOption(String.format(Locale.US,

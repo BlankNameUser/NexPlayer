@@ -64,6 +64,21 @@ public class SmbClient  extends SmbUriChunk {
                 ctx == null ? null : ctx.getApplicationContext());
     }
 
+    /** 5.3: a computer name's IPv4 address (NetBIOS through jcifs,
+     *  then DNS), or null. Network: off the main thread only. */
+    String ipv4ForName(String name) {
+        String ip = resolveNameToIp(name);
+        if (ip != null && ip.indexOf(':') < 0) return ip;
+        try {
+            for (java.net.InetAddress a : java.net.InetAddress.getAllByName(name)) {
+                if (a instanceof java.net.Inet4Address) return a.getHostAddress();
+            }
+        } catch (Exception ignored) {
+            // unknown name
+        }
+        return null;
+    }
+
     protected static boolean readPreferSmb1(Context ctx) {
         try { return new Prefs(ctx).preferSmb1(); } catch (Exception e) { return false; }
     }
@@ -180,6 +195,9 @@ public class SmbClient  extends SmbUriChunk {
 
     protected SmbClient(boolean preferSmb1, String signingMode, Context appCtx) {
         super(preferSmb1, signingMode, appCtx);
+        // 5.3: libVLC can't look up Windows computer names; the
+        // resolver asks jcifs (NetBIOS), then DNS (SmbHostResolver).
+        SmbHostResolver.lookup = this::ipv4ForName;
         final Properties props = defaultProperties(preferSmb1,
                 SmbSigning.jcifsSigned(this.signingMode));
         NexLog.note("smb signing mode=" + this.signingMode

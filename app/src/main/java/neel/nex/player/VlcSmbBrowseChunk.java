@@ -204,6 +204,11 @@ abstract class VlcSmbBrowseChunk extends VlcSmbStateChunk {
         // for SMB); the login goes through the native dialog.
         String uri = SmbClient.stripCredentials(smbUri);
         uri = uri.endsWith("/") ? uri : uri + "/";
+        // 5.3: a computer name becomes its IP for libVLC; the items
+        // get the name back below. The login dialog sees the IP.
+        final String askedUri = uri;
+        uri = SmbHostResolver.ensureForVlc(uri);
+        pendingHost = DataWipe.normalizeHost(uri);
 
         final List<MediaItem> collected =
                 Collections.synchronizedList(new ArrayList<MediaItem>());
@@ -229,7 +234,8 @@ abstract class VlcSmbBrowseChunk extends VlcSmbStateChunk {
                             IMedia m = event.media;
                             Uri u = m.getUri();
                             if (u == null) return;
-                            String itemUri = SmbClient.stripCredentials(u.toString());
+                            String itemUri = SmbHostResolver.fromVlc(
+                                    SmbClient.stripCredentials(u.toString()), askedUri);
                             int type = m.getType();
                             boolean isDir = type == IMedia.Type.Directory;
                             String name = m.getMeta(IMedia.Meta.Title);

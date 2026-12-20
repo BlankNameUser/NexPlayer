@@ -141,6 +141,8 @@ public class VlcSmb  extends VlcSmbBrowseChunk {
     public static synchronized Parsed parseTracks(Context ctx, String uri,
                                                   String user, String pass, long timeoutMs) {
         boolean smb = uri != null && uri.startsWith("smb://");
+        // 5.3: a computer name becomes its IP for libVLC.
+        if (smb) uri = SmbHostResolver.ensureForVlc(uri);
         pendingUser = user == null ? "" : user;
         pendingPass = pass == null ? "" : pass;
         pendingHost = smb ? DataWipe.normalizeHost(uri) : "";
