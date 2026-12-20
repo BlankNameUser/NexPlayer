@@ -233,6 +233,7 @@ MobSF scan 3 flagged the new exported activities but raised no dynamic code load
 **Network:**
 - HTTPS only (cleartext is blocked by the network security config).
 - SMB on TCP 445 and NetBIOS 137/139 on the LAN.
+- 5.3, only with the DLNA module installed, its switch on and the Network list open: SSDP on UDP 1900 (multicast 239.255.255.250) to find media servers, then HTTP to those LAN servers for folder listings and playback. All of it is libVLC's own native stack (the app's Java code makes no HTTP request, so the cleartext block is unchanged); folder links must be a private or link-local IP literal. The module stores only server names, ids (UDN) and links in `dlna_servers.xml`.
 - SMB signing is set by the "Smart Sign" mode: browse and login are always signed, bulk copy uses the fast unsigned SMB 2.1 path. "Sign On" signs everything.
 
 ### B5. Exported components

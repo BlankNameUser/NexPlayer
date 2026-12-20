@@ -272,6 +272,28 @@ nxpack fails a package whose dex uses 5.1 types/calls without it.
   playerIsPlaying, playerStepFrame(player, +1/-1): pause, then a
   precise seek of one frame (frame rate of the video track, 1/25 s
   if unknown), parked 250 ms before the end (FrameStep).
+- 5.3 LAN media (permission "lan-media", minHost 79):
+  lanStartDiscovery(context, listener) joins the host's one libVLC
+  UPnP discoverer (SSDP); servers are LanServer(id = UDN, name, uri),
+  replayed to a new listener; handle.stop() leaves it, the last stop
+  ends it, and removing the module stops its handles.
+  lanList(context, uri, callback) lists one UPnP folder with libVLC's
+  network parse, off the main thread, 15 s timeout; only upnp:// or
+  http:// to a private / link-local IP literal (no host names, no
+  login); entries are LanEntry(name, uri, kind folder/video/audio/
+  other, 0, 0). No Java HTTP anywhere: the release cleartext block is
+  untouched. Without the permission discovery is a no-op and lanList
+  answers "Not allowed".
+- 5.3 Network rows (NexModuleNetworkSource, permission "lan-media"
+  required, feature on): rows after the saved SMB servers, read on
+  the UI thread when the Network list loads (SMB rows never wait);
+  onNetworkVisible(true/false) follows the screen (resume, pause,
+  entering shares); refreshNetworkRows() reloads it if showing;
+  long-press a row -> Forget (onForgetRow). Tapping a row or folder
+  opens a read-only MODE_MODULE browser level listed by listFolder:
+  no selection, copy, move, delete, rename, sign-in, item actions or
+  listing filters; file menu = Details only; no thumbnails (they
+  would read the file over Java HTTP). Files play by their URI.
 - Folder listings (NexModuleBrowser, permission "listing"
   required): hide or badge entries of folder listings (not share/
   server lists), login-free URIs, can't add entries, badges <= 12

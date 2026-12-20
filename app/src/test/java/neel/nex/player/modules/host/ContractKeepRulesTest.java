@@ -34,6 +34,7 @@ public class ContractKeepRulesTest {
         assertKept(r, "NexModuleTrackActions");
         assertKept(r, "NexModuleItemActions");
         assertKept(r, "NexModuleMediaInfo");
+        assertKept(r, "NexModuleNetworkSource");
     }
 
     @Test public void nestedContractClassesAreKept() throws Exception {
@@ -45,5 +46,7 @@ public class ContractKeepRulesTest {
         assertTrue(r.contains("-keep public class neel.nex.player.modules.host.NexModulePlayerControls$* { *; }"));
         assertTrue(r.contains("-keep public class neel.nex.player.modules.host.NexModuleTrackActions$* { *; }"));
         assertTrue(r.contains("-keep public class neel.nex.player.modules.host.NexModuleItemActions$* { *; }"));
+        // 5.3: NetworkRow is nested in NexModuleNetworkSource.
+        assertTrue(r.contains("-keep public class neel.nex.player.modules.host.NexModuleNetworkSource$* { *; }"));
     }
 }

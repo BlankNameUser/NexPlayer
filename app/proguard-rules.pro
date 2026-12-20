@@ -70,6 +70,10 @@
 -keep public interface neel.nex.player.modules.host.NexModuleItemActions { *; }
 -keep public class neel.nex.player.modules.host.NexModuleItemActions$* { *; }
 -keep public interface neel.nex.player.modules.host.NexModuleMediaInfo { *; }
+# 5.3: optional Network rows (DLNA) + its NetworkRow class. The
+# ModuleHost$Lan* types are covered by the ModuleHost$* rules above.
+-keep public interface neel.nex.player.modules.host.NexModuleNetworkSource { *; }
+-keep public class neel.nex.player.modules.host.NexModuleNetworkSource$* { *; }
 # Host-side implementations are called only from module code, which R8
 # can't see: keep their public methods explicitly.
 -keepclassmembers class * implements neel.nex.player.modules.host.ModuleHost { public *; }
