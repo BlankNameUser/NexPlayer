@@ -16,9 +16,9 @@ import java.util.Locale;
 final class UpdateCheck {
     private UpdateCheck() {}
     static final String API =
-            "https://api.github.com/repos/BlankNameUser/NexPlayer/releases/latest";
+            "https://api.github.com/repos/OverhaulxNeel/NexPlayer/releases/latest";
     static final String RELEASES_PAGE =
-            "https://github.com/BlankNameUser/NexPlayer/releases/latest";
+            "https://github.com/OverhaulxNeel/NexPlayer/releases/latest";
     private static final String UA = "NexPlayer-Updates/1.0.1";
 
     static final class Result {

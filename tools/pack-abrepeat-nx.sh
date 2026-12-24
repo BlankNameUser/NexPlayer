@@ -1,7 +1,7 @@
 #!/bin/bash
 # Pack the A-B Repeat module (exact A-B loop, frame step; host 5.2),
 # signed with the OFFICIAL module key (../module-keys, never copied into
-# any repo). Output: ../nx-test-kit/9-ab-repeat/ab-repeat-1.0.0.nx
+# any repo). Output: ../nx-test-kit/9-ab-repeat/ab-repeat-1.0.2.nx
 # d8 34 crashes on newer javac output: on Windows run with
 #   JAVAC="/c/Program Files/Java/jdk-17/bin/javac" TMPDIR=C:/... bash tools/pack-abrepeat-nx.sh
 set -euo pipefail
@@ -42,19 +42,22 @@ P="$WORK/pkg"
 mkdir -p "$P"
 cp "$WORK/dex/classes.dex" "$P/classes.dex"
 "$PY" -I "$MOD/make_art.py" "$P" >/dev/null
+# Module icon lives in the .nx: 96px white alpha-mask glyph,
+# host tints it per theme (overrides make_art accent icon;
+# banner.png from make_art stays). Signed via nxpack sign.
+cp "$MOD/assets/icon.png" "$P/icon.png"
 cat > "$P/manifest.json" << 'JSON'
 {
   "id": "neel.nex.abrepeat",
   "name": "A-B Repeat",
-  "version": "1.0.0",
-  "versionCode": 1,
+  "version": "1.0.2",
+  "versionCode": 3,
   "contract": 1,
   "minHost": 78,
   "signing": 2,
   "entry": "neel.nex.player.modules.abrepeat.AbRepeatModule",
   "author": "NexPlayer",
   "description": "Loop part of a video exactly: set A and B on the player. Seeks inside the loop keep it. Optional frame-step buttons.",
-  "accent": "#E0703A",
   "permissions": ["player-events", "player-controls"],
   "features": [
     {"id": "loop", "name": "A-B loop", "default": true},
@@ -63,7 +66,7 @@ cat > "$P/manifest.json" << 'JSON'
 }
 JSON
 
-NX="$OUT/ab-repeat-1.0.0.nx"
+NX="$OUT/ab-repeat-1.0.2.nx"
 rm -f "$NX"
 "$PY" -I "$KIT/nxpack" sign "$P" --key "$KEY" --out "$NX" --v2
 "$PY" -I "$KIT/nxpack" validate "$NX"

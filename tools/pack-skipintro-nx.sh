@@ -1,7 +1,7 @@
 #!/bin/bash
 # Pack the Skip Intro module (per-folder intro and credits auto-skip),
 # signed with the OFFICIAL module key (../module-keys, never copied into
-# any repo). Output: ../nx-test-kit/8-skip-intro/skip-intro-1.0.0.nx
+# any repo). Output: ../nx-test-kit/8-skip-intro/skip-intro-1.0.2.nx
 # d8 34 crashes on newer javac output: on Windows run with
 #   JAVAC="/c/Program Files/Java/jdk-17/bin/javac" TMPDIR=C:/... bash tools/pack-skipintro-nx.sh
 set -euo pipefail
@@ -42,19 +42,22 @@ P="$WORK/pkg"
 mkdir -p "$P"
 cp "$WORK/dex/classes.dex" "$P/classes.dex"
 "$PY" -I "$MOD/make_art.py" "$P" >/dev/null
+# Module icon lives in the .nx: 96px white alpha-mask glyph,
+# host tints it per theme (overrides make_art accent icon;
+# banner.png from make_art stays). Signed via nxpack sign.
+cp "$MOD/assets/icon.png" "$P/icon.png"
 cat > "$P/manifest.json" << 'JSON'
 {
   "id": "neel.nex.skipintro",
   "name": "Skip Intro",
-  "version": "1.0.0",
-  "versionCode": 1,
+  "version": "1.0.2",
+  "versionCode": 3,
   "contract": 1,
   "minHost": 77,
   "signing": 2,
   "entry": "neel.nex.player.modules.skipintro.SkipIntroModule",
   "author": "NexPlayer",
   "description": "Mark a show's intro and credits once; every episode in that folder skips them. Shows whose intro moves between episodes can't be skipped reliably.",
-  "accent": "#7A5CFA",
   "permissions": ["player-events", "player-controls"],
   "features": [
     {"id": "intro", "name": "Skip intro", "default": true},
@@ -63,7 +66,7 @@ cat > "$P/manifest.json" << 'JSON'
 }
 JSON
 
-NX="$OUT/skip-intro-1.0.0.nx"
+NX="$OUT/skip-intro-1.0.2.nx"
 rm -f "$NX"
 "$PY" -I "$KIT/nxpack" sign "$P" --key "$KEY" --out "$NX" --v2
 "$PY" -I "$KIT/nxpack" validate "$NX"

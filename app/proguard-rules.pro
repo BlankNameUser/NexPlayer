@@ -45,6 +45,10 @@
 # Readable stack traces from testers' reports (deobfuscate with mapping.txt).
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+# 6.0.0 VAPT/compat: generic signatures + inner-class metadata
+# survive R8 so DexClassLoader modules reflecting on the
+# contract (old modules included) link exactly as on debug.
+-keepattributes Signature,InnerClasses,EnclosingMethod
 
 # ---- .nx module contract (5.0.21 merge) -------------------------------
 # Modules are compiled outside the APK against ModuleHost/NexModule
@@ -74,7 +78,20 @@
 # ModuleHost$Lan* types are covered by the ModuleHost$* rules above.
 -keep public interface neel.nex.player.modules.host.NexModuleNetworkSource { *; }
 -keep public class neel.nex.player.modules.host.NexModuleNetworkSource$* { *; }
+# 5.4.9: optional Home header action + its HomeAction class.
+# Missing this rule renamed the interface in 5.4.9 release, so
+# Cast 2.3.2 entry class failed to link ("Didn't find class
+# ...CastModule") at install.
+-keep public interface neel.nex.player.modules.host.NexModuleHomeActions { *; }
+-keep public class neel.nex.player.modules.host.NexModuleHomeActions$* { *; }
 # Host-side implementations are called only from module code, which R8
 # can't see: keep their public methods explicitly.
 -keepclassmembers class * implements neel.nex.player.modules.host.ModuleHost { public *; }
 -keepclassmembers class * implements neel.nex.player.modules.host.ModuleHost$* { public *; }
+
+# --- Cast bridge (host-only, for "cast" modules) ---
+# Cast is libVLC renderer + sout chromecast (kept whole by the
+# org.videolan rule above); no Google Cast SDK is bundled.
+# ModuleHost Cast* contract types (CastDevice/CastState/
+# CastListener/CastSearch) are covered by the ModuleHost$*
+# rules above; modules call them from outside the APK.

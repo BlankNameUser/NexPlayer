@@ -44,6 +44,8 @@ public class PlayerActivity extends PlayerLifecycleChunk {
      *  switched on or off on the Modules page applies at once. */
     @Override protected void onResume() {
         super.onResume();
+        CastHeader.refresh(this,
+                findViewById(R.id.btnCast), true);
         if (moduleControls != null)
             moduleControls.refreshToolButtons(
                     (android.widget.LinearLayout) findViewById(R.id.btnLockTool).getParent(),
@@ -85,9 +87,17 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         }
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
+        // 6.0.3: parse the intent BEFORE orientation. When a
+        // cast target is already known/connected this open
+        // is a portrait controller, so latch that first and
+        // landscape is never requested (the manifest no
+        // longer forces landscape either — that rotated the
+        // player landscape, then prepare() rotated it back).
+        applyIntentExtras(getIntent());
+        castPortraitLatch =
+                PlayerCastMode.shouldRoute(this, vaultPlayback);
         // v8: orientation comes from Settings (landscape default,
-        // automatic, portrait) — see applyOrientation(). The manifest
-        // already declares landscape; this is the runtime side of it.
+        // automatic, portrait) — see applyOrientation().
         applyOrientation();
         // Notch: let the video draw into the display cutout area
         // (Fit/Fill used to stop at the cutout edge, leaving a black
@@ -102,18 +112,21 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         // draws — so the user never sees the portrait box. The cover
         // lifts when the window actually turns landscape (see
         // onConfigurationChanged / maybeStartPlayback).
-        if (portraitCover != null && "landscape".equals(videoOrientation())
+        if (portraitCover != null && !castPortraitLatch
+                && "landscape".equals(videoOrientation())
                 && getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) {
             portraitCover.setVisibility(View.VISIBLE);
         }
         // Immersive fullscreen for the whole session — the system bars
         // are never shown again in this activity (see hideSystemUi).
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-        // Internal launch (extras) or external Open-with
-        // (ACTION_VIEW + content/file URI) — see applyIntentExtras.
+        // Intent extras were parsed above, before orientation.
         // No first-run/welcome gate here: a direct external open
         // plays straight away, exactly like an internal one.
-        applyIntentExtras(getIntent());
+        // Cast screen is portrait: never cover it waiting
+        // for a landscape rotation that must not happen.
+        if (castPortraitLatch && portraitCover != null)
+            portraitCover.setVisibility(View.GONE);
         if (vaultPlayback) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         history = new HistoryStore(this);
         folderSubs = new FolderSubtitlePrefs(this);
@@ -214,6 +227,25 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         findViewById(R.id.btnMore).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showMoreMenu(v); pokeControls(); }
         });
+        // 5.4.17: cast icon back on the player top bar
+        // (filled while a TV is selected). Picking a TV
+        // here casts THIS file at its current position;
+        // DISCONNECT in Displays returns to local play.
+        android.widget.ImageButton btnCast =
+                findViewById(R.id.btnCast);
+        if (btnCast != null) {
+            CastHeader.attach(this, btnCast, true);
+            btnCast.setOnClickListener(v -> {
+                pokeControls();
+                if (vaultPlayback) return;
+                savePosition();
+                CastHostState.openDisplays(this, () -> {
+                    seekedToResume = false;
+                    prefTracksApplied = false;
+                    startPlayback(forceSmb1, true);
+                }, null);
+            });
+        }
         // v1-tv3 (TV only): keep the controls alive while the user
         // navigates them with the remote. The 3 s auto-hide used to fire
         // mid-navigation (and focus died with the controls), so the user
@@ -426,6 +458,7 @@ public class PlayerActivity extends PlayerLifecycleChunk {
      *  on top). */
     protected void applyIntentExtras(Intent intent) {
         playUri = intent.getStringExtra(EXTRA_URI);
+        fileSizeBytes = intent.getLongExtra(EXTRA_FILE_SIZE, 0);
         title = intent.getStringExtra(EXTRA_TITLE);
         subtitleUris = intent.getStringArrayListExtra(EXTRA_SUBTITLES);
         smbUser = intent.getStringExtra(EXTRA_SMB_USER);
@@ -456,6 +489,8 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         // historyKey) — the play URI itself can carry the encoded
         // userinfo (VLC's method), which must never be stored.
         vaultPlayback = intent.getBooleanExtra(EXTRA_VAULT, false);
+        castReopen = intent.getBooleanExtra(
+                EXTRA_CAST_REOPEN, false) && !vaultPlayback;
         historyKey = vaultPlayback ? "vault" : SmbClient.stripCredentials(playUri);
         finalSaveDone = false;
         // v8: playback uses the SAME SMB engine that browsed the
@@ -533,6 +568,10 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         boolean hasItem = intent.hasExtra(EXTRA_URI)
                 || (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null);
         if (!hasItem) return;
+        // Notification tap while the cast screen is already
+        // up: nothing to reload or replace.
+        if (intent.getBooleanExtra(EXTRA_CAST_REOPEN, false)
+                && castMode != null) return;
         savePosition();
         cancelSeekPreview(true);
         handler.removeCallbacks(coalescedSeek);
@@ -540,6 +579,12 @@ public class PlayerActivity extends PlayerLifecycleChunk {
         pendingSeekPreview = false;
         setIntent(intent);
         applyIntentExtras(intent);
+        // 6.0.3: a new item while a cast target is known
+        // opens the portrait controller directly too.
+        castPortraitLatch = castMode != null
+                || PlayerCastMode.shouldRoute(this, vaultPlayback);
+        applyOrientation();
+        if (castPortraitLatch) hidePortraitCover();
         prefTracksApplied = false;
         smbRetryDone = false;
         userPaused = false;

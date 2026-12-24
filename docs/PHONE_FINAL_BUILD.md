@@ -15,7 +15,7 @@ particular, NONE of the v1.0 TV-final optimizations were applied).
   (BUILD SUCCESSFUL in 40 s, 0 `error:` lines)
 - **Working copy:** `~/workspace/android/tv-vlc/phone-final/` — a copy of
   the v17 backup (`~/workspace/android/tv-vlc/github-backup/nexplayer/`,
-  the exact tree pushed to BlankNameUser/NexPlayer, commit 2f6108ae),
+  the exact tree pushed to OverhaulxNeel/NexPlayer, commit 2f6108ae),
   with its `restore-assets.sh` run to decode the binary assets
   (launcher icons + gradle-wrapper.jar). The backup dir was NOT
   modified (StreamsActivity.java still there, versionCode still 1).

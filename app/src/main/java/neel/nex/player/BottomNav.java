@@ -124,39 +124,59 @@ public final class BottomNav {
 
     private BottomNav() {}
 
-    /** Sleek hide for entering a module page: pill slides down and
-     *  fades out; content (overlay layout) is revealed smoothly. */
+    /** Instant hide for entering a module page (ghost fix):
+     *  slide+fade drew the bar over the module screen during
+     *  transitions, so the bar is simply GONE, settled. */
     public static void hideBarAnimated(Activity a) {
         final View bar = a.findViewById(R.id.bottomNav);
         if (bar == null) return;
         barHiddenForModule = true;
         bar.setClickable(false);
-        bar.post(() -> {
-            float dy = bar.getHeight() > 0 ? bar.getHeight()
-                    : 84f * a.getResources().getDisplayMetrics().density;
-            bar.animate().cancel();
-            bar.animate().translationY(dy).alpha(0f).setDuration(320L)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                    .withEndAction(() -> bar.setVisibility(View.GONE))
-                    .start();
-        });
+        bar.animate().cancel();
+        bar.clearAnimation();
+        bar.setAlpha(1f);
+        bar.setTranslationY(0f);
+        bar.setVisibility(View.GONE);
     }
 
-    /** Slide the bar back in after returning from a module page.
-     *  No-op (bar already settled) when it was not hidden. */
+    /** Module-page attach (5.4.9 ghost fix): edge-to-edge
+     *  insets + instant GONE ONLY. Deliberately skips
+     *  everything attach() does that can ghost over the
+     *  module UI or disturb nav state: no animateContentIn
+     *  (content fade/slide under a hidden bar), no
+     *  lastShownTab update (the Modules tab stays the last
+     *  shown), no stranded-tab go() hop, no handover
+     *  consumption, no item wiring for a bar nobody sees.
+     *  The Modules screen's attach()+showBarAnimated() on
+     *  return restores the settled bar. */
+    public static void attachHidden(Activity a) {
+        final View bar = a.findViewById(R.id.bottomNav);
+        if (bar == null) return;
+        barHiddenForModule = true;
+        bar.setClickable(false);
+        bar.animate().cancel();
+        bar.clearAnimation();
+        bar.setAlpha(1f);
+        bar.setTranslationY(0f);
+        bar.setVisibility(View.GONE);
+        applyEdgeToEdge(a, bar);
+    }
+
+    /** Show the bar again after returning from a module
+     *  page: INSTANT and settled (5.4.9 ghost fix — the old
+     *  slide/fade-in drew the bar over the returning screen
+     *  while the module UI was still leaving: old + new
+     *  double-draw). No-op when it was not hidden. */
     public static void showBarAnimated(Activity a) {
         final View bar = a.findViewById(R.id.bottomNav);
         if (bar == null || !barHiddenForModule) return;
         barHiddenForModule = false;
-        float dy = 84f * a.getResources().getDisplayMetrics().density;
+        bar.animate().cancel();
+        bar.clearAnimation();
+        bar.setAlpha(1f);
+        bar.setTranslationY(0f);
         bar.setVisibility(View.VISIBLE);
         bar.setClickable(true);
-        bar.setTranslationY(dy);
-        bar.setAlpha(0f);
-        bar.animate().cancel();
-        bar.animate().translationY(0f).alpha(1f).setDuration(320L)
-                .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                .start();
     }
 
     /** 4.1.4: is the Videos tab shown? (Prefs, default true.) */
@@ -446,7 +466,9 @@ public final class BottomNav {
     }
 
     /** Page transition at 1x: everything except the pill fades and
-     *  slides in from the direction of travel (~280 ms), while the
+     *  slides in from the direction of travel (340 ms, matched to
+     *  the indicator slide so content and pill land together on
+     *  every tab), while the
      *  pill stays pixel-identical and the indicator jelly-slides.
      *  Set before the first frame of the destination (attach runs
      *  in onCreate / onResume), so there is no flash of the settled
@@ -459,7 +481,7 @@ public final class BottomNav {
         float density = a.getResources().getDisplayMetrics().density;
         int dir = active > fromPos ? 1 : -1;
         if (root.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) dir = -dir;
-        float startX = dir * 28f * density;
+        float startX = dir * 24f * density;
         ViewGroup group = (ViewGroup) root;
         for (int i = 0; i < group.getChildCount(); i++) {
             View child = group.getChildAt(i);
@@ -468,7 +490,7 @@ public final class BottomNav {
             child.setAlpha(0f);
             child.setTranslationX(startX);
             child.animate().alpha(1f).translationX(0f)
-                    .setDuration(280L)
+                    .setDuration(340L)
                     .setInterpolator(new android.view.animation.DecelerateInterpolator())
                     .start();
         }

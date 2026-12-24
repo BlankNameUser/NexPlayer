@@ -294,6 +294,22 @@ nxpack fails a package whose dex uses 5.1 types/calls without it.
   no selection, copy, move, delete, rename, sign-in, item actions or
   listing filters; file menu = Details only; no thumbnails (they
   would read the file over Java HTTP). Files play by their URI.
+- Cast (5.4.13, permissions "cast" + "home-actions", feature
+  "cast-home", minHost 96): ALL Cast code is host-side —
+  libVLC RendererDiscoverer + MediaPlayer.setRenderer() +
+  sout chromecast engine (CastVlcEngine/CastBridge), Displays
+  dialog, module page, player overlay and routing
+  (CastHostState/CastDialogs/CastScreen/PlayerCastMode).
+  The cast .nx is a thin enabler only: one entry class
+  (NexModule/NexModuleHomeActions), the permissions/feature
+  declaration and the cast icon inside its signed package;
+  no discovery, UI, state or playback logic. Host Cast is
+  dormant unless that enabler is installed and its feature
+  is on (no Home icon beside Refresh, no Displays, no
+  routing); feature-off/removal stops any session. The
+  ModuleHost cast* contract methods remain for the enabler's
+  removal hook and older cast modules. See
+  docs/CAST_HARD_PLAN.md §25.
 - Folder listings (NexModuleBrowser, permission "listing"
   required): hide or badge entries of folder listings (not share/
   server lists), login-free URIs, can't add entries, badges <= 12

@@ -128,12 +128,27 @@ import java.util.List;
 abstract class PlayerReturnChunk extends PlayerPanelChunk {
     @Override protected Runnable redrawAfterReturnRunnable() { return redrawAfterReturn; }
     protected void hideSystemUi() {
+        // Cast controller (portrait, white UI): status +
+        // navigation bars stay visible (Neel, 24 Dec).
+        // Fullscreen immersive is for local video only.
+        if (castMode != null || castReopen) {
+            showSystemUi();
+            return;
+        }
         try {
             WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
             if (c != null) {
                 c.hide(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars());
                 c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
             }
+        } catch (Exception ignored) {}
+    }
+
+    protected void showSystemUi() {
+        try {
+            WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+            if (c != null)
+                c.show(WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.navigationBars());
         } catch (Exception ignored) {}
     }
 
@@ -320,6 +335,7 @@ abstract class PlayerReturnChunk extends PlayerPanelChunk {
     /** Observe the (possibly recreated) video surface so the return
      *  redraw fires the moment it exists, not on a fixed delay. */
     protected void observeVideoSurface() {
+        if (castMode != null) return; // 5.4.13: cast disarms
         try {
             SurfaceView sv = findVideoSurface();
             if (sv != null && sv != observedSurface) {
@@ -448,7 +464,7 @@ abstract class PlayerReturnChunk extends PlayerPanelChunk {
      *  restarted here; only the user's Play press does that. */
     protected final Runnable redrawAfterReturn = new Runnable() {
         @Override public void run() {
-            if (player == null || backgrounded || isFinishing() || isDestroyed()) return;
+            if (castMode != null || player == null || backgrounded || isFinishing() || isDestroyed()) return;
             if (seekPreview) return; // a preview already owns the frame
             try {
                 if (videoLayout != null && !player.getVLCVout().areViewsAttached()) {

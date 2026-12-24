@@ -4,6 +4,7 @@ import android.os.Build;
 import android.net.Uri;
 import android.view.PixelCopy;
 import android.view.SurfaceView;
+import android.view.View;
 
 import androidx.core.view.WindowInsetsCompat;
 
@@ -238,6 +239,48 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
         if (playUri == null || playUri.isEmpty()) {
             showErrorDialog(getString(R.string.player_error_no_video));
             return false;
+        }
+        // 5.4.9 VLC-style routing: a renderer selected through
+        // the generic cast bridge turns normal play into cast
+        // playback (no local engine is created). Vault never
+        // casts. If the selection went away while this player
+        // was open (Displays DISCONNECT), fall through local.
+        if (PlayerCastMode.shouldRoute(this, vaultPlayback)) {
+            // Latch portrait before the controller builds,
+            // whichever path routed here (open, next
+            // episode, Displays pick).
+            castPortraitLatch = true;
+            applyOrientation();
+            CastStageLog.append(this, "route-cast");
+            return startCastPlayback();
+        }
+        // 5.4.13 disconnect-to-local sequencing (docs §24
+        // residual seam): a cast player may still be
+        // releasing asynchronously (Disconnect / DISCONNECT
+        // / module removal). Creating the local LibVLC over
+        // that sout teardown is the same instance-overlap
+        // crash class, so wait it out off-main once per
+        // release, then re-enter. Bounded: after 5 s local
+        // playback starts anyway rather than hanging.
+        Object castRelease = CastBridge.pendingReleaseToken();
+        if (castRelease != null
+                && castRelease != castReleaseWaited) {
+            castReleaseWaited = castRelease;
+            final boolean fv1 = forceV1;
+            final boolean defer = deferIfBackgrounded;
+            new Thread(() -> {
+                CastBridge.awaitRelease(castRelease, 5000);
+                handler.post(() -> {
+                    if (!isFinishing() && !isDestroyed())
+                        startPlayback(fv1, defer);
+                });
+            }, "cast-release-wait").start();
+            return true;
+        }
+        if (castMode != null) {
+            castMode.close();
+            castMode = null;
+            restoreLocalControls();
         }
         cancelSeekPreview(true);
         handler.removeCallbacks(coalescedSeek);
@@ -536,8 +579,13 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
         if (muteForExactAudio) {
             try {
                 int v = player.getVolume();
-                startupVolume = v >= 0 ? v : 100;
-                if (startupVolume != 0) player.setVolume(0);
+                // 5.3.1 (TV 5.0.4 fix ported): never capture 0 —
+                // before the audio output primes over SMB
+                // getVolume() can read a transient 0, and
+                // restoring it on Playing left silent playback
+                // until seek/restart. In-app volume is always 100.
+                startupVolume = v > 0 ? v : 100;
+                player.setVolume(0);
                 startupMuted = true;
             } catch (Exception ignored) {
                 startupMuted = false;
@@ -545,6 +593,242 @@ abstract class PlayerStartChunk extends PlayerEngineChunk {
         }
         player.play();
         return true;
+    }
+
+    /** Cast playback for this item: resume position and the
+     *  .vtt sidecar travel with the load; local controls hide
+     *  behind the cast panel (top bar/back/title stay). */
+    /** Generation of the latest cast start; a local-engine
+     *  teardown callback from an older start (user left,
+     *  disconnected, or opened another file meanwhile)
+     *  must never issue its cast load. */
+    private int castStartGeneration;
+    /** Cast release token already waited out (above). */
+    private Object castReleaseWaited;
+
+    protected boolean startCastPlayback() {
+        CastStageLog.append(this, "cast-start-teardown");
+        // Crash guard (5.4.12 sequencing): no local
+        // player/vout may live while casting, and the cast
+        // load must not start until the local engine is
+        // fully released — two LibVLC instances overlapping
+        // sout is a crash suspect. But the teardown itself
+        // (stop/release/libVLC.release over SMB) blocked
+        // the main thread: the dim/hang before "keeps
+        // stopping". So: listener-null + detach on main,
+        // stop/release on a background thread, cast load
+        // from its main-thread callback. No local surface
+        // attach happens while a renderer is connected,
+        // and there is still no silent local fallback.
+        final int generation = ++castStartGeneration;
+        // 5.4.13: local surface callbacks must not stay
+        // armed in cast mode. A surfaceCreated/Changed
+        // during cast (rotation, return) posted the local
+        // return-redraw against a torn-down local engine.
+        // Disarm here; observeVideoSurface re-arms on the
+        // next local attach, and the callback/redraw also
+        // guard on castMode.
+        if (observedSurface != null) {
+            try {
+                observedSurface.getHolder()
+                        .removeCallback(surfaceCallback);
+            } catch (Exception ignored) {}
+            observedSurface = null;
+        }
+        handler.removeCallbacks(redrawAfterReturnRunnable());
+        cancelSeekPreview(true);
+        handler.removeCallbacks(coalescedSeek);
+        handler.removeCallbacks(trackSwitchResume);
+        trackSwitching = false;
+        pendingSeekTarget = -1;
+        pendingSeekPreview = false;
+        final MediaPlayer localPlayer = player;
+        player = null;
+        final org.videolan.libvlc.LibVLC localVlc = libVLC;
+        libVLC = null;
+        final android.os.ParcelFileDescriptor localPfd =
+                externalPfd;
+        externalPfd = null;
+        if (localPlayer != null) {
+            try { localPlayer.setEventListener(null); }
+            catch (Exception ignored) {}
+            try {
+                if (!localPlayer.isReleased()
+                        && localPlayer.getVLCVout()
+                                .areViewsAttached())
+                    localPlayer.detachViews();
+            } catch (Exception ignored) {}
+        }
+        if (isFinishing() || isDestroyed()) {
+            releaseLocalEngineAsync(localPlayer, localVlc,
+                    localPfd, null);
+            return true;
+        }
+        if (castMode == null) {
+            castMode = PlayerCastMode.create(this,
+                    new PlayerCastMode.Callbacks() {
+                @Override public void saveCastPosition(
+                        long pos, long dur) {
+                    if (!vaultPlayback && history != null
+                            && historyKey != null) {
+                        try {
+                            history.savePosition(
+                                    historyKey, pos, dur);
+                        } catch (Exception ignored) {}
+                    }
+                }
+                @Override public void disconnectToLocal(long pos) {
+                    // Invalidate any pending teardown
+                    // callback: it must not cast after the
+                    // user chose local playback.
+                    castStartGeneration++;
+                    castMode = null;
+                    restoreLocalControls();
+                    // Local playback resumes at the cast
+                    // position (saved above via saveNow).
+                    seekedToResume = false;
+                    prefTracksApplied = false;
+                    startPlayback(forceSmb1, true);
+                }
+                @Override public void castStopped() {
+                    castStartGeneration++;
+                    castMode = null;
+                    finish();
+                }
+            });
+            // No bridge: still no silent local fallback —
+            // the caller routed here because a renderer is
+            // connected; show the error instead of playing
+            // on the phone.
+            if (castMode == null) {
+                releaseLocalEngineAsync(localPlayer, localVlc,
+                        localPfd, null);
+                showErrorDialog("Couldn't start on the TV");
+                return true;
+            }
+        }
+        if (topBar != null)
+            topBar.setVisibility(android.view.View.GONE);
+        if (centerControls != null)
+            centerControls.setVisibility(
+                    android.view.View.GONE);
+        if (controlsBar != null)
+            controlsBar.setVisibility(android.view.View.GONE);
+        if (tapOverlay != null) tapOverlay.setClickable(false);
+        View subs = findViewById(R.id.btnSubtitles);
+        if (subs != null) subs.setVisibility(android.view.View.GONE);
+        View more = findViewById(R.id.btnMore);
+        if (more != null) more.setVisibility(android.view.View.GONE);
+        long resume = 0;
+        if (!seekedToResume && history != null) {
+            try { resume = history.resumePosition(historyKey); }
+            catch (Exception ignored) {}
+        }
+        seekedToResume = true;
+        final PlayerCastMode mode = castMode;
+        final long resumeMs = resume;
+        // Panel up now ("Connecting…"); load only after
+        // the local engine is gone.
+        long knownDur = 0;
+        if (history != null) {
+            try { knownDur = history.durationMs(historyKey); }
+            catch (Exception ignored) {}
+        }
+        mode.prepare(playUri, title,
+                PlayerCastMode.castSubtitle(subtitleUris),
+                smbUser, smbPass, smbDomain, historyKey,
+                fileSizeBytes, knownDur);
+        // Notification reopen: screen only, the file is
+        // already casting — never reload it.
+        // Re-opening the file that is already casting shows
+        // the controller; it must never reload/restart it.
+        final boolean reopenOnly = castReopen
+                || PlayerCastMode.isCastingSame(this, playUri);
+        castReopen = false;
+        if (localPlayer == null && localVlc == null) {
+            if (localPfd != null) {
+                try { localPfd.close(); }
+                catch (Exception ignored) {}
+            }
+            if (!reopenOnly) mode.beginLoad(resumeMs);
+            return true;
+        }
+        releaseLocalEngineAsync(localPlayer, localVlc,
+                localPfd, () -> {
+            // Stale when the user left/disconnected/stopped
+            // or a newer start superseded this one.
+            if (generation != castStartGeneration
+                    || castMode != mode
+                    || isFinishing() || isDestroyed())
+                return;
+            if (!reopenOnly) mode.beginLoad(resumeMs);
+        });
+        return true;
+    }
+
+    /** Stop/release the captured local engine off the main
+     *  thread (VLC PlayerController.release runs on IO),
+     *  then run {@code after} on main. Fields were already
+     *  nulled by the caller, so nothing else can touch
+     *  these instances. */
+    private void releaseLocalEngineAsync(
+            MediaPlayer localPlayer,
+            org.videolan.libvlc.LibVLC localVlc,
+            android.os.ParcelFileDescriptor localPfd,
+            Runnable after) {
+        if (localPlayer == null && localVlc == null
+                && localPfd == null) {
+            if (after != null) handler.post(after);
+            return;
+        }
+        new Thread(() -> {
+            if (localPlayer != null) {
+                // Local player only (not the cast player):
+                // stop ends local playback promptly; this
+                // is the pre-existing local teardown order,
+                // just off the main thread now.
+                try {
+                    if (!localPlayer.isReleased())
+                        localPlayer.stop();
+                } catch (Exception ignored) {}
+                try {
+                    if (!localPlayer.isReleased())
+                        localPlayer.release();
+                } catch (Exception ignored) {}
+            }
+            if (localPfd != null) {
+                try { localPfd.close(); }
+                catch (Exception ignored) {}
+            }
+            if (localVlc != null) {
+                try { localVlc.release(); }
+                catch (Exception ignored) {}
+            }
+            if (after != null) handler.post(after);
+        }, "cast-local-teardown").start();
+    }
+
+    protected void restoreLocalControls() {
+        castReopen = false;
+        // Explicit return to local playback: the video
+        // orientation applies again from here.
+        castPortraitLatch = false;
+        if (topBar != null)
+            topBar.setVisibility(android.view.View.VISIBLE);
+        // Back to the video orientation (cast was portrait).
+        applyOrientation();
+        if (centerControls != null)
+            centerControls.setVisibility(
+                    android.view.View.VISIBLE);
+        if (controlsBar != null)
+            controlsBar.setVisibility(android.view.View.VISIBLE);
+        if (tapOverlay != null) tapOverlay.setClickable(true);
+        View subs = findViewById(R.id.btnSubtitles);
+        if (subs != null)
+            subs.setVisibility(android.view.View.VISIBLE);
+        View more = findViewById(R.id.btnMore);
+        if (more != null)
+            more.setVisibility(android.view.View.VISIBLE);
     }
 
     /** Build the libVLC Media for this item. content:// (external

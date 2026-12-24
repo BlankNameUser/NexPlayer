@@ -29,6 +29,12 @@ public final class ModuleRegistry {
         Intent i = new Intent(activity, ModuleScreenActivity.class);
         i.putExtra(ModuleScreenActivity.EXTRA_MODULE_ID, moduleId);
         activity.startActivity(i);
+        // No window transition into a module page (5.4 ghost
+        // fix): the theme's slide/fade drew the Modules screen
+        // under the fading-in module UI (old + new overlap)
+        // while the bottom bar also slid away. Single tree,
+        // like tab switches — the bar slide is the only motion.
+        activity.overridePendingTransition(0, 0);
     }
 
     /** 5.2: every installed module offering a (legacy) item-menu

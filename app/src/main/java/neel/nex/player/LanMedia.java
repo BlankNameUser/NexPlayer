@@ -158,6 +158,11 @@ final class LanMedia {
     // ---- runtime (libVLC, Android) ----
 
     private static LibVLC lib;
+    /** 5.4.13 cast-load exclusivity (CastLibVlcGate), as
+     *  in VlcSmbStateChunk: no DLNA LibVLC creation while
+     *  a cast load starts. */
+    private static volatile boolean castExclusive;
+    private static int listsInFlight;
     private static MediaDiscoverer discoverer;
     private static MediaList servers;
     private static final Map<Handle, Owner> HANDLES = new LinkedHashMap<>();
@@ -175,8 +180,23 @@ final class LanMedia {
     }
 
     private static synchronized LibVLC lib(Context c) {
-        if (lib == null && c != null) lib = VlcSmbStateChunk.tryCreateLib(c, new ArrayList<String>());
+        if (castExclusive) return null;
+        if (c != null) lib = SharedLibVlc.get(c);
         return lib;
+    }
+
+    /** Release the static DLNA instance for Cast
+     *  (CastLibVlcGate), only when nothing owns it: an
+     *  active discovery handle or an in-flight folder list
+     *  keeps it (releasing under them could crash DLNA;
+     *  that overlap is the documented residual). The next
+     *  DLNA use recreates it. Off-main-thread safe. */
+        static synchronized void releaseLibForCast(boolean exclusive) {
+        // 5.4.14: shared instance never released for cast.
+    }
+
+    static void clearCastExclusive() {
+        castExclusive = false;
     }
 
     /** Starts (or joins) the shared discovery; the listener first hears
@@ -276,6 +296,7 @@ final class LanMedia {
     /** Lists a UPnP folder off the main thread; the callback runs on the
      *  main thread. Callers check {@link #listable} first. */
     static void list(final Context c, final String uri, final ModuleHost.LanListCallback cb) {
+        synchronized (LanMedia.class) { listsInFlight++; }
         final Handler main = new Handler(Looper.getMainLooper());
         // 5.3 phone test: a listing that had to start UPnP from scratch
         // failed ("No response from browse() action"); opening a server
@@ -285,6 +306,9 @@ final class LanMedia {
         Thread t = new Thread(() -> {
             List<ModuleHost.LanEntry> out = listBlocking(c, uri);
             main.post(() -> {
+                synchronized (LanMedia.class) {
+                    listsInFlight--;
+                }
                 release(hold);
                 try {
                     if (out == null) cb.onList(null, ERROR_REACH);

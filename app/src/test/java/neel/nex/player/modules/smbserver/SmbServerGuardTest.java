@@ -70,11 +70,12 @@ public class SmbServerGuardTest {
         String manifest = read("src/main/AndroidManifest.xml");
         assertTrue(manifest.contains(".ModuleForegroundService"));
         assertTrue(manifest.contains("foregroundServiceType=\"dataSync\""));
-        assertFalse(manifest.contains(
-                "android.permission.CHANGE_WIFI_MULTICAST_STATE"));
-        // Permission set is exactly the pre-existing one.
+        // CHANGE_WIFI_MULTICAST_STATE is Cast's (5.4.7 libVLC
+        // renderer discovery holds a MulticastLock), not
+        // smbserver's; the set below is exact, nothing else.
         String[] expected = {"INTERNET", "USE_BIOMETRIC", "ACCESS_NETWORK_STATE",
-                "ACCESS_WIFI_STATE", "WAKE_LOCK", "READ_EXTERNAL_STORAGE",
+                "ACCESS_WIFI_STATE", "CHANGE_WIFI_MULTICAST_STATE",
+                "WAKE_LOCK", "READ_EXTERNAL_STORAGE",
                 "READ_MEDIA_VIDEO", "READ_MEDIA_AUDIO", "MANAGE_EXTERNAL_STORAGE",
                 "POST_NOTIFICATIONS", "REQUEST_INSTALL_PACKAGES",
                 "WRITE_EXTERNAL_STORAGE", "FOREGROUND_SERVICE\"",

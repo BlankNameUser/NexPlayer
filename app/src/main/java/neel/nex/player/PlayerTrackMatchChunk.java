@@ -213,7 +213,19 @@ abstract class PlayerTrackMatchChunk extends PlayerTracksChunk {
         if (!startupMuted) return;
         startupMuted = false;
         if (player == null) return;
-        try { player.setVolume(startupVolume); } catch (Exception ignored) {}
+        // 5.3.1 (TV 5.0.4 fix ported): re-assert 100 on Playing
+        // (in-app volume is always 100, no user volume control)
+        // unless audio is deliberately off — a remembered
+        // VALUE_OFF or the global preferred language "none" with
+        // no remembered pick. startupVolume is never 0 now
+        // (capture guard); this is belt-and-braces.
+        String pref = rememberedAudioPref();
+        boolean audioOff = TrackPrefs.VALUE_OFF.equals(pref)
+                || FolderAudioPrefs.VALUE_OFF.equals(pref)
+                || (pref == null && prefs != null
+                        && "none".equals(prefs.prefAudioLang()));
+        int target = audioOff ? startupVolume : 100;
+        try { player.setVolume(target); } catch (Exception ignored) {}
     }
 
     /** True when the currently selected track already is the

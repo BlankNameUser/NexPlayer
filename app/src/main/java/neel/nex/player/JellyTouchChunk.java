@@ -127,18 +127,25 @@ abstract class JellyTouchChunk extends JellySlideChunk {
             }
             case MotionEvent.ACTION_UP: {
                 dragging = false;
-                int nearest = nearestSelectableTab(dragPos);
-                float from = dragPos;
+                int nearest = nearestSelectableTabForU(dragPos);
+                // Drag state is slot units; the handover /
+                // setActiveTab edge speaks logical tab units.
+                float[] w = tabWeights();
+                float from = NavSlotMath.logicalForU(w, dragPos);
+                float scale = NavSlotMath.velocityScale(w, from);
+                float vel = scale > 0.0001f ? posVel / scale : 0f;
                 if (dragListener != null) {
-                    dragListener.onDragSelect(nearest, from, posVel);
+                    dragListener.onDragSelect(nearest, from, vel);
                 } else {
-                    setActiveTab(activeTab, from, posVel);
+                    setActiveTab(activeTab, from, vel);
                 }
                 break;
             }
             case MotionEvent.ACTION_CANCEL:
                 dragging = false;
-                setActiveTab(activeTab, dragPos, 0f);
+                setActiveTab(activeTab,
+                        NavSlotMath.logicalForU(tabWeights(), dragPos),
+                        0f);
                 break;
         }
         return true;
@@ -150,63 +157,53 @@ abstract class JellyTouchChunk extends JellySlideChunk {
         return n;
     }
 
-    /** Tab-unit position under an x coordinate (RTL-safe). Piecewise
-     *  inverse of centerForPos(): with Videos hidden its segment is
-     *  the Home/Network boundary, so the drag position crosses it
-     *  smoothly and nearestSelectableTab() lands on a real tab. */
+    /** Slot-unit position under an x coordinate (RTL-safe),
+     *  clamped to the first/last selectable tab centres so a
+     *  drag can never pull the indicator off the visible tabs. */
     protected float posAtX(float x) {
-        int n = getChildCount();
-        if (n < 2) return activeTab;
-        for (int i = 0; i < n - 1; i++) {
-            float a = tabCenterX(i), b = tabCenterX(i + 1);
-            if ((x - a) * (x - b) <= 0f && a != b) {
-                return i + clamp((x - a) / (b - a), 0f, 1f);
-            }
+        float[] w = tabWeights();
+        float total = NavSlotMath.total(w);
+        if (total <= 0f || getWidth() <= 0) return pos;
+        float frac = clamp(x / getWidth(), 0f, 1f);
+        if (getLayoutDirection() == LAYOUT_DIRECTION_RTL)
+            frac = 1f - frac;
+        float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+        for (int i = 0; i < getChildCount(); i++) {
+            if (!isTabSelectable(i)) continue;
+            float u = NavSlotMath.uForTab(w, i);
+            lo = Math.min(lo, u);
+            hi = Math.max(hi, u);
         }
-        // Outside the end centres: clamp to the nearer end.
-        return Math.abs(x - tabCenterX(0)) <= Math.abs(x - tabCenterX(n - 1))
-                ? 0f : n - 1f;
+        if (hi < lo) return pos;
+        return clamp(frac * total, lo, hi);
     }
 
-    /** Indicator centre for a position in logical tab units:
-     *  piecewise-linear between the actual cell centres. With all
-     *  four tabs shown this is exactly the old uniform geometry;
-     *  with Videos hidden (weight 0, centre on the Home/Network
-     *  boundary) Home/Network/Settings centres are still hit
-     *  exactly, and mid-toggle the centre tracks the gliding cells. */
-    protected float centerForPos(float p) {
-        int n = getChildCount();
-        if (n == 0) return getWidth() / 2f;
-        float clamped = clamp(p, 0f, n - 1f);
-        int i = Math.min((int) Math.floor(clamped), n - 2);
-        if (i < 0) return tabCenterX(0);
-        float f = clamped - i;
-        return tabCenterX(i) + (tabCenterX(i + 1) - tabCenterX(i)) * f;
+    /** Indicator centre x for a slot position: cells are
+     *  laid out by weight, so centre = u/total of the width
+     *  (mirrored in RTL) — exact for every shown/hidden
+     *  combination and mid-toggle. */
+    protected float centerForPos(float u) {
+        float total = NavSlotMath.total(tabWeights());
+        if (total <= 0f || getWidth() <= 0) return getWidth() / 2f;
+        float frac = clamp(u / total, 0f, 1f);
+        if (getLayoutDirection() == LAYOUT_DIRECTION_RTL)
+            frac = 1f - frac;
+        return frac * getWidth();
     }
 
     // ---- geometry -------------------------------------------------------
 
-    protected float tabCenterX(int tab) {
-        View child = getChildAt(tab);
-        if (child == null) return getWidth() / 2f;
-        return child.getLeft() + child.getWidth() / 2f;
-    }
-
-    /** Signed overall direction (negative in RTL); only its sign is
-     *  used now (panel drift / lean), centres come from centerForPos. */
-    protected float tabStepX() {
-        int n = getChildCount();
-        if (n < 2) return 0f;
-        return (tabCenterX(n - 1) - tabCenterX(0)) / (n - 1);
+    /** Travel direction sign (negative in RTL), for panel
+     *  drift / lean only. */
+    protected float directionSign() {
+        return getLayoutDirection() == LAYOUT_DIRECTION_RTL
+                ? -1f : 1f;
     }
 
     protected static float clamp(float v, float lo, float hi) {
         return Math.max(lo, Math.min(hi, v));
     }
 
-    protected static int clampInt(int v, int lo, int hi) {
-        return Math.max(lo, Math.min(hi, v));
-    }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
@@ -255,30 +252,20 @@ abstract class JellyTouchChunk extends JellySlideChunk {
         }
         float density = getResources().getDisplayMetrics().density;
         float inset = IND_INSET_DP * density;
-        View cell = getChildAt(clampInt(targetTab, 0, getChildCount() - 1));
-        float cellW = cell.getWidth();
-        if (cellW <= 0f) {
-            // Target cell not laid out (or hidden): fall back to the
-            // average selectable cell so the indicator never vanishes.
-            float sum = 0f;
-            int count = 0;
-            for (int i = 0; i < getChildCount(); i++) {
-                if (isTabSelectable(i) && getChildAt(i).getWidth() > 0) {
-                    sum += getChildAt(i).getWidth();
-                    count++;
-                }
-            }
-            cellW = count > 0 ? sum / count : w / Math.max(1, getChildCount());
-        }
+        // Every visible cell is one slot wide, whatever is
+        // hidden: indicator width from slot width, smooth
+        // through show/hide toggles (total is fractional then).
+        float total = NavSlotMath.total(tabWeights());
+        float cellW = total > 0f ? w / total : w;
         float baseW = Math.max(0f, cellW - inset * 2f);
         float baseH = Math.max(0f, h - inset * 2f);
-        float step = tabStepX();
+        float step = directionSign();
         float centerX = centerForPos(pos);
         // Panel drift: up to 4dp toward the target, eased by the
         // normalised remaining offset, scaled by press progress so
         // it is zero on the first frame (no pill jump between
         // screens) and decays as the indicator arrives.
-        float offset = clamp(targetTab - pos, -1f, 1f);
+        float offset = clamp(targetU() - pos, -1f, 1f);
         float eased = offset * (2f - Math.abs(offset));
         centerX += clamp(press, 0f, 1f) * eased * PANEL_DRIFT_DP * density
                 * Math.signum(step == 0f ? 1f : step);

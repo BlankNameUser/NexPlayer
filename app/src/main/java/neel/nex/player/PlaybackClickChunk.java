@@ -192,6 +192,7 @@ abstract class PlaybackClickChunk extends PlaybackChipChunk {
             i.putExtra(PlayerActivity.EXTRA_SUB_LINE, subLineFor(item));
             playNextRequested = false;
             i.putExtra(PlayerActivity.EXTRA_TITLE, item.name);
+            i.putExtra(PlayerActivity.EXTRA_FILE_SIZE, item.size);
             // v7: the player used to do a full SMB folder listing on
             // the UI thread in onCreate to find external subtitles —
             // seconds of network I/O blocking the main thread at the

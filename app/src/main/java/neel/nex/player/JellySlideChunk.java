@@ -75,10 +75,10 @@ import android.view.View;
 /** Chunk of JellyNavView — split for size only; behavior identical to the
  *  original single file. See JellyNavView for the assembled class. */
 abstract class JellySlideChunk extends JellyStateChunk {
-    protected abstract int nearestSelectableTab(float pos);
-    // Cross-chunk declarations (implemented in a later chunk).
     // Cross-chunk declarations (implemented in a later chunk).
     protected abstract boolean isTabSelectable(int tab);
+    protected abstract int nearestSelectableTab(int tab);
+    protected abstract int nearestSelectableTabForU(float u);
     protected JellySlideChunk(Context ctx, AttributeSet attrs) { super(ctx, attrs); }
     public void setActiveTab(int tab, int animateFrom) {
         setActiveTab(tab, animateFrom < 0 ? Float.NaN : (float) animateFrom);
@@ -99,13 +99,23 @@ abstract class JellySlideChunk extends JellyStateChunk {
         activeTab = tab;
         targetTab = tab;
         if (Float.isNaN(fromPos) || Math.abs(fromPos - tab) < 0.001f) {
-            pendingFromPos = Float.NaN;
-            // Idempotent re-attach (Home attaches in onCreate AND
-            // onResume): never cancel a slide already heading here.
+            // Idempotent re-attach (Home/Modules/Settings attach
+            // in onCreate AND onResume, before first layout):
+            // NEVER kill a slide already heading here — neither
+            // a running one nor the pending first-layout one.
+            // 6.0.3 root cause: the onResume re-attach cleared
+            // pendingFromPos, so those tabs teleported while
+            // Network (attach once, in Browser onCreate) slid.
             if (animator != null && pos >= 0f) return;
+            if (!Float.isNaN(pendingFromPos)) return;
             cancelAnimator();
             post(new Runnable() {
-                @Override public void run() { placeIndicator(tab); }
+                @Override public void run() {
+                    // A real slide may have started meanwhile.
+                    if (animator == null
+                            && Float.isNaN(pendingFromPos))
+                        placeIndicator(tab);
+                }
             });
             return;
         }
@@ -118,8 +128,9 @@ abstract class JellySlideChunk extends JellyStateChunk {
             // the screen we came from.
             pendingFromPos = fromPos;
             pendingFromVel = fromVel;
-            pos = fromPos;
-            posVel = fromVel;
+            pos = NavSlotMath.uForLogical(tabWeights(), fromPos);
+            posVel = fromVel * NavSlotMath.velocityScale(
+                    tabWeights(), fromPos);
             press = 0f;
             pressVel = 0f;
             scaleX = scaleY = 1f;
@@ -138,10 +149,15 @@ abstract class JellySlideChunk extends JellyStateChunk {
         startAnimator();
     }
 
+    /** fromPos/fromVel are LOGICAL tab units (handover);
+     *  converted to slot units here, once, so every tab
+     *  pair — hidden tabs included — travels the same
+     *  visual distance at the same speed. */
     protected void startSlide(float fromPos, float fromVel) {
         boolean keepPress = animator != null; // e.g. settling after a drag
-        pos = fromPos;
-        posVel = fromVel;
+        float[] w = tabWeights();
+        pos = NavSlotMath.uForLogical(w, fromPos);
+        posVel = fromVel * NavSlotMath.velocityScale(w, fromPos);
         if (!keepPress) {
             press = 0f;
             pressVel = 0f;
@@ -187,7 +203,7 @@ abstract class JellySlideChunk extends JellyStateChunk {
     }
 
     protected boolean settled() {
-        return Math.abs(pos - targetTab) < 0.002f && Math.abs(posVel) < 0.02f
+        return Math.abs(pos - targetU()) < 0.002f && Math.abs(posVel) < 0.02f
                 && press < 0.01f && Math.abs(pressVel) < 0.05f
                 && Math.abs(scaleX - 1f) < 0.005f && Math.abs(scaleXVel) < 0.05f
                 && Math.abs(scaleY - 1f) < 0.005f && Math.abs(scaleYVel) < 0.05f
@@ -217,11 +233,11 @@ abstract class JellySlideChunk extends JellyStateChunk {
         if (dragging) {
             pos = dragPos; // finger-driven; posVel tracked in touch
         } else {
-            spring(pos, posVel, targetTab, POS_K, POS_Z, dt);
+            spring(pos, posVel, targetU(), POS_K, POS_Z, dt);
             pos = springX; posVel = springV;
         }
         // Press progress: up while travelling / dragged / held.
-        boolean travelling = Math.abs(pos - targetTab) > 0.02f
+        boolean travelling = Math.abs(pos - targetU()) > 0.02f
                 || Math.abs(posVel) > 0.3f;
         float pressTarget = (dragging || travelling
                 || System.currentTimeMillis() < pressHeldUntilMs) ? 1f : 0f;
@@ -238,13 +254,19 @@ abstract class JellySlideChunk extends JellyStateChunk {
         scaleY = springX; scaleYVel = springV;
     }
 
-    /** Target tab's icon+label grow to 1.2 with press progress. */
+    /** Icon+label emphasis (to 1.2) follows the indicator:
+     *  each tab grows by press x proximity to the travelling
+     *  indicator, so emphasis hands over smoothly instead of
+     *  teleporting to the target tab on the first frame. */
     protected void applyTabScales() {
-        int contentTab = dragging ? nearestSelectableTab(pos) : targetTab;
-        float s = 1f + 0.2f * JellyTouchChunk.clamp(press, 0f, 1f);
+        float[] w = tabWeights();
+        float p = JellyTouchChunk.clamp(press, 0f, 1f);
         for (int i = 0; i < getChildCount(); i++) {
             View child = getChildAt(i);
-            float cs = i == contentTab ? s : 1f;
+            float proximity = JellyTouchChunk.clamp(
+                    1f - Math.abs(pos - NavSlotMath.uForTab(w, i)),
+                    0f, 1f);
+            float cs = 1f + 0.2f * p * proximity;
             if (child.getScaleX() != cs) {
                 child.setScaleX(cs);
                 child.setScaleY(cs);
@@ -260,7 +282,7 @@ abstract class JellySlideChunk extends JellyStateChunk {
     }
 
     protected void placeIndicator(int tab) {
-        pos = tab;
+        pos = NavSlotMath.uForTab(tabWeights(), tab);
         targetTab = tab;
         posVel = 0f;
         press = 0f;

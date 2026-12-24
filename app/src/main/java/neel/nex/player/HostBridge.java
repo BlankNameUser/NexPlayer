@@ -574,4 +574,78 @@ public final class HostBridge implements ModuleHost {
     @Override public void refreshNetworkRows() {
         NetworkSourceSlots.requestRefresh();
     }
+
+    // ---- 5.4: official Cast bridge ("cast") ----
+    // Host-only capability: the Cast SDK needs manifest
+    // declarations + Play Services, which a .nx cannot carry.
+    // CastBridge gates on the permission and normalises; the
+    // libVLC renderer work lives in CastVlcEngine.
+    // Built lazily: field initialisers run before the
+    // constructor assigns moduleId/permissions.
+    private CastBridge castBridge;
+    private CastBridge cast() {
+        if (castBridge == null)
+            castBridge = new CastBridge(moduleId, permissions);
+        return castBridge;
+    }
+
+    @Override public CastSearch castStartDiscovery(Context context,
+            CastListener listener) {
+        return cast().startDiscovery(context, listener);
+    }
+
+    @Override public boolean castRegisterListener(Context context,
+            CastListener listener) {
+        return cast().registerListener(context, listener);
+    }
+
+    @Override public boolean castConnect(Context context, String deviceId) {
+        return cast().connect(context, deviceId);
+    }
+
+    @Override public boolean castLoad(Context context, String url,
+            String contentType, String title, long startPositionMs,
+            String subtitleUrl, String subtitleType) {
+        return cast().load(context, url, contentType, title,
+                startPositionMs, subtitleUrl, subtitleType);
+    }
+
+    @Override public boolean castPlay(Context context) {
+        return cast().play(context);
+    }
+
+    @Override public boolean castPause(Context context) {
+        return cast().pause(context);
+    }
+
+    @Override public boolean castSeek(Context context, long positionMs) {
+        return cast().seek(context, positionMs);
+    }
+
+    @Override public boolean castSetVolume(Context context, double volume) {
+        return cast().setVolume(context, volume);
+    }
+
+    @Override public boolean castStop(Context context) {
+        return cast().stop(context);
+    }
+
+    @Override public CastState castState(Context context) {
+        return cast().state(context);
+    }
+
+    // ---- 5.3.3: saved SMB login ("smb-login") ----
+    @Override public SmbLogin smbLogin(Context context, String host) {
+        if (context == null || host == null || host.isEmpty()
+                || !permissions.contains("smb-login")) return null;
+        try {
+            String[] creds = new Prefs(context).credsFor(host);
+            if (creds == null || creds[0] == null || creds[0].isEmpty())
+                return null;
+            return new SmbLogin(creds[0],
+                    creds[1] == null ? "" : creds[1], "");
+        } catch (Throwable t) {
+            return null;
+        }
+    }
 }

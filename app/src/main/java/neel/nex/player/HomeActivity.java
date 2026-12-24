@@ -85,6 +85,11 @@ public class HomeActivity extends HomeContinueChunk {
         // apply (before first draw, so no flash of Search when the
         // Videos tab is hidden).
         applyVideosTabUi(false);
+        // Generic module Home slot beside Refresh (5.4.9):
+        // shown only while a home-actions module is installed
+        // with its feature on; refreshed again on resume.
+        HomeModuleSlots.refresh(this,
+                findViewById(R.id.btnHomeModuleAction));
         BottomNav.attach(this, BottomNav.HOME);
         loadFavorites();
         scanVideos(false);
@@ -99,6 +104,8 @@ public class HomeActivity extends HomeContinueChunk {
         // Search fades/scales out (or in) while Refresh glides into
         // (or out of) its place. No-op when nothing changed.
         applyVideosTabUi(true);
+        HomeModuleSlots.refresh(this,
+                findViewById(R.id.btnHomeModuleAction));
         loadFavorites();
         loadContinue();
         // 4.1: the "Recently added on Home" toggle may have changed in Settings.

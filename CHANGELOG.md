@@ -1,5 +1,265 @@
 # NexPlayer changelog (phone)
 
+## 6.0.4 — 24 Dec 2026 (versionCode 109)
+
+APK: `nexplayer-v6.0.4-release.apk` — 47,622,098 bytes,
+SHA-256 `35a4412806c23dc5c482604c0b9bc9454bcb91ef07399c4a1cc88b18aba8a397`.
+
+Massive release covering everything since 5.0.4.
+
+## Contributors
+
+- [Chitrarthrai](https://github.com/chitrarthrai) — 4.1 interface and
+  earlier core work [kept]; the 5.1–5.3 module platform, official
+  modules, security/VAPT set and SMB fixes [added/modified/fixed].
+- Later work on that base: Modules UI refinement, Cast, stability and
+  polish through 6.0.4 [added/modified/fixed/removed].
+
+## 5.0.4 base [kept]
+
+- Paused seek forward/backward no longer kills audio. [fixed, kept]
+- Rapid paused seeks keep sound after Play. [fixed, kept]
+- Resume re-asserts volume and audio track. [fixed, kept]
+- OpenSL ES is the default audio output. [modified, kept]
+- Saved audio output choice is still respected. [kept]
+- Subtitles stay inside the screen during Fill. [fixed, kept]
+- Subtitles stay screen-sized while pinch zooming/panning. [fixed, kept]
+- Skip, hardware acceleration, subtitle size/orientation options
+  selectable again and persist. [fixed, kept]
+- SMB signing selector: Sign Off, Sign On, Smart Sign. [added, kept]
+- Smart Sign default: browse/playback signed, copy fast. [kept]
+- Home-network gate before saved credentials are sent. [added, kept]
+- Pinch zoom 1–3x with two-finger placement. [added, kept]
+- Fit, Fill and 16:9 apply during playback, VLC system. [kept]
+- Lock icon auto-hides, tap re-shows it. [added, kept]
+- Save debug log to Downloads, dated file name. [added, kept]
+- Custom SMB options warning shown before use. [added, kept]
+- Update APK package and signer verification. [added, kept]
+- Open-with trampoline strips credentials first. [added, kept]
+- SMB1 toggle truth for browse, playback and copy. [fixed, kept]
+- Playback error never retries SMB1 when toggle off. [fixed, kept]
+- Copy path traversal and containment blocked. [fixed, kept]
+- Diagnostics private and redacted, no credentials. [fixed, kept]
+- Debug log redacts every credential form. [fixed, kept]
+- SecretStore has no plain-text fallback. [fixed, kept]
+- Backup excludes logins, keystore, prefs, diagnostics. [fixed, kept]
+- Single-finger drag never seeks or moves video. [fixed, kept]
+- Two-finger zoom keeps picture inside the screen. [fixed, kept]
+- Advanced settings ripple clipped to rounded shape. [fixed, kept]
+- Placeholder, migration and forget-wipe hardened. [fixed, kept]
+- Hidden-folder privacy and thumbnail keys hardened. [fixed, kept]
+- Symlink, bidi, clipboard and JSON caps hardened. [fixed, kept]
+- Permissions and NetBIOS handling hardened. [fixed, kept]
+- Player activities unexported behind the trampoline. [modified, kept]
+- Update install re-verifies the APK at tap. [modified, kept]
+- Signing policy applied per operation type. [modified, kept]
+- Single-finger pan removed completely. [removed, kept]
+- History toggle off hides Continue watching, saving continues. [fixed, kept]
+- Audio/Subtitles panel: every track row visible again. [fixed, kept]
+- History saving hardened: finish, stale-save, unknown duration. [fixed, kept]
+- Red update dot on the About row too. [fixed, kept]
+- Update dialog: cross to cancel, Release Page, Install now. [fixed, kept]
+- Keep hidden folders private: no history, no list entries. [added, kept]
+- Update downloader with progress, manual install. [added, kept]
+- Daily update check, red dot when an update exists. [added, kept]
+- Code split into small chunks, dead code removed. [improved, kept]
+
+## 5.1.0 — module platform [newly introduced]
+
+- Modules tab: add signed `.nx` modules from **+** or by opening the file. [newly introduced]
+- Official modules: Vault, NexPlayer Theme, Player Controls, Subtitles, Updates. [newly introduced]
+- Each module feature has its own on/off switch. [added]
+- Modules can add player buttons, swipes and subtitle panel rows. [added]
+- Red dot on the Modules tab when a module needs attention. [added]
+- Module signature v2: every file inside a module is checked. [newly introduced]
+- Update checking moved to the Updates module. [modified]
+- About opens the Updates module, or GitHub without it. [modified]
+- Phone lock button now comes from Player Controls. [modified]
+- Online subtitle download moved to the Subtitles module. [modified]
+- One-time note explains the move after upgrading. [added]
+- Android 7.0 or newer required (minSdk 24). [modified]
+- Release build minified with resource shrinking; debugging off. [fixed]
+- Release trusts only system certificates. [fixed]
+- App backup turned off; cleartext traffic off. [fixed]
+- Login screens hidden from screenshots and recents. [fixed]
+- Module files checked for shape before loading. [fixed]
+- Bouncy Castle updated to 1.87. [improved]
+- VAPT hardening set: signature v2/v3, v1 off, log stripping. [newly introduced]
+
+## 5.2.0 — more modules, richer contract
+
+- New official modules: Skip Intro, A-B Repeat and Media Info. [newly introduced]
+- Modules can add rows, with own icons, to file/folder ⋮ menus incl. SMB. [added]
+- Modules can read file details with permission `media-info`. [added]
+- Modules can be told when playback reaches a point (exact loops). [added]
+- Modules can pause, play and step one frame forward/back. [added]
+- Modules can add a Details section and take over Video information. [added]
+- Every module's ⋮ menu entry now shows, not only the first. [modified]
+
+## 5.3.0 — DLNA and SMB fixes
+
+- DLNA servers can appear in Network through a module (`lan-media`). [newly introduced]
+- New official module: DLNA — media servers on Wi-Fi show in Network. [newly introduced]
+- DLNA browsing is read-only, in the app's own browser. [added]
+- SMB sign-in has a **Remember password** box. [added]
+- Unticked Remember password keeps it only until the app closes. [added]
+- Up next now finds the next episode in a DLNA folder. [fixed]
+- SMB servers added by computer name now browse and play. [fixed]
+- SMB logins with an email username now browse and play. [fixed]
+
+## 5.3.1–5.3.3 — Modules UI refinement
+
+- Modules page rebuilt: plain rows, hairline dividers, no cards. [modified]
+- Identity lives in a small theme-tinted icon tile; no rainbow banners. [modified]
+- One accent only; existing theme tokens, all themes automatic. [improved]
+- Rows show tile, name, one-line description, version, chevron. [modified]
+- Shorter module descriptions for a calmer list. [improved]
+- Detail page: one primary Open/Install button, real toggles only. [modified]
+- Delete lives inside the module detail page, in red. [modified]
+- Labelled **Install module** and **Visit repo** actions. [improved]
+- Letter-glyph tiles replaced with minimal line icons. [modified]
+- Module tile icons live inside each signed `.nx` as alpha masks. [newly introduced]
+- Host only loads and tints module icons; generic fallback only. [modified]
+- Rainbow per-module accents removed from manifests. [removed]
+- V1-signed modules eliminated; only v2 signatures remain. [removed]
+- Startup no-sound fix ported: volume 0 never captured at start. [fixed]
+- Volume re-asserted at first Playing unless audio is remembered off. [fixed]
+- Repository links updated to the current account name. [modified]
+
+## 5.4.0–5.4.16 — Cast, built the VLC way [newly introduced]
+
+- Cast module support: send video to a Chromecast / built-in TV cast. [newly introduced]
+- Final engine is libVLC's own renderer + sout conversion, as in VLC. [newly introduced]
+- Unsupported codecs/containers convert on the phone while casting. [added]
+- All Cast code lives in the host APK, disabled until the module enables it. [modified]
+- Cast module is a thin enabler; removing it stops casting. [modified]
+- Displays dialog lists cast devices; tap to connect. [added]
+- Connected toast names the device, like VLC. [added]
+- Disconnect from the Displays dialog. [added]
+- Select a device, then play any file normally to cast it. [added]
+- Cast icon beside Refresh on Home. [added]
+- SMB files cast with the saved login, no re-typing. [added]
+- Local, SMB, DLNA and stream sources route to the cast device. [added]
+- Content URIs resolve to a real path or a named cache copy. [fixed]
+- Real file name shown on the TV, never a raw descriptor path. [fixed]
+- Subtitle sidecars are picked up beside the video file. [added]
+- Shared single LibVLC instance for browse, DLNA and Cast. [improved]
+- Hardware decoding follows the VLC automatic model while casting. [fixed]
+- Renderer item retained/released exactly like VLC. [fixed]
+- Selection survives discovery refresh; no silent local fallback. [fixed]
+- Load failure shows an error panel with Retry, never silent. [fixed]
+- Multicast lock held during discovery. [fixed]
+- SMB hostnames resolved before casting. [fixed]
+- Infinite state-broadcast recursion crash fixed (broadcast gate). [fixed]
+- Re-entrant broadcasts are queued, latest snapshot wins. [fixed]
+- Identical consecutive state snapshots are de-duplicated. [improved]
+- Module contract interfaces kept unrenamed under R8/minify. [fixed]
+- Diagnostics stage log persisted across sessions. [added]
+- Uncaught-error stack persisted for diagnosis. [added]
+- Custom cast protocol experiment removed completely. [removed]
+- Raw Cast sender experiment removed completely. [removed]
+- Google Cast SDK route removed; no Play Services dependency. [removed]
+- Hand-rolled conversion/remux/server code removed. [removed]
+- Pick-a-file cast flow removed; normal playback casts. [removed]
+
+## 5.4.17–5.4.21 — Cast stability and polish
+
+- Portrait cast controller, simple and professional, VLC-like. [newly introduced]
+- Artwork, title and cast icon on the controller. [added]
+- Real played / total / remaining time, synced live. [fixed]
+- Working pause, seek and ±10s controls. [fixed]
+- Fake volume slider removed everywhere; no non-working controls. [removed]
+- Screen goes black when idle; playback continues, tap wakes. [added]
+- Media notification: artwork, title, playing-on device name. [newly introduced]
+- Notification pause/play, seek bar, ±10s and Output picker. [added]
+- Tapping the notification reopens the controller. [added]
+- Cast icon on every page header, neighbours adjust. [added]
+- Cast icon back on the player UI. [added]
+- **Send to TV** back in the file menu. [added]
+- Resume position saved during casting. [added]
+- Audio track picker while casting. [added]
+- Subtitles honestly reported as not yet supported while casting. [added]
+- Connected icon: same shape, gray to accent tint, fade animation. [improved]
+- Notification seek no longer blacks out the TV picture. [fixed]
+- Seek works while buffering; seekable state honoured like VLC. [fixed]
+- Position/duration from playback events, extrapolated between them. [fixed]
+- Information panel: format, codec, resolution, fps, bitrates. [added]
+- Resolution line shows dimensions plus class, e.g. 1080p / 4K. [added]
+- Sending speed in bit units: b/s, Kb/s, Mb/s, refreshed every 2s. [added]
+- Codec names cleaned to standard forms, e.g. H.264 (AVC), AAC. [improved]
+- Controller seek bar removed; notification seek bar remains. [removed]
+- Status and navigation bars stay visible on the controller. [fixed]
+- Bars are seamless edge-to-edge with the controller surface. [improved]
+- Controller page fits one screen; it does not scroll. [improved]
+- **Open controller** in the Displays popup, no playback restart. [added]
+- Reopening the casting file returns to the controller. [fixed]
+- Seek buttons show 10s replay arrows like the local player. [improved]
+- Hold a seek button for continuous 10s steps until release. [added]
+- Play/pause works on controller and notification, icons synced. [fixed]
+- Unknown information rows are omitted, never shown as missing. [improved]
+- Overall bitrate and file size rows removed from Information. [removed]
+
+## 6.0.0–6.0.4 — major version, final polish
+
+- Host version moves to the 6.0 line; Cast module to 3.0. [modified]
+- All earlier official modules keep working on 6.0, no reinstall. [kept]
+- Module contract unchanged across the major version. [kept]
+- VAPT set kept and improved: minify, shrink, v2/v3 signing. [enhanced]
+- Contract reflection attributes kept for module class loading. [improved]
+- Dead code and unnecessary lines cleared. [removed]
+- Play/pause fires on touch-down: pause lands instantly. [enhanced]
+- Play/pause icon change animated: fade out, swap, fade in. [enhanced]
+- Button dips and springs back on tap. [enhanced]
+- First tap animates too; icons preloaded, animator warmed. [fixed]
+- Live state renderer: one snapshot drives every icon. [newly introduced]
+- Pausing from the notification updates the controller icon. [fixed]
+- Pausing on the controller updates the notification icon. [fixed]
+- Stale buffering/playing events can no longer flip state back. [fixed]
+- Rapid play/pause toggles never show a stale icon. [fixed]
+- Reopening while paused shows the play icon correctly. [fixed]
+- Idle black screen timing settled at 8 seconds. [modified]
+- Play button edge seamlessly rounded at every scale. [fixed]
+- Button draws its own anti-aliased circle; no square layer. [improved]
+- Ripple and focus highlight clipped inside the circle. [fixed]
+- Bottom pill tab animation consistent on every tab. [fixed]
+- Hidden-tab configurations animate the same distance/speed. [fixed]
+- Home/Modules/Settings tabs no longer teleport or glitch. [fixed]
+- Verbose logging actually creates the log file when enabled. [fixed]
+- Save/Share log exports one redacted bundle incl. cast logs. [fixed]
+- Casting opens the portrait controller directly. [enhanced]
+- No landscape flash before the cast controller appears. [fixed]
+- Local playback orientation still follows Settings. [kept]
+- Fit/Fill/16:9 aspect handling follows VLC, unchanged. [kept]
+- Smart resume, next episode and history behaviour unchanged. [kept]
+- SMB discovery, saved login and signing modes unchanged. [kept]
+
+## Notes
+
+- Installs over 5.0.4 and later release builds, data preserved.
+- Modules are released separately; existing modules keep working.
+- Cast needs the Cast module installed and enabled.
+- Subtitles are not yet supported while casting.
+- Conversion while casting can be slow on very large files.
+
+## 5.4.1 — 23 Dec 2026 (versionCode 84)
+
+APK: `nexplayer-v5.4.1-release.apk` — 49,334,222 bytes,
+SHA-256 `5097e49e88cc60f71772fcd673d0143522765701f07164c90bcb3e4999263c04`.
+
+### Fixed
+- Cast loads are single-flight in the host bridge: duplicate loads are dropped, a different load queues, and play/pause/seek/volume queue until the receiver reports buffering/playing/paused instead of racing the load. Cast failures now carry the receiver MediaError type/reason/detailed code. Cast module 2.1.3 mirrors the guard and re-loads on Play after a failed cast.
+
+## 5.4.0 — 23 Dec 2026 (versionCode 83)
+
+APK: `nexplayer-v5.4.0-release.apk` — 49,333,210 bytes,
+SHA-256 `2c76dff683c1aa1dab01ce9369bc96fcebd1629c082f0b640fda6e0c0e01f26c`.
+
+### Added
+- Official Google Cast sender in the host (permission `cast`): modules can find Cast receivers, connect, load media and remote-control the TV through the host bridge. Cast 2.1.0 uses it; the hand-rolled Cast sender is removed.
+
+### Fixed
+- Opening or leaving a module page no longer double-draws the old and new screens during the transition.
+
 ## 5.3.0 — 21 Dec 2026 (versionCode 79)
 
 APK: `nexplayer-v5.3.0-release.apk` — 45,610,042 bytes,

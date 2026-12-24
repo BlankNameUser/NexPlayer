@@ -596,8 +596,191 @@ public interface ModuleHost {
      *  network addresses are listed. Needs "lan-media". */
     void lanList(Context context, String uri, LanListCallback callback);
 
+    /** 5.3.3: the saved SMB login for one host, for a module that
+     *  must build a login-carrying SMB URI on the phone (Cast
+     *  embeds it as URI userinfo for libVLC; it never leaves
+     *  the phone). Only the host holds the
+     *  saved login (Keystore-sealed); item actions and player
+     *  events deliberately carry login-free URIs. {@code domain}
+     *  is "" — the host does not persist a domain. */
+    final class SmbLogin {
+        public final String user, pass, domain;
+        public SmbLogin(String user, String pass, String domain) {
+            this.user = user; this.pass = pass; this.domain = domain;
+        }
+    }
+
+    /** 5.3.3: saved SMB login for {@code host}, or null when none
+     *  is saved (guest/never saved). Needs "smb-login" in the
+     *  manifest's permissions (shown on the install warning);
+     *  without it, always null. Never log the result. */
+    SmbLogin smbLogin(Context context, String host);
+
     /** 5.3: asks the host to re-read this module's Network rows
      *  (NexModuleNetworkSource.networkRows) if the Network list is on
      *  screen; does nothing otherwise. */
     void refreshNetworkRows();
+
+    // ---- Cast bridge ("cast") ----
+    // The host carries the Cast engine because only the host
+    // APK can: it is libVLC's renderer discovery + sout
+    // chromecast chain (the same route VLC Android uses),
+    // feeding original media URIs — no Google Cast SDK, no
+    // second engine. The bridge is generic — discovery,
+    // renderer selection, media load and remote control as
+    // plain data; screens, sources and wording stay in the
+    // module. Every call needs "cast" in the manifest's
+    // permissions (shown on the install warning); without it
+    // discovery does nothing and the rest return false/null.
+    // One Cast session exists per app: permitted modules share
+    // it, and state is broadcast to every registered listener.
+    // All callbacks run on the main thread; calls may come
+    // from any thread. Selecting a device is NOT connecting:
+    // connected becomes true once playback buffers/plays and
+    // stays true while paused (5.4.8).
+
+    /** One renderer found on the local network. {@code id} is
+     *  "name|type" — pass it back to {@link #castConnect}; it
+     *  is stable while the receiver stays on the network, not
+     *  a hardware serial. {@code type} is the renderer type
+     *  string libVLC reports (additive, 5.4.7). */
+    final class CastDevice {
+        public final String id, name, type;
+        public CastDevice(String id, String name) {
+            this(id, name, "");
+        }
+        public CastDevice(String id, String name, String type) {
+            this.id = id == null ? "" : id;
+            this.name = name == null ? "" : name;
+            this.type = type == null ? "" : type;
+        }
+    }
+
+    /** A snapshot of the Cast session. {@code playerState} is
+     *  "idle", "loading", "buffering", "playing", "paused",
+     *  "ended" or "error"; {@code stage} is the finer session
+     *  stage ("discovering", "selected", "loading",
+     *  "buffering", "playing", "paused", "ended", "error",
+     *  "device-lost", "idle"; additive, 5.4.7).
+     *  {@code connected} is true while buffering/playing/
+     *  paused — a selected TV is not connected yet.
+     *  positionMs/durationMs are 0 when unknown; volume is
+     *  the user-set value 0..1 this session, or -1 unknown
+     *  (receiver volume is unreadable in libvlc 3.6.5 — the
+     *  host never polls it; a user-set value is reported at
+     *  once and applied on later loads this session, else
+     *  internal volume is pinned to 100 before load).
+     *  {@code errorCode} is the host Cast error
+     *  taxonomy number (0 = none; see the stage for where it
+     *  failed) and {@code error} its plain-words text. */
+    final class CastState {
+        public final boolean connected;
+        public final String deviceId, deviceName, playerState;
+        public final long positionMs, durationMs;
+        public final double volume;
+        public final boolean muted;
+        public final int errorCode;
+        public final String error;
+        public final String stage;
+        public CastState(boolean connected, String deviceId,
+                         String deviceName, String playerState,
+                         long positionMs, long durationMs,
+                         double volume, boolean muted,
+                         int errorCode, String error) {
+            this(connected, deviceId, deviceName, playerState,
+                    positionMs, durationMs, volume, muted,
+                    errorCode, error, playerState);
+        }
+        public CastState(boolean connected, String deviceId,
+                         String deviceName, String playerState,
+                         long positionMs, long durationMs,
+                         double volume, boolean muted,
+                         int errorCode, String error,
+                         String stage) {
+            this.connected = connected;
+            this.deviceId = deviceId == null ? "" : deviceId;
+            this.deviceName = deviceName == null ? "" : deviceName;
+            this.playerState = playerState == null ? "idle" : playerState;
+            this.positionMs = Math.max(0, positionMs);
+            this.durationMs = Math.max(0, durationMs);
+            this.volume = volume;
+            this.muted = muted;
+            this.errorCode = errorCode;
+            this.error = error == null ? "" : error;
+            this.stage = stage == null ? this.playerState : stage;
+        }
+    }
+
+    /** Device-list and session-state callbacks, main thread.
+     *  onDevices carries the full current list (not a delta)
+     *  and may repeat; onState fires on every session or
+     *  playback change, including failures (errorCode set),
+     *  and on a 500 ms tick while buffering/playing/paused. */
+    interface CastListener {
+        void onDevices(java.util.List<CastDevice> devices);
+        void onState(CastState state);
+    }
+
+    /** A running Cast search; stop() is safe to call more
+     *  than once and does not end a session. */
+    interface CastSearch { void stop(); }
+
+    /** Start searching this Wi-Fi for Cast receivers. Devices
+     *  already known are replayed to the listener at once.
+     *  Without "cast" the returned handle does nothing and
+     *  the listener is never called. */
+    CastSearch castStartDiscovery(Context context, CastListener listener);
+
+    /** Register for session-state callbacks without searching
+     *  (e.g. while a cast runs and the module screen is
+     *  closed). One listener per module; null unregisters.
+     *  The current state is replayed at once. False without
+     *  "cast". */
+    boolean castRegisterListener(Context context, CastListener listener);
+
+    /** Select a discovered renderer. This only selects it —
+     *  no receiver session exists until media loads and
+     *  buffers (state stage "selected", connected=false).
+     *  True when the selection was accepted; false without
+     *  "cast", for an unknown device id, or while a load is
+     *  in flight. */
+    boolean castConnect(Context context, String deviceId);
+
+    /** Load media on the selected renderer and play it.
+     *  {@code url} is the ORIGINAL media URI (file/content/
+     *  smb/http/https/ftp); the host resolves content:// to
+     *  a readable real file path, or a named cache copy when
+     *  no real path is readable (deleted on stop/end), sets
+     *  the media title from {@code title}, and libVLC's sout
+     *  chain serves / converts as the receiver needs. {@code contentType}
+     *  and {@code subtitleType} are ignored (kept for
+     *  contract compatibility — the VLC route has no MIME
+     *  type). {@code subtitleUrl} names an optional subtitle
+     *  sidecar URI; pass "" for none. True when the load was
+     *  accepted; a load while one is in flight is dropped
+     *  (false), never queued. Failures arrive via onState. */
+    boolean castLoad(Context context, String url, String contentType,
+                     String title, long startPositionMs,
+                     String subtitleUrl, String subtitleType);
+
+    /** Remote control of the selected renderer, gated by
+     *  session state: play only while paused, pause only
+     *  while playing/buffering, seek only while playing/
+     *  paused with a known duration, volume once a TV is
+     *  selected. Each returns false without "cast" or when
+     *  the state does not allow it. castStop stops playback
+     *  and clears the selection; discovery continues. */
+    boolean castPlay(Context context);
+    boolean castPause(Context context);
+    boolean castSeek(Context context, long positionMs);
+    /** Send receiver volume 0..1 (clamped). The sent value
+     *  becomes the snapshot volume; the receiver's own
+     *  level cannot be read back. */
+    boolean castSetVolume(Context context, double volume);
+    boolean castStop(Context context);
+
+    /** The current session snapshot, or null without "cast".
+     *  Never null merely for "not connected" — that is a
+     *  state with connected=false. */
+    CastState castState(Context context);
 }

@@ -4,7 +4,7 @@
 # dex, manifest + icon/banner, zip as .nx. Nothing is preloaded:
 # no assets/ entries ship, the user loads their own wallpaper
 # and icons at runtime. Signature covers manifest+dex+icon+banner.
-# Output: ../nexplayer-theme-1.0.3.nx  Signing key: ../module-keys/
+# Output: ../nexplayer-theme-1.0.6.nx  Signing key: ../module-keys/
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
@@ -25,13 +25,14 @@ cat > "$WORK/pkg/manifest.json" << 'JSON'
 {
   "id": "neel.nex.playertheme",
   "name": "NexPlayer Theme",
-  "version": "1.0.3",
-  "versionCode": 4,
+  "version": "1.0.6",
+  "versionCode": 7,
   "contract": 1,
+  "minHost": 77,
+  "signing": 2,
   "entry": "neel.nex.player.modules.nxtheme.ThemeModule",
   "author": "NexPlayer",
   "description": "Build your own theme: pick a wallpaper and icons, tune colours and glass blur, preview live, and apply it across the player. Nothing is preloaded.",
-  "accent": "#7C8DA6",
   "permissions": ["theme", "private-storage"]
 }
 JSON
@@ -45,12 +46,12 @@ cat "$WORK/pkg/manifest.json" "$WORK/pkg/classes.dex" "$WORK/pkg/icon.png" "$WOR
 # Signature v2 (names + lengths signed). Opt-in: NX_SIGN_V2=1; the
 # package then needs a NexPlayer with the v2 verifier (after 5.0.21).
 V2_ENTRY=""
-if [ "${NX_SIGN_V2:-0}" = 1 ]; then
+if [ "${NX_SIGN_V2:-1}" = 1 ]; then
   bash "$ROOT/tools/nx-sign-v2.sh" "$WORK/pkg" "$KEY_DIR/vault-signing-private.pem"
   V2_ENTRY=signature-v2.bin
 fi
-rm -f "$ROOT/../nexplayer-theme-1.0.3.nx"
-(cd "$WORK/pkg" && zip -q -X "$ROOT/../nexplayer-theme-1.0.3.nx" manifest.json classes.dex icon.png banner.png publickey.der signature.bin $V2_ENTRY)
-ls -l "$ROOT/../nexplayer-theme-1.0.3.nx"
-sha256sum "$ROOT/../nexplayer-theme-1.0.3.nx"
-unzip -l "$ROOT/../nexplayer-theme-1.0.3.nx"
+rm -f "$ROOT/../nexplayer-theme-1.0.6.nx"
+(cd "$WORK/pkg" && zip -q -X "$ROOT/../nexplayer-theme-1.0.6.nx" manifest.json classes.dex icon.png banner.png publickey.der signature.bin $V2_ENTRY)
+ls -l "$ROOT/../nexplayer-theme-1.0.6.nx"
+sha256sum "$ROOT/../nexplayer-theme-1.0.6.nx"
+unzip -l "$ROOT/../nexplayer-theme-1.0.6.nx"

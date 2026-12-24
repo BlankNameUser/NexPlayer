@@ -177,7 +177,7 @@ public class ThemesGuardTest {
         assertTrue(decor.contains("m.rightMargin = side"));
         String settings = readHost("SettingsActivity.java");
         assertTrue(settings.contains(
-                "https://github.com/BlankNameUser/NexPlayerModules"));
+                "https://github.com/OverhaulxNeel/NexPlayerModules"));
         assertTrue(!settings.contains("Visit repo (coming soon)"));
         assertTrue(decor.contains("ThemeBlur.scrimAlphas"));
         String engine2 = readHost("ThemeEngine.java");

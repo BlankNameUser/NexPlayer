@@ -68,6 +68,8 @@ public class BrowserActivity extends BrowserSignInChunk {
             @Override public boolean hasMore(MediaItem item) { return itemMenu.hasMenu(item); }
         });
         itemMenu = new ItemMenu(this);
+        CastHeader.attach(this, findViewById(R.id.btnCast),
+                false);
         adapter.setSmbCreds(smbUser, smbPass);
         listView.setLayoutManager(new LinearLayoutManager(this));
         listView.setAdapter(adapter);
@@ -415,6 +417,11 @@ public class BrowserActivity extends BrowserSignInChunk {
 
     @Override protected void onResume() {
         super.onResume();
+        CastHeader.refresh(this, findViewById(R.id.btnCast),
+                false);
+        if (pickMode && findViewById(R.id.btnCast) != null)
+            findViewById(R.id.btnCast)
+                    .setVisibility(android.view.View.GONE);
         // 4.5.0: forgotten while in the back stack? Drop the stale
         // login and listing; the reload below is a fresh guest
         // attempt, which offers sign-in on auth failure exactly

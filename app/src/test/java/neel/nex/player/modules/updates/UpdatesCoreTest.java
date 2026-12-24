@@ -21,7 +21,7 @@ public class UpdatesCoreTest {
         UpdateCheck.Result r = new UpdateCheck.Result();
         r.ok = ok;
         r.tag = tag;
-        r.releaseUrl = "https://github.com/BlankNameUser/NexPlayer/releases/tag/" + tag;
+        r.releaseUrl = "https://github.com/OverhaulxNeel/NexPlayer/releases/tag/" + tag;
         r.apkName = "NexPlayer-" + tag + ".apk";
         r.apkUrl = "https://github.com/x.apk";
         r.apkSize = 1234;

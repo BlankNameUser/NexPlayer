@@ -20,13 +20,17 @@ import java.util.Locale;
 import neel.nex.player.modules.host.ModuleRegistry;
 import neel.nex.player.modules.host.NxPackage;
 
-/** Modules screen: installed .nx modules, + in the corner to
- *  add/load one from a file, delete button per module. No
- *  placeholders. Deleting runs the module's onRemove hook first
- *  (Vault restores its files); failure keeps the module. */
+/** Modules screen: installed .nx modules as plain rows,
+ *  Install module loads one from a file, Visit repo opens
+ *  the official module repo. Tapping a row opens the
+ *  module detail page (Open, real feature switches, Delete
+ *  inside). No placeholders. Deleting runs the module's
+ *  onRemove hook first (Vault restores its files); failure
+ *  keeps the module. */
 public class ModulesActivity extends ThemedActivity {
     private static final int REQ_PICK_NX = 91;
     private LinearLayout listBox;
+    private String detailId;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -34,12 +38,22 @@ public class ModulesActivity extends ThemedActivity {
         SecUtil.guardSensitiveWindow(getWindow());
         listBox = findViewById(R.id.modulesList);
         findViewById(R.id.moduleAdd).setOnClickListener(v -> pickModule());
+        findViewById(R.id.moduleVisitRepo).setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                        "https://github.com/OverhaulxNeel/NexPlayerModules")));
+            } catch (Exception ignored) {}
+        });
         BottomNav.attach(this, BottomNav.MODULES);
+        CastHeader.attach(this, findViewById(R.id.btnCast),
+                false);
         refresh();
     }
 
     @Override protected void onResume() {
         super.onResume();
+        CastHeader.refresh(this, findViewById(R.id.btnCast),
+                false);
         BottomNav.attach(this, BottomNav.MODULES);
         BottomNav.showBarAnimated(this);
         refresh();
@@ -49,30 +63,71 @@ public class ModulesActivity extends ThemedActivity {
 
     private void refresh() {
         if (listBox == null) return;
-        listBox.removeAllViews();
         List<ModuleLoader.Loaded> modules = ModuleRegistry.installed(this);
+        TextView sub = findViewById(R.id.modulesSubtitle);
+        if (sub != null) sub.setText(modules.size() + " installed");
+        findViewById(R.id.moduleActions).setVisibility(
+                detailId == null ? View.VISIBLE : View.GONE);
+        listBox.removeAllViews();
+        if (detailId != null) {
+            for (ModuleLoader.Loaded l : modules) {
+                if (detailId.equals(l.manifest.id)) {
+                    listBox.addView(ModuleDetailView.build(this, l,
+                            new ModuleDetailView.Actions() {
+                                @Override public void open(ModuleLoader.Loaded m) {
+                                    ModuleRegistry.open(ModulesActivity.this,
+                                            m.manifest.id);
+                                }
+                                @Override public void delete(ModuleLoader.Loaded m) {
+                                    confirmDelete(m);
+                                }
+                                @Override public void back() {
+                                    detailId = null;
+                                    refresh();
+                                }
+                            }));
+                    return;
+                }
+            }
+            detailId = null; // module gone (deleted): back to list
+            findViewById(R.id.moduleActions).setVisibility(View.VISIBLE);
+        }
         if (modules.isEmpty()) {
             TextView empty = new TextView(this);
             empty.setText(R.string.modules_empty);
             empty.setGravity(Gravity.CENTER);
+            empty.setTextColor(Themes.color(this, R.attr.nexText2));
+            empty.setTextSize(15);
+            empty.setLineSpacing(0, 1.3f);
             empty.setPadding(0, (int) dp(64), 0, 0);
             listBox.addView(empty);
             return;
         }
+        boolean first = true;
         for (ModuleLoader.Loaded l : modules) {
-            listBox.addView(ModuleCardView.build(this, l,
-                    new ModuleCardView.Actions() {
-                        @Override public void open(ModuleLoader.Loaded m) {
-                            ModuleRegistry.open(ModulesActivity.this, m.manifest.id);
-                        }
-                        @Override public void delete(ModuleLoader.Loaded m) {
-                            confirmDelete(m);
-                        }
-                        @Override public void features(ModuleLoader.Loaded m) {
-                            showFeatures(m);
-                        }
-                    }));
+            if (!first) listBox.addView(hairline());
+            first = false;
+            listBox.addView(ModuleRowView.build(this, l,
+                    m -> { detailId = m.manifest.id; refresh(); }));
         }
+    }
+
+    /** Hairline between plain rows, inset to the text column
+     *  (44dp tile + 14dp gap) so it never crosses the tile. */
+    private View hairline() {
+        View v = new View(this);
+        v.setBackgroundColor(Themes.color(this, R.attr.nexDivider));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                Math.max(1, (int) dp(1)));
+        lp.leftMargin = (int) dp(58);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
+    @Override public void onBackPressed() {
+        if (detailId != null) { detailId = null; refresh(); return; }
+        super.onBackPressed();
     }
 
     // ------------------------------------------------ install
@@ -148,48 +203,6 @@ public class ModulesActivity extends ThemedActivity {
         }, "nex-module-install").start();
     }
 
-    // ------------------------------------------------ features (5.1)
-    /** One switch per feature the module's manifest declares. The
-     *  host stores the state (ModuleFeatureStore); the module reads
-     *  it through ModuleHost.featureEnabled and hears changes. */
-    private void showFeatures(ModuleLoader.Loaded l) {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(0, (int) dp(8), 0, 0);
-        for (NxPackage.Feature f : l.manifest.features) {
-            View row = getLayoutInflater().inflate(R.layout.item_setting_row, box, false);
-            final String id = f.id;
-            SettingsActivity.switchRow(row, f.name,
-                    ModuleFeatureStore.enabled(this, l.manifest.id, id),
-                    on -> ModuleFeatureStore.set(this, l, id, on));
-            box.addView(row);
-        }
-        // 5.1: the module's own settings page (NexModuleSettings),
-        // under the switches. A module that throws shows switches only.
-        boolean hasPage = false;
-        if (l.module instanceof neel.nex.player.modules.host.NexModuleSettings) {
-            try {
-                View page = ((neel.nex.player.modules.host.NexModuleSettings) l.module)
-                        .createSettings(this);
-                if (page != null) {
-                    if (page.getParent() instanceof android.view.ViewGroup)
-                        ((android.view.ViewGroup) page.getParent()).removeView(page);
-                    box.addView(page);
-                    hasPage = true;
-                }
-            } catch (Throwable t) {
-                android.util.Log.w("NexModules", "settings page failed in " + l.manifest.id, t);
-            }
-        }
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-        scroll.addView(box);
-        new AlertDialog.Builder(this)
-                .setTitle(l.manifest.name + (hasPage ? " settings" : " features"))
-                .setView(scroll)
-                .setPositiveButton("Done", null)
-                .show();
-    }
-
     // ------------------------------------------------ delete
     private void confirmDelete(ModuleLoader.Loaded l) {
         String prompt = l.module.removalPrompt(this);
@@ -236,6 +249,10 @@ public class ModulesActivity extends ThemedActivity {
                 }
                 try {
                     ModuleLoader.deleteFile(this, l);
+                    // 5.4.13: removing the Cast enabler stops
+                    // the host cast session/discovery at once.
+                    CastHostState.moduleRemoved(this, l);
+                    detailId = null;
                     toast(l.manifest.name + " deleted"
                             + (ok > 0 ? ", " + ok + " file(s) restored" : ""));
                 } catch (Exception e) {

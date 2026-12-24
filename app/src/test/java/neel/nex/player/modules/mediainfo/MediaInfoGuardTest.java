@@ -67,7 +67,7 @@ public class MediaInfoGuardTest {
         String sh = read(repoFile("tools/pack-mediainfo-nx.sh"));
         for (String want : new String[]{"\"minHost\": 78", "neel.nex.mediainfo", "--v2",
                 "\"details\"", "\"video-info\"", "\"media-info\"", "\"player-events\"",
-                "media-info-1.0.0.nx"}) {
+                "media-info-1.0.2.nx"}) {
             assertTrue(want, sh.contains(want));
         }
         assertFalse(sh.contains("\"item-actions\""));

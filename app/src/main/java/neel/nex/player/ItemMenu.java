@@ -100,6 +100,21 @@ final class ItemMenu {
             add(d, list, R.drawable.ic_play, resume > 0
                     ? a.getString(R.string.menu_resume_from, clock(resume))
                     : a.getString(R.string.menu_play), false, () -> a.playback.onItemClick(item));
+            // 5.4.17: Send to TV (Cast module installed+on
+            // only). Connected: this file casts at once via
+            // normal play routing. Not connected: Displays
+            // first, then this file casts. Resume position
+            // and .vtt sidecar travel as in normal play.
+            if (video && CastHostState.isEnabled(a)) {
+                boolean connected = CastHeader.connected();
+                add(d, list, R.drawable.ic_cast_outline,
+                        connected
+                                ? "Send to TV · "
+                                        + CastHostState.get()
+                                                .deviceName()
+                                : "Send to TV",
+                        false, () -> sendToTv(item));
+            }
             if (video) {
                 add(d, list, R.drawable.ic_replay, a.getString(R.string.menu_play_start), false,
                         () -> a.playback.playFromStart(item));
@@ -295,6 +310,19 @@ final class ItemMenu {
         n.setVisibility(View.VISIBLE);
         row.setContentDescription(a.getString(R.string.fileops_unavailable,
                 ((TextView) row.findViewById(R.id.actionLabel)).getText(), note));
+    }
+
+    /** Send to TV: cast this file, picking a TV first when
+     *  none is selected. Normal play routing does the cast
+     *  (portrait cast screen + notification), so subtitles,
+     *  resume and SMB login behave exactly as Play. */
+    private void sendToTv(MediaItem item) {
+        if (CastHeader.connected()) {
+            a.playback.onItemClick(item);
+            return;
+        }
+        CastHostState.openDisplays(a,
+                () -> a.playback.onItemClick(item), null);
     }
 
     // ---------------------------------------------------------- actions

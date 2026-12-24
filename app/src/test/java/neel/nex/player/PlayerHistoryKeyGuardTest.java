@@ -126,7 +126,8 @@ public class PlayerHistoryKeyGuardTest {
     @Test public void saveLogIsRedactedStampedDownloads() throws Exception {
         String about = stripComments(source("AboutActivity.java"));
         assertTrue(about.contains("MediaStore.Downloads.EXTERNAL_CONTENT_URI"));
-        assertTrue(about.contains("SecUtil.redact("));
+        assertTrue(about.contains("DebugLog.combinedText("));
+        assertTrue(stripComments(source("DebugLog.java")).contains("SecUtil.redact("));
         assertTrue(about.contains("NexPlayer-"));
         assertTrue(about.contains("yyyyMMdd-HHmmss"));
     }
@@ -149,5 +150,23 @@ public class PlayerHistoryKeyGuardTest {
         String prefs = stripComments(source("PrefsSettingsChunk.java"));
         assertTrue(prefs.contains(
                 "safeString(sp, KEY_AUDIO, \"opensles\")"));
+    }
+
+    /** Startup-silence fix (5.3.1, TV 5.0.4 ported): startup mute
+     *  must never capture a transient 0 volume (audio output not
+     *  yet primed over SMB) and restore it on Playing; restore
+     *  re-asserts 100 unless audio is deliberately off. */
+    @Test public void startupVolumeNeverCapturesZero()
+            throws Exception {
+        String start = stripComments(source("PlayerStartChunk.java"));
+        assertTrue(start.contains("startupVolume = v > 0 ? v : 100"));
+        assertFalse(start.contains("startupVolume = v >= 0"));
+        String match = stripComments(
+                source("PlayerTrackMatchChunk.java"));
+        assertTrue(match.contains(
+                "int target = audioOff ? startupVolume : 100"));
+        assertTrue(match.contains("TrackPrefs.VALUE_OFF.equals(pref)"));
+        assertTrue(match.contains(
+                "FolderAudioPrefs.VALUE_OFF.equals(pref)"));
     }
 }

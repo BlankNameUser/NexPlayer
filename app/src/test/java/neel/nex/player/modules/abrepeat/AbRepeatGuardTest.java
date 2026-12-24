@@ -101,7 +101,7 @@ public class AbRepeatGuardTest {
         assertTrue(sh.contains("--v2"));
         assertTrue(sh.contains("\"loop\""));
         assertTrue(sh.contains("\"frame-step\""));
-        assertTrue(sh.contains("ab-repeat-1.0.0.nx"));
+        assertTrue(sh.contains("ab-repeat-1.0.2.nx"));
         String art = read(repoFile("modules-src/abrepeat/make_art.py"));
         for (String a : new String[]{"ab.png", "prev_frame.png", "next_frame.png"})
             assertTrue(a, art.contains(a));

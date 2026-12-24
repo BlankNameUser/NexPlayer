@@ -100,7 +100,7 @@ public class SkipIntroGuardTest {
         assertTrue(s.contains("[\"player-events\", \"player-controls\"]"));
         assertTrue(s.contains("{\"id\": \"intro\""));
         assertTrue(s.contains("{\"id\": \"credits\""));
-        assertTrue(s.contains("8-skip-intro/skip-intro-1.0.0.nx"));
+        assertTrue(s.contains("8-skip-intro/skip-intro-1.0.2.nx"));
         assertTrue(s.contains("vault-signing-private.pem"));
     }
 }

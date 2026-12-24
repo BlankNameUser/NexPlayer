@@ -14,15 +14,18 @@ White, Dark, Dimm and System themes. It copies fast too: 63–66 MB/s stable bot
 on a Wi-Fi 5 link, with transfers that keep going in the background
 even with the screen off.
 
-Package: `neel.nex.player` · Current version: **5.0.4** (Dec 2026,
-versionCode 59) · Latest release: [v5.0.4](https://github.com/BlankNameUser/NexPlayer/releases/tag/v5.0.4).
+Package: `neel.nex.player` · Current version: **6.0.4** (Dec 2026,
+versionCode 109) · Latest release: [v6.0.4](https://github.com/OverhaulxNeel/NexPlayer/releases/tag/v6.0.4).
 
-The Google TV version lives in the separate [NexPlayerTV](https://github.com/BlankNameUser/NexPlayerTV) repo.
+The Google TV version lives in the separate [NexPlayerTV](https://github.com/OverhaulxNeel/NexPlayerTV) repo.
 
-## What's new in 5.0.4
+## What's new in 6.0.4
 
-- Paused seek no longer kills audio.
-- OpenSL ES is the default audio output.
+- Signed `.nx` module platform with official modules (5.1–5.3).
+- Cast to Chromecast / built-in TV cast, the VLC way, via module.
+- Portrait cast controller + media notification, live-synced icons.
+- Modules UI refinement; VAPT hardening kept and improved.
+- Everything since 5.0.4, tagged in the changelog.
 
 Full history: [CHANGELOG.md](CHANGELOG.md).
 

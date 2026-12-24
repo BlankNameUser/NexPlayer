@@ -69,10 +69,10 @@ public class DlnaGuardTest {
 
     @Test public void packScriptManifest() throws Exception {
         String sh = read(repoFile("tools/pack-dlna-nx.sh"));
-        for (String want : new String[]{"\"id\": \"neel.nex.dlna\"", "\"version\": \"1.0.0\"",
+        for (String want : new String[]{"\"id\": \"neel.nex.dlna\"", "\"version\": \"1.0.2\"",
                 "\"minHost\": 79", "\"signing\": 2", "\"permissions\": [\"lan-media\"]",
                 "{\"id\": \"servers\", \"name\": \"DLNA servers in Network\", \"default\": true}",
-                "neel.nex.player.modules.dlna.DlnaModule", "--v2", "11-dlna", "dlna-1.0.0.nx",
+                "neel.nex.player.modules.dlna.DlnaModule", "--v2", "11-dlna", "dlna-1.0.2.nx",
                 "DLNA media servers on your Wi-Fi, right in Network: Jellyfin, Plex, a NAS, a TV or a PC. Browse and play them like any folder."}) {
             assertTrue("pack script missing " + want, sh.contains(want));
         }

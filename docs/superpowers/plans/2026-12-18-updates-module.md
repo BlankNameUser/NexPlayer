@@ -21,7 +21,7 @@ The module ports `UpdateChecker`/`UpdateDialog` logic into pure, tested helpers 
 - Contract additions are 5.1, additive; modules using them declare `"minHost": 77`.
 - Permission name: `app-update`. Module id: `neel.nex.updates`, version `1.0.0`, features `daily-check` and `install` (both default on).
 - Install folder: `new File(context.getFilesDir(), "updates")`. FileProvider entry: `<files-path name="updates" path="updates/"/>`.
-- GitHub API: `https://api.github.com/repos/BlankNameUser/NexPlayer/releases/latest`. Releases page: `https://github.com/BlankNameUser/NexPlayer/releases/latest`.
+- GitHub API: `https://api.github.com/repos/OverhaulxNeel/NexPlayer/releases/latest`. Releases page: `https://github.com/OverhaulxNeel/NexPlayer/releases/latest`.
 - Download caps: asset size + 1 MB when the size is known, and never more than 300 MB. HTTPS only on every redirect hop.
 - Module prefs file: `nexplayer_updates`. Attention pref key: `module_attention_<id>` in host prefs.
 - Old host keys to remove: `update_check_day`, `update_tag`, `update_release_url`, `update_changelog`, `update_apk_name`, `update_apk_url`, `update_apk_size`, `update_download_id`.

@@ -175,6 +175,7 @@ abstract class PlayerLayoutChunk extends PlayerStartChunk {
     /** 4.1: Rotate (tools row) — flip between landscape and portrait
      *  for this video. Settings stay as they are. */
     protected void toggleRotation() {
+        if (castMode != null || castPortraitLatch) return;
         // The in-app landscape fallback (system ignored the request)
         // looks landscape too, though the window is portrait.
         boolean nowLandscape = landscapeFallbackApplied
@@ -191,6 +192,19 @@ abstract class PlayerLayoutChunk extends PlayerStartChunk {
     }
 
     protected void applyOrientation() {
+        // 5.4.17: the cast screen is portrait, always —
+        // onResume/onConfigurationChanged re-asserting the
+        // video orientation must not fight it. 6.0.3: the
+        // latch covers the gap before castMode exists
+        // (onCreate, when the target is already known), so
+        // landscape is never requested at all for cast.
+        if (castMode != null || castPortraitLatch) {
+            try {
+                setRequestedOrientation(ActivityInfo
+                        .SCREEN_ORIENTATION_PORTRAIT);
+            } catch (Exception ignored) {}
+            return;
+        }
         if (prefs == null) return;
         try {
             String o = videoOrientation();
@@ -228,6 +242,22 @@ abstract class PlayerLayoutChunk extends PlayerStartChunk {
         // onResume re-runs this when the user comes back.
         if (backgrounded) return;
         handler.removeCallbacks(deferredPlaybackStart);
+        // 5.4.13: cast start bypasses the landscape wait.
+        // The wait exists so the LOCAL surface never attaches
+        // in a portrait window; a cast load attaches no local
+        // surface, and making it wait up to 2 s for rotation
+        // (or the safety net) only delayed the sout start
+        // behind the portrait cover. Orientation is still
+        // requested as usual for the cast panel.
+        if (castPortraitLatch
+                || PlayerCastMode.shouldRoute(this, vaultPlayback)) {
+            castPortraitLatch = true;
+            applyOrientation();
+            hidePortraitCover();
+            playbackStarted = true;
+            startPlayback(forceSmb1, true);
+            return;
+        }
         boolean landscapeRequired = prefs != null && "landscape".equals(videoOrientation());
         boolean isLandscape = getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE;
@@ -269,6 +299,7 @@ abstract class PlayerLayoutChunk extends PlayerStartChunk {
      *  when the system orientation request was ignored, and only once
      *  per playback (guarded by landscapeFallbackApplied). */
     protected void checkLandscapeFallback() {
+        if (castMode != null || castPortraitLatch) return;
         if (backgrounded || isFinishing() || isDestroyed()) return;
         if (landscapeFallbackApplied || prefs == null || playerRoot == null) return;
         if (!"landscape".equals(videoOrientation())) return;

@@ -111,9 +111,12 @@ abstract class JellyStateChunk extends LinearLayout {
     // (rapid double toggle / screen switch mid-flight).
     protected final ValueAnimator[] tabAnimators = new ValueAnimator[8];
     protected final float[] tabAnimTargets = {-1f,-1f,-1f,-1f,-1f,-1f,-1f,-1f};
-    /** Indicator position in tab units (0..childCount-1); -1 = unplaced. */
+    /** Indicator position in VISUAL SLOT units (NavSlotMath:
+     *  adjacent visible tabs are 1u apart, hidden or not);
+     *  -1 = unplaced. Logical tab units exist only at the
+     *  BottomNav handover / drag-release edge. */
     protected float pos = -1f;
-    protected float posVel = 0f;      // tabs / second
+    protected float posVel = 0f;      // slot units / second
     protected float press = 0f;       // 0..1 press progress
     protected float pressVel = 0f;
     protected float scaleX = 1f, scaleXVel = 0f;
@@ -133,4 +136,22 @@ abstract class JellyStateChunk extends LinearLayout {
     protected float dragPos = 0f;
     protected float lastDragPos = 0f;
     protected long lastDragMs = 0L;
+
+    // Cross-chunk declaration (implemented in JellyNavView).
+    protected abstract float tabWeight(int tab);
+
+    /** Current tab weights (1 shown, 0 hidden, fractional
+     *  mid-toggle) for NavSlotMath. */
+    protected float[] tabWeights() {
+        float[] w = new float[Math.max(1, getChildCount())];
+        for (int i = 0; i < w.length; i++) w[i] = tabWeight(i);
+        return w;
+    }
+
+    /** Slot centre the spring is heading for. Recomputed
+     *  live, so a show/hide toggle mid-slide retargets
+     *  smoothly instead of stranding the indicator. */
+    protected float targetU() {
+        return NavSlotMath.uForTab(tabWeights(), targetTab);
+    }
 }

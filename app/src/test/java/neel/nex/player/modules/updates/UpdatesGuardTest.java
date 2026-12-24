@@ -48,7 +48,7 @@ public class UpdatesGuardTest {
         assertTrue(s.contains("\"id\": \"install\""));
         assertTrue(s.contains("\"entry\": \"neel.nex.player.modules.updates.UpdatesModule\""));
         assertTrue(s.contains("nx-test-kit/7-updates"));
-        assertTrue(s.contains("updates-1.0.1.nx"));
+        assertTrue(s.contains("updates-1.0.3.nx"));
         assertTrue(s.contains("--v2"));
     }
 
@@ -64,7 +64,7 @@ public class UpdatesGuardTest {
     @Test public void onlyHttpsAndOfficialRepo() throws Exception {
         for (String f : FILES) assertFalse(f, src(f).contains("http://"));
         assertTrue(src("UpdateCheck.java").contains(
-                "\"https://api.github.com/repos/BlankNameUser/NexPlayer/releases/latest\""));
+                "\"https://api.github.com/repos/OverhaulxNeel/NexPlayer/releases/latest\""));
     }
 
     @Test public void installGoesThroughHost() throws Exception {

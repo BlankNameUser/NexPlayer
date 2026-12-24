@@ -52,9 +52,19 @@
                 android:background="@drawable/ripple_oval"
                 android:src="@drawable/ic_refresh" app:tint="?attr/nexText2"
                 android:contentDescription="@string/home_refresh"/>
+            <!-- Generic module Home slot (5.4.9): one icon beside
+                 Refresh, only while a home-actions module is
+                 installed with its feature on (HomeModuleSlots).
+                 Gone by default; no module, no icon. -->
+            <ImageButton android:id="@+id/btnHomeModuleAction"
+                android:layout_width="40dp" android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/ripple_oval"
+                android:padding="8dp" android:scaleType="fitCenter"
+                android:visibility="gone"/>
             <ImageButton android:id="@+id/btnHomeSearch"
                 android:layout_width="40dp" android:layout_height="40dp"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="4dp"
                 android:background="@drawable/icon_bg" android:foreground="@drawable/ripple_r12"
                 android:src="@drawable/ic_search" app:tint="?attr/nexAccentFg"
                 android:contentDescription="@string/browser_search_videos"/>

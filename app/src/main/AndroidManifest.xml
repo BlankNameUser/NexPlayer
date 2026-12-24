@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Cast renderer discovery is mDNS/multicast (libVLC
+         microdns); the engine holds a MulticastLock while
+         searching, which needs this permission. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
@@ -114,8 +118,7 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:theme="@style/Theme.NexPlayer.Player"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
-            android:screenOrientation="landscape">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
             <!-- MKV is sometimes typed application/x-matroska instead
                  of video/x-matroska by file managers. -->
         </activity>
@@ -178,14 +181,29 @@
              auto-off + network-change guards). Service only — no
              new permissions: FOREGROUND_SERVICE_DATA_SYNC, WAKE_LOCK
              and ACCESS_WIFI_STATE above already cover it, and mDNS
-             registration uses the system NsdManager daemon, so no
-             CHANGE_WIFI_MULTICAST_STATE is needed. -->
+             registration uses the system NsdManager daemon, so this
+             service needs no multicast permission of its own. -->
         <service android:name=".ModuleForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- Cast is the libVLC renderer + sout chromecast chain
+             (no Google Cast SDK, no receiver service).
+             5.4.17: mediaPlayback foreground service for the
+             VLC-style cast notification (MediaSession +
+             MediaStyle, seek bar, output picker); started
+             only from cast load paths, dormant without the
+             Cast enabler module. The translucent Displays
+             trampoline serves its Output action. -->
+        <service android:name=".CastPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <activity android:name=".CastDisplaysActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".ModulesActivity" android:exported="false" />
-        <activity android:name=".ModuleScreenActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity android:name=".ModuleScreenActivity" android:exported="false" android:excludeFromRecents="true" android:launchMode="singleTop" />
         <!-- Open with: .nx module files from other apps.
              Android matches extension only when the URI path really
              ends .nx; many file managers hand over a content://

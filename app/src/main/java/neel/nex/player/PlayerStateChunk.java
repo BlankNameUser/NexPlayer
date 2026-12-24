@@ -135,7 +135,12 @@ abstract class PlayerStateChunk extends AppCompatActivity {
     protected abstract void issueSeek(long targetMs, boolean pausedPreview);
     protected abstract void maybeStartPlayback();
     protected abstract void savePosition();
+    protected abstract void applyOrientation();
     public static final String EXTRA_URI = "uri";
+    /** 5.4.17: reopen the portrait cast screen from the
+     *  media notification without reloading the file. */
+    public static final String EXTRA_CAST_REOPEN = "cast_reopen";
+    public static final String EXTRA_FILE_SIZE = "file_size";
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_SUBTITLES = "subtitles";
     public static final String EXTRA_SMB_USER = "smb_user";
@@ -163,6 +168,21 @@ abstract class PlayerStateChunk extends AppCompatActivity {
 
     protected LibVLC libVLC;
     protected MediaPlayer player;
+    /** 5.4.9 VLC-style cast routing: non-null while this
+     *  player is showing cast state/controls instead of local
+     *  playback (renderer selected via the generic cast
+     *  bridge). Local engine fields stay null meanwhile. */
+    protected PlayerCastMode castMode;
+    /** 6.0.3: cast target was already known/connected
+     *  when this item opened, so the player must stay
+     *  portrait and open the controller directly — never
+     *  request landscape first, then rotate back. Latched
+     *  at open (onCreate/onNewIntent/cast route), cleared
+     *  only by an explicit return to local playback. */
+    protected boolean castPortraitLatch;
+    protected long fileSizeBytes;
+    /** Notification reopen: cast screen only, no load. */
+    protected boolean castReopen;
     /** Open-with (ACTION_VIEW) content:// playback: libVLC's
      *  Media(Uri) only passes the URI to the core as a location and
      *  the core has no content:// access module, so the file is
@@ -341,6 +361,8 @@ abstract class PlayerStateChunk extends AppCompatActivity {
     protected SurfaceView observedSurface = null;
     protected final SurfaceHolder.Callback surfaceCallback = new SurfaceHolder.Callback() {
         @Override public void surfaceCreated(SurfaceHolder holder) {
+            // 5.4.13: never in cast mode (disarmed there too).
+            if (castMode != null) return;
             // The recreated surface exists NOW — redraw at once
             // instead of waiting for a timed retry.
             if (!backgrounded && backgroundPaused) {
@@ -349,6 +371,7 @@ abstract class PlayerStateChunk extends AppCompatActivity {
             }
         }
         @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+            if (castMode != null) return;
             if (!backgrounded && backgroundPaused && !returnRedrawDone && w > 0 && h > 0) {
                 handler.post(redrawAfterReturnRunnable());
             }

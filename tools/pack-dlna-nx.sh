@@ -1,7 +1,7 @@
 #!/bin/bash
 # Pack the DLNA module (media servers in Network; host 5.3),
 # signed with the OFFICIAL module key (../module-keys, never copied into
-# any repo). Output: ../nx-test-kit/11-dlna/dlna-1.0.0.nx
+# any repo). Output: ../nx-test-kit/11-dlna/dlna-1.0.2.nx
 # d8 34 crashes on newer javac output: on Windows run with
 #   JAVAC="/c/Program Files/Java/jdk-17/bin/javac" TMPDIR=C:/... bash tools/pack-dlna-nx.sh
 set -euo pipefail
@@ -42,19 +42,22 @@ P="$WORK/pkg"
 mkdir -p "$P"
 cp "$WORK/dex/classes.dex" "$P/classes.dex"
 "$PY" -I "$MOD/make_art.py" "$P" >/dev/null
+# Module icon lives in the .nx: 96px white alpha-mask glyph,
+# host tints it per theme (overrides make_art accent icon;
+# banner.png from make_art stays). Signed via nxpack sign.
+cp "$MOD/assets/icon.png" "$P/icon.png"
 cat > "$P/manifest.json" << 'JSON'
 {
   "id": "neel.nex.dlna",
   "name": "DLNA",
-  "version": "1.0.0",
-  "versionCode": 1,
+  "version": "1.0.2",
+  "versionCode": 3,
   "contract": 1,
   "minHost": 79,
   "signing": 2,
   "entry": "neel.nex.player.modules.dlna.DlnaModule",
   "author": "NexPlayer",
   "description": "DLNA media servers on your Wi-Fi, right in Network: Jellyfin, Plex, a NAS, a TV or a PC. Browse and play them like any folder.",
-  "accent": "#3D8BFD",
   "permissions": ["lan-media"],
   "features": [
     {"id": "servers", "name": "DLNA servers in Network", "default": true}
@@ -62,7 +65,7 @@ cat > "$P/manifest.json" << 'JSON'
 }
 JSON
 
-NX="$OUT/dlna-1.0.0.nx"
+NX="$OUT/dlna-1.0.2.nx"
 rm -f "$NX"
 "$PY" -I "$KIT/nxpack" sign "$P" --key "$KEY" --out "$NX" --v2
 "$PY" -I "$KIT/nxpack" validate "$NX"

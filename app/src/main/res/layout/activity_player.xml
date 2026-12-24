@@ -69,10 +69,17 @@
                 android:textSize="12sp" android:textColor="@color/player_sub"
                 android:maxLines="1" android:ellipsize="end" android:visibility="gone"/>
         </LinearLayout>
+        <!-- 5.4.17: cast icon back on the player top bar;
+             gone unless the Cast module is installed+on,
+             filled while a TV is selected (CastHeader). -->
+        <ImageButton android:id="@+id/btnCast" style="@style/NexPlayerIcon"
+            android:src="@drawable/ic_cast_outline"
+            android:contentDescription="Cast to TV"
+            android:visibility="gone"/>
         <ImageButton android:id="@+id/btnSubtitles" style="@style/NexPlayerIcon"
             android:src="@drawable/ic_audio_subtitles" android:contentDescription="@string/player_audio_subtitles"/>
         <ImageButton android:id="@+id/btnMore" style="@style/NexPlayerIcon"
-            android:layout_marginStart="6dp"
+            android:layout_marginStart="2dp"
             android:src="@drawable/ic_more" android:contentDescription="@string/player_more_options"/>
     </LinearLayout>
 

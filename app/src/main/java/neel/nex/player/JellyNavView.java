@@ -252,19 +252,40 @@ public class JellyNavView extends JellyTouchChunk {
                 group.getChildAt(i).setScaleY(inner);
             }
         }
+        // Settled indicator stays glued to the active tab
+        // while cells glide (its slot centre moves with the
+        // weights); a travelling one retargets via targetU().
+        if (animator == null && !dragging
+                && Float.isNaN(pendingFromPos) && pos >= 0f) {
+            pos = NavSlotMath.uForTab(tabWeights(), activeTab);
+        }
         invalidate();
     }
 
-    /** Nearest selectable logical tab to a position in tab units,
-     *  judged by actual cell centres (a hidden tab's centre is the
-     *  boundary between its neighbours, never a landing spot). */
-    public int nearestSelectableTab(float pos) {
-        float x = centerForPos(pos);
+    /** Nearest selectable tab to a logical tab id (a hidden
+     *  landing request snaps to its closest visible neighbour). */
+    @Override protected int nearestSelectableTab(int tab) {
+        int best = -1;
+        int bestDist = Integer.MAX_VALUE;
+        for (int i = 0; i < getChildCount(); i++) {
+            if (!isTabSelectable(i)) continue;
+            int d = Math.abs(i - tab);
+            if (d < bestDist) { bestDist = d; best = i; }
+        }
+        return best >= 0 ? best : 0;
+    }
+
+    /** Nearest selectable tab to a slot position (drag
+     *  release): judged in slot units, so a hidden tab's
+     *  boundary is never a landing spot and both neighbours
+     *  are exactly half a slot away. */
+    @Override protected int nearestSelectableTabForU(float u) {
+        float[] w = tabWeights();
         int best = -1;
         float bestDist = Float.MAX_VALUE;
         for (int i = 0; i < getChildCount(); i++) {
             if (!isTabSelectable(i)) continue;
-            float d = Math.abs(tabCenterX(i) - x);
+            float d = Math.abs(NavSlotMath.uForTab(w, i) - u);
             if (d < bestDist) { bestDist = d; best = i; }
         }
         return best >= 0 ? best : 0;

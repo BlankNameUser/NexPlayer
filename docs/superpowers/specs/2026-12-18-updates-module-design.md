@@ -93,7 +93,7 @@ and the update dialog (about 660 lines) from the app.
    - if `neel.nex.updates` is installed and loaded, tapping it opens that
      module (`ModuleRegistry.open`);
    - otherwise it shows "Check on GitHub" and opens
-     `https://github.com/BlankNameUser/NexPlayer/releases/latest`;
+     `https://github.com/OverhaulxNeel/NexPlayer/releases/latest`;
    - if no browser can open it (common on TV), a dialog shows the address as
      text;
    - the value text shows the module's state only through the attention dot.
@@ -141,7 +141,7 @@ and the update dialog (about 660 lines) from the app.
     unit-tested:
     - `fetch(versionName)`, `compareVersions`, `cleanChangelog`,
       `safeFileName`, `formatSize`, `apkAssetScore`;
-    - GitHub API `https://api.github.com/repos/BlankNameUser/NexPlayer/releases/latest`
+    - GitHub API `https://api.github.com/repos/OverhaulxNeel/NexPlayer/releases/latest`
       over HTTPS only;
     - asset URLs must start with `https://`, and the size comes from the
       asset.

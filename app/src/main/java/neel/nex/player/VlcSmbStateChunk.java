@@ -180,6 +180,31 @@ abstract class VlcSmbStateChunk {
     protected static LibVLC browseLib = null;
     protected static String browseLibKey = null;
 
+    /** 5.4.13 cast-load exclusivity (CastLibVlcGate): while
+     *  a cast load is starting, lib() refuses to create the
+     *  browse instance, so no second LibVLC overlaps the
+     *  sout start. In-flight browses already holding the
+     *  instance are unaffected (release waits for them). */
+    protected static volatile boolean castExclusive = false;
+
+    /** Release the static browse instance for Cast,
+     *  sequenced against every user of it: browse() holds
+     *  VlcSmbBrowseChunk's lock, parseTracks() holds
+     *  VlcSmb's, lib() holds this class's. Acquiring them
+     *  in that nesting order (VlcSmb -> browse -> state)
+     *  cannot deadlock: a holder of an inner lock never
+     *  waits on an outer one. Blocks until any in-flight
+     *  browse/parse finishes — call off the main thread.
+     *  The next browse recreates the instance; the SMB
+     *  login survives in the keystore file. */
+    public static void releaseBrowseLibForCast(boolean exclusive) {
+        // 5.4.14: shared instance is never released for cast.
+    }
+
+    public static void clearCastExclusive() {
+        castExclusive = false;
+    }
+
     /** Default SMB1 preference for this device (Prefs, default false since v3.4). */
     public static boolean forceV1(Context ctx) {
         try { return new Prefs(ctx).preferSmb1(); } catch (Exception e) { return false; }
@@ -267,6 +292,27 @@ abstract class VlcSmbStateChunk {
     }
 
     protected static synchronized LibVLC lib(Context ctx) {
+        // 5.4.14: shared VLC-model instance (browse/DLNA/cast).
+        try {
+            LibVLC shared = SharedLibVlc.get(ctx);
+            if (browseLib != shared) {
+                browseLib = shared;
+                browseLibKey = "shared";
+                setCallbacksOnMain(shared);
+            }
+            return shared;
+        } catch (Exception e) {
+            lastError = "VLC engine failed to start: " + e.getMessage();
+            return null;
+        }
+        // Legacy per-key instance below is unreachable; kept
+        // only until the next cleanup pass.
+        /* if (castExclusive) {
+            // Cast load window: no overlapping instance.
+            // Callers fail gracefully (browse/parse null).
+            lastError = "Casting is starting";
+            return null;
+        }
         String key = (forceV1(ctx) ? "smb1" : "smb2") + "\n" + browseCachingMs(ctx);
         if (browseLib != null && !browseLib.isReleased() && key.equals(browseLibKey)) return browseLib;
         if (browseLib != null) {
@@ -289,7 +335,7 @@ abstract class VlcSmbStateChunk {
         // shared instance and NEVER clears them. Same here: registered
         // once per instance creation, never set to null afterwards.
         setCallbacksOnMain(browseLib);
-        return browseLib;
+        return browseLib; */
     }
 
     // -------------------------------------------- native login dialog

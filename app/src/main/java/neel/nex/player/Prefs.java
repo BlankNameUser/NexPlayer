@@ -87,9 +87,14 @@ public class Prefs  extends PrefsMigrationChunk {
     public String customVlcOptions() { return safeString(sp, KEY_CUSTOM_VLC, ""); }
     public void setCustomVlcOptions(String v) { sp.edit().putString(KEY_CUSTOM_VLC, v == null ? "" : v).apply(); }
 
-    /** Verbose/debug libVLC logs to a file in the cache dir. Default false. */
+    /** Verbose/debug libVLC logs to a file in the cache dir. Default false.
+     *  6.0.3: commit(), not apply() — the switch must survive an
+     *  immediate process kill, or the next launch deleted the log
+     *  and Save said "enable verbose" while the user just had. */
     public boolean verboseLogs() { return safeBoolean(sp, KEY_VERBOSE, false); }
-    public void setVerboseLogs(boolean v) { sp.edit().putBoolean(KEY_VERBOSE, v).apply(); }
+    public void setVerboseLogs(boolean v) {
+        sp.edit().putBoolean(KEY_VERBOSE, v).commit();
+    }
 
     /** v3.4: delete the verbose libVLC log (cache/vlc.log, written by
      *  PlayerActivity). It can contain play URIs with the SMB login

@@ -6,8 +6,10 @@
     <string name="settings_modules_tab_note">Show Modules in the bottom bar</string>
     <string name="modules_title">Modules</string>
     <string name="modules_subtitle">Installed .nx modules</string>
-    <string name="modules_empty">No modules installed.\nTap + to add a .nx module file.</string>
+    <string name="modules_empty">No modules installed.\nTap Install module to add a .nx file.</string>
     <string name="module_installed">Installed</string>
     <string name="module_delete">Delete</string>
-    <string name="module_add">Add module</string>
+    <string name="module_add">Install module</string>
+    <string name="module_add_desc">Install module from a .nx file</string>
+    <string name="module_visit_repo">Visit repo</string>
 </resources>

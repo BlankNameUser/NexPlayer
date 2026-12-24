@@ -139,6 +139,7 @@ abstract class AudioEngineChunk extends AudioQueueChunk {
         // (--log-verbose=3 sets the file log's verbosity).
         // Without this no vlc.log is ever written.
         if (prefs.verboseLogs()) {
+            DebugLog.ensureSeed(this);
             options.add("--verbose=-1");
             options.add("--file-logging");
             options.add("--logmode=text");

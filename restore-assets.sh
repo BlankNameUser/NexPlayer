@@ -1,10 +1,19 @@
 #!/bin/bash
-# Restores the binary assets stored base64-encoded in binary-assets/
-# (launcher icons + Gradle wrapper jar) back into the project tree.
+# Restores binary assets stored base64-encoded in binary-assets/.
+# Mirrored paths (binary-assets/<path>.b64) decode back to <path>;
+# legacy flat names decode to their historical locations.
 # Run once after cloning, before building.
 set -e
 cd "$(dirname "$0")"
 decode() { mkdir -p "$(dirname "$2")"; base64 -d "binary-assets/$1" > "$2"; }
+# Mirrored assets (launcher variants, module artwork, generic icon, ...)
+find binary-assets -name '*.b64' -type f | while read -r f; do
+  rel="${f#binary-assets/}"
+  case "$rel" in
+    */*) decode "$rel" "${rel%.b64}" ;;
+  esac
+done
+# Legacy flat assets
 decode ic_launcher_foreground.png.b64 app/src/main/res/drawable/ic_launcher_foreground.png
 decode ic_launcher_background.png.b64 app/src/main/res/drawable/ic_launcher_background.png
 decode ic_launcher-mdpi.png.b64 app/src/main/res/mipmap-mdpi/ic_launcher.png

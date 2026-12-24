@@ -30,6 +30,12 @@
                 android:layout_marginTop="1dp" android:maxLines="1" android:ellipsize="start"
                 android:visibility="gone"/>
         </LinearLayout>
+        <!-- 5.4.17: cast icon in the browser header too;
+             gone unless Cast installed+on (CastHeader). -->
+        <ImageButton android:id="@+id/btnCast" style="@style/NexIconButton"
+            android:src="@drawable/ic_cast_outline"
+            android:contentDescription="Cast to TV"
+            android:visibility="gone"/>
         <ImageButton android:id="@+id/btnSearch" style="@style/NexIconButton"
             android:src="@drawable/ic_search" android:contentDescription="@string/browser_search_videos"
             android:visibility="gone"/>

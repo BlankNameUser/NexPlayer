@@ -8,11 +8,45 @@ import java.io.File;
 public class NexPlayerApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
+        // 5.4.14 crash evidence: persist Java stack to the
+        // cast stage log (native crashes still leave the
+        // last stage marker + cast-vlc.log tail).
+        final Thread.UncaughtExceptionHandler prev =
+                Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try {
+                java.io.File f = new java.io.File(
+                        getCacheDir(), "cast-stage.log");
+                try (java.io.FileOutputStream out =
+                        new java.io.FileOutputStream(f, true)) {
+                    StringBuilder sb = new StringBuilder(
+                            "stage=java-crash thread=")
+                            .append(t.getName()).append('\n');
+                    for (Throwable c = e; c != null;
+                            c = c.getCause()) {
+                        sb.append(c).append('\n');
+                        for (StackTraceElement el
+                                : c.getStackTrace())
+                            sb.append("  at ").append(el)
+                                    .append('\n');
+                    }
+                    out.write(sb.toString().getBytes(
+                            java.nio.charset.StandardCharsets.UTF_8));
+                    out.flush();
+                    out.getFD().sync();
+                }
+            } catch (Exception ignored) {}
+            if (prev != null) prev.uncaughtException(t, e);
+        });
         // v3.4: the verbose libVLC log can hold smb://user:password@
         // play URIs — never keep it once verbose logging is off.
         if (!new Prefs(this).verboseLogs()) {
             Prefs.deleteVlcLog(this); // also deletes shared copy
         } else {
+            // 6.0.3: verbose on but no playback yet (or the
+            // cache was wiped) — the log file must still
+            // exist for About > Save debug log.
+            DebugLog.ensureSeed(this);
             // M8: stale shared-log copies never survive a restart
             // by more than an hour (a mail app may read late).
             try {
